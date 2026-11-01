@@ -14,8 +14,14 @@ class StreamsScreen extends StatefulWidget {
   final String type;
   final String metaId;
   final String videoId;
+  /// False when coming back from a stream that failed, so we don't loop.
+  final bool allowAutoPlay;
   const StreamsScreen(
-      {super.key, required this.type, required this.metaId, required this.videoId});
+      {super.key,
+      required this.type,
+      required this.metaId,
+      required this.videoId,
+      this.allowAutoPlay = true});
 
   @override
   State<StreamsScreen> createState() => _StreamsScreenState();
@@ -80,7 +86,7 @@ class _StreamsScreenState extends State<StreamsScreen> {
   void _maybeAutoPlay() {
     if (_pending > 0 || !_metaDone) return;
     _best = pickBestStream(_ordered.expand((r) => r.streams).toList(), app.pickPrefs);
-    if (_autoHandled || _best == null || !app.autoPlayBest) {
+    if (_autoHandled || _best == null || !app.autoPlayBest || !widget.allowAutoPlay) {
       setState(() {});
       return;
     }
@@ -115,6 +121,7 @@ class _StreamsScreenState extends State<StreamsScreen> {
           videoId: widget.videoId,
           meta: _meta,
           stream: s,
+          alternatives: rankStreams(_ordered.expand((r) => r.streams).toList(), app.pickPrefs),
         ),
       ),
     ));

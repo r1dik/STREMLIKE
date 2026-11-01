@@ -10,6 +10,7 @@ import '../languages.dart';
 import '../models.dart';
 import '../settings.dart';
 import '../skip_service.dart';
+import '../stream_picker.dart';
 import '../widgets/poster.dart';
 import 'streams_screen.dart';
 
@@ -19,12 +20,15 @@ class PlayerArgs {
   final String videoId;
   final MetaDetail? meta;
   final StreamItem stream;
+  /// Other streams to fall back to, best first, if this one won't play.
+  final List<StreamItem> alternatives;
   PlayerArgs({
     required this.type,
     required this.metaId,
     required this.videoId,
     required this.meta,
     required this.stream,
+    this.alternatives = const [],
   });
 }
 
@@ -34,7 +38,9 @@ class _Overlay {
   final double? skipTo;
   final bool showNext;
   final String? toast;
-  const _Overlay({this.skipLabel, this.skipTo, this.showNext = false, this.toast});
+  final String? failure; // set when no stream could be played
+  const _Overlay(
+      {this.skipLabel, this.skipTo, this.showNext = false, this.toast, this.failure});
 }
 
 class PlayerScreen extends StatefulWidget {
@@ -57,6 +63,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _playing = false;
   Map<String, dynamic>? _resumeFrom;
   bool _resumeHandled = false;
+
+  // Stream fallback
+  late StreamItem _current = a.stream;
+  late final List<StreamItem> _queue = a.alternatives
+      .where((s) => !identical(s, a.stream) && s.url != a.stream.url)
+      .toList();
+  bool _started = false; // real video is playing (not stuck, not an error clip)
+  Timer? _watchdog;
+  Timer? _stallTimer;
+  String? _failure;
   SkipTimes? _skips;
   bool _skipsRequested = false;
   final Set<String> _autoSkipped = {};
@@ -97,20 +113,47 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
     _subs.add(player.stream.position.listen((p) {
       _pos = p.inMilliseconds / 1000.0;
+      if (!_started && _pos > 1 && _dur >= 60) {
+        _started = true;
+        _watchdog?.cancel();
+      }
       _onTick();
     }));
     _subs.add(player.stream.duration.listen((d) {
       _dur = d.inMilliseconds / 1000.0;
+      // Debrid services answer broken links with a short "error" clip.
+      if (!_started && _dur > 0 && _dur < 60) {
+        _failover('it was an error clip, not the episode');
+        return;
+      }
       _onDurationKnown();
+    }));
+    _subs.add(player.stream.buffering.listen((b) {
+      _stallTimer?.cancel();
+      if (b) {
+        _stallTimer = Timer(Duration(seconds: _started ? 45 : 30),
+            () => _failover('it stopped loading'));
+      }
     }));
     _subs.add(player.stream.playing.listen((p) {
       if (_playing && !p) _saveProgress();
       _playing = p;
     }));
     _subs.add(player.stream.completed.listen((done) {
-      if (done) _onCompleted();
+      if (!done) return;
+      if (_started) {
+        _onCompleted();
+      } else {
+        _failover('it ended right away');
+      }
     }));
-    _subs.add(player.stream.error.listen((e) => _showToast('Playback error: $e')));
+    _subs.add(player.stream.error.listen((e) {
+      if (_started) {
+        _showToast('Playback error: $e');
+      } else {
+        _failover('the server returned an error');
+      }
+    }));
     _subs.add(player.stream.tracks.listen(_applyLanguagePrefs));
 
     _saveTimer = Timer.periodic(const Duration(seconds: 15), (_) {
@@ -118,7 +161,50 @@ class _PlayerScreenState extends State<PlayerScreen> {
     });
 
     _loadResume();
-    player.open(Media(a.stream.url!, httpHeaders: a.stream.requestHeaders));
+    _openCurrent();
+  }
+
+  void _openCurrent() {
+    _started = false;
+    _dur = 0;
+    _watchdog?.cancel();
+    _watchdog = Timer(const Duration(seconds: 35), () {
+      if (!_started) _failover('it took too long to start');
+    });
+    player.open(Media(_current.url!, httpHeaders: _current.requestHeaders));
+  }
+
+  /// Move on to the next stream in line, keeping your place.
+  void _failover(String reason, {bool manual = false}) {
+    if (!mounted || _failure != null) return;
+    _watchdog?.cancel();
+    _stallTimer?.cancel();
+    if (_queue.isEmpty) {
+      _failure = manual
+          ? 'There are no other streams to try.'
+          : 'Couldn\'t play this video: $reason, and there are no other streams left to try.';
+      player.pause();
+      _onTick();
+      return;
+    }
+    if (_started && _pos > 5) _resumeFrom = {'position': _pos};
+    _resumeHandled = false;
+    _audioPicked = false;
+    _subsPicked = false;
+    _current = _queue.removeAt(0);
+    _showToast(manual
+        ? 'Switching to another stream...'
+        : 'That stream didn\'t work ($reason). Trying another...');
+    _openCurrent();
+  }
+
+  void _chooseStream() {
+    final nav = Navigator.of(context);
+    final self = ModalRoute.of(context);
+    if (self != null) nav.popUntil((r) => r == self);
+    nav.pushReplacement(MaterialPageRoute(
+        builder: (_) => StreamsScreen(
+            type: a.type, metaId: a.metaId, videoId: a.videoId, allowAutoPlay: false)));
   }
 
   /// Switch to your preferred audio/subtitle language once the file's
@@ -228,9 +314,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
 
     final cur = _overlay.value;
-    if (cur.skipLabel != label || cur.showNext != showNext || cur.toast != _toast) {
-      _overlay.value =
-          _Overlay(skipLabel: label, skipTo: skipTo, showNext: showNext, toast: _toast);
+    if (cur.skipLabel != label ||
+        cur.showNext != showNext ||
+        cur.toast != _toast ||
+        cur.failure != _failure) {
+      _overlay.value = _Overlay(
+          skipLabel: label, skipTo: skipTo, showNext: showNext, toast: _toast, failure: _failure);
     }
   }
 
@@ -279,13 +368,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
     await _saveProgress();
 
     StreamItem? match;
-    final group = a.stream.bingeGroup;
+    var alternatives = <StreamItem>[];
+    final group = _current.bingeGroup;
     if (group != null) {
       final results = await Future.wait(app.addons.streams(app.manifests, a.type, next.id));
-      match = results
-          .expand((r) => r.streams)
-          .where((s) => s.playable && s.bingeGroup == group)
-          .firstOrNull;
+      final ranked = rankStreams(results.expand((r) => r.streams).toList(), app.pickPrefs);
+      // Same source as this episode first, then everything else.
+      alternatives = [
+        ...ranked.where((s) => s.bingeGroup == group),
+        ...ranked.where((s) => s.bingeGroup != group),
+      ];
+      match = alternatives.where((s) => s.bingeGroup == group).firstOrNull;
     }
     if (!mounted) return;
 
@@ -297,7 +390,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                       metaId: a.metaId,
                       videoId: next.id,
                       meta: a.meta,
-                      stream: match!),
+                      stream: match!,
+                      alternatives: alternatives),
                 ))
         : MaterialPageRoute(
             builder: (_) =>
@@ -318,7 +412,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final tracks = player.state.tracks;
     final current = player.state.track;
     final subsFuture = app.addons.subtitles(app.manifests, a.type, a.videoId,
-        filename: a.stream.filename);
+        filename: _current.filename);
 
     await showDialog<void>(
       context: ctx,
@@ -481,6 +575,38 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 ),
               ),
             ),
+          if (o.failure != null)
+            Center(
+              child: Card(
+                color: Colors.black87,
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    const Icon(Icons.error_outline, color: Colors.white, size: 40),
+                    const SizedBox(height: 12),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 420),
+                      child: Text(o.failure!,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: Colors.white, fontSize: 16)),
+                    ),
+                    const SizedBox(height: 16),
+                    Row(mainAxisSize: MainAxisSize.min, children: [
+                      TextButton(
+                        onPressed: () => Navigator.of(context).maybePop(),
+                        child: const Text('Back'),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        onPressed: _chooseStream,
+                        icon: const Icon(Icons.list),
+                        label: const Text('Choose a stream'),
+                      ),
+                    ]),
+                  ]),
+                ),
+              ),
+            ),
           Positioned(
             right: 32,
             bottom: 96,
@@ -541,6 +667,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
             icon: const Icon(Icons.more_time),
             onPressed: () => _showMarkSkip(ctx),
           ),
+          MaterialDesktopCustomButton(
+            icon: const Icon(Icons.swap_horiz),
+            onPressed: () {
+              if (_queue.isNotEmpty) {
+                _failover('', manual: true);
+              } else {
+                _chooseStream();
+              }
+            },
+          ),
           const MaterialDesktopFullscreenButton(),
         ],
       );
@@ -571,6 +707,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void dispose() {
     _saveProgress();
     _saveTimer?.cancel();
+    _watchdog?.cancel();
+    _stallTimer?.cancel();
     _toastTimer?.cancel();
     for (final s in _subs) {
       s.cancel();

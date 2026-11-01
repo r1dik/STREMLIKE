@@ -96,22 +96,28 @@ class PickPrefs {
 /// sorts by your settings); we only skip streams this device shouldn't play:
 /// above the screen's resolution, Dolby Vision without HDR, or uncached.
 /// If every stream gets skipped, the first playable one is used.
-StreamItem? pickBestStream(List<StreamItem> streams, PickPrefs prefs) {
-  final playable = streams.where((s) => s.playable).toList();
-  if (playable.isEmpty) return null;
-  final maxH = prefs.effectiveMaxHeight;
+StreamItem? pickBestStream(List<StreamItem> streams, PickPrefs prefs) =>
+    rankStreams(streams, prefs).firstOrNull;
 
-  bool ok(StreamItem s, {required bool strictRes}) {
+/// Every playable stream, best first: streams that suit this device (in your
+/// addon's order), then ones only over the resolution cap, then the rest.
+/// The player falls back down this list when a stream won't play.
+List<StreamItem> rankStreams(List<StreamItem> streams, PickPrefs prefs) {
+  final playable = streams.where((s) => s.playable).toList();
+  final maxH = prefs.effectiveMaxHeight;
+  int tier(StreamItem s) {
     final i = StreamInfo.parse(s);
-    if (prefs.skipUncached && i.uncached) return false;
-    if (prefs.avoidDolbyVisionOnly && i.dolbyVisionOnly) return false;
-    if (strictRes && i.height != null && i.height! > maxH) return false;
-    return true;
+    if (prefs.skipUncached && i.uncached) return 3;
+    if (prefs.avoidDolbyVisionOnly && i.dolbyVisionOnly) return 2;
+    if (i.height != null && i.height! > maxH) return 1;
+    return 0;
   }
 
-  return playable.where((s) => ok(s, strictRes: true)).firstOrNull ??
-      playable.where((s) => ok(s, strictRes: false)).firstOrNull ??
-      playable.first;
+  final tiers = {for (final s in playable) s: tier(s)};
+  // Stable: keep addon order inside each tier.
+  return [
+    for (var t = 0; t <= 3; t++) ...playable.where((s) => tiers[s] == t),
+  ];
 }
 
 /// Short human summary, e.g. "1080p · HEVC · HDR · 4.2 GB".
