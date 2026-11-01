@@ -468,4 +468,8 @@ class AppState extends ChangeNotifier {
     await (await SharedPreferences.getInstance()).setStringList('recentSearches', _recent);
     notifyListeners();
   }
+
+  /// For settings saved outside this class (Trakt, SkipDB): refresh the UI
+  /// and sync them to your other devices.
+  void settingsChanged() => notifyListeners();
 }

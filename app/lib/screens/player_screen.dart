@@ -16,6 +16,7 @@ import '../models.dart';
 import '../settings.dart';
 import '../skip_service.dart';
 import '../stream_picker.dart';
+import '../watch_sync.dart';
 import '../widgets/poster.dart';
 import 'streams_screen.dart';
 
@@ -675,9 +676,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
       );
       if (status == 'watched' && !_aniSynced) {
         _aniSynced = true;
-        final msg = await syncWatchedToAniList(app,
-            metaId: ids.metaId, season: ids.season, episode: ids.episode);
-        if (msg != null) _showToast(msg);
+        final msgs = await reportWatched(app,
+            metaId: ids.metaId, type: a.type, season: ids.season, episode: ids.episode);
+        if (msgs.isNotEmpty) _showToast(msgs.join('  ·  '));
       }
     } catch (_) {}
   }
@@ -875,10 +876,22 @@ class _PlayerScreenState extends State<PlayerScreen> {
           _skips = (_skips ?? SkipTimes())..intro = Segment(start, now, 'you');
           _markedIntroStart = null;
           _showToast('Intro saved');
+          SkipDbShare.submit(
+                  metaId: ids.metaId, kind: 'intro', season: ids.season, episode: ids.episode,
+                  start: start, end: now, duration: _dur)
+              .then((m) {
+            if (m != null) _showToast(m);
+          });
         case 'outro':
           await t.saveSkip(ids.metaId, kind: 'outro', season: ids.season, start: now);
           _skips = (_skips ?? SkipTimes())..outro = Segment(now, null, 'you');
           _showToast('Credits saved');
+          SkipDbShare.submit(
+                  metaId: ids.metaId, kind: 'outro', season: ids.season, episode: ids.episode,
+                  start: now, duration: _dur)
+              .then((m) {
+            if (m != null) _showToast(m);
+          });
       }
     } catch (e) {
       _showToast('Couldn\'t save: $e');

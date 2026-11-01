@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../anilist.dart';
 import '../downloads.dart';
+import '../watch_sync.dart';
 import '../models.dart';
 import '../nav.dart';
 import '../settings.dart';
@@ -245,8 +246,9 @@ class _DetailsScreenState extends State<DetailsScreen> {
           title: meta.name,
           poster: meta.poster,
         );
-        syncWatchedToAniList(app, metaId: meta.id, season: season, episode: episode).then((m) {
-          if (m != null) _snack(m);
+        reportWatched(app, metaId: meta.id, type: meta.type, season: season, episode: episode)
+            .then((m) {
+          if (m.isNotEmpty) _snack(m.join('  ·  '));
         });
       }
       app.bumpHistory();

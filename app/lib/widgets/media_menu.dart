@@ -5,6 +5,7 @@ import '../models.dart';
 import '../nav.dart';
 import '../settings.dart';
 import '../tracker_client.dart';
+import '../watch_sync.dart';
 
 /// What a poster represents, for its right-click menu.
 class MediaRef {
@@ -124,6 +125,11 @@ Future<void> showMediaMenu(BuildContext context, Offset position, MediaRef ref) 
             poster: ref.poster,
           );
           toast('Marked as watched');
+          reportWatched(app,
+                  metaId: ref.metaId, type: ref.type, season: ref.season, episode: ref.episode)
+              .then((m) {
+            if (m.isNotEmpty) toast(m.join('  ·  '));
+          });
         }
         app.bumpHistory();
       case 'watchedAll':
