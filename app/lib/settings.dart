@@ -14,12 +14,16 @@ class AppState extends ChangeNotifier {
   static const _kAddons = 'addonUrls';
   static const _kAutoSkipIntro = 'autoSkipIntro';
   static const _kAutoNext = 'autoNextEpisode';
+  static const _kGithubToken = 'githubToken';
+  static const _kAutoUpdate = 'autoCheckUpdates';
 
   String trackerUrl = '';
   String trackerToken = '';
   List<String> addonUrls = [];
   bool autoSkipIntro = false;
   bool autoNextEpisode = true;
+  String githubToken = '';
+  bool autoCheckUpdates = true;
 
   final AddonClient addons = AddonClient();
   List<Manifest> manifests = [];
@@ -47,6 +51,8 @@ class AppState extends ChangeNotifier {
         jsonDecode(p.getString(_kAddons) ?? '[]') as List<dynamic>);
     autoSkipIntro = p.getBool(_kAutoSkipIntro) ?? false;
     autoNextEpisode = p.getBool(_kAutoNext) ?? true;
+    githubToken = p.getString(_kGithubToken) ?? '';
+    autoCheckUpdates = p.getBool(_kAutoUpdate) ?? true;
     await reloadAddons();
   }
 
@@ -101,6 +107,18 @@ class AppState extends ChangeNotifier {
   Future<void> setAutoNextEpisode(bool v) async {
     autoNextEpisode = v;
     (await SharedPreferences.getInstance()).setBool(_kAutoNext, v);
+    notifyListeners();
+  }
+
+  Future<void> setGithubToken(String v) async {
+    githubToken = v.trim();
+    (await SharedPreferences.getInstance()).setString(_kGithubToken, githubToken);
+    notifyListeners();
+  }
+
+  Future<void> setAutoCheckUpdates(bool v) async {
+    autoCheckUpdates = v;
+    (await SharedPreferences.getInstance()).setBool(_kAutoUpdate, v);
     notifyListeners();
   }
 }

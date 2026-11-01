@@ -13,7 +13,13 @@ watched episodes.
 
 Every change pushed to `main` builds automatically. Open the **Releases**
 section on the repo page, download `StreamPlayer-Windows.zip` from
-**latest**, extract it anywhere, and run `Stream Player.exe`.
+**latest**, extract it to a folder you can write to (e.g. Documents, not Program Files),
+and run `Stream Player.exe`.
+
+After that the app updates itself: on startup it checks for a newer build,
+and **Update now** downloads it, swaps the files and reopens the app. While
+the repo is private, add a GitHub token in **Settings → Updates** (a
+fine-grained token with read-only *Contents* access to this repo).
 
 ## First run
 

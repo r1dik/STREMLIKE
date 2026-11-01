@@ -7,6 +7,8 @@ import 'screens/library_screen.dart';
 import 'screens/search_screen.dart';
 import 'screens/settings_screen.dart';
 import 'settings.dart';
+import 'updater.dart';
+import 'widgets/update_dialog.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -48,7 +50,21 @@ class _ShellState extends State<Shell> {
   @override
   void initState() {
     super.initState();
-    if (!context.read<AppState>().isConfigured) _index = 3;
+    final app = context.read<AppState>();
+    if (!app.isConfigured) _index = 3;
+    if (Updater.supported && app.autoCheckUpdates) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _checkForUpdate(app));
+    }
+  }
+
+  Future<void> _checkForUpdate(AppState app) async {
+    final updater = Updater(app.githubToken);
+    try {
+      final info = await updater.check();
+      if (info != null && mounted) await showUpdateDialog(context, updater, info);
+    } catch (_) {
+      // Quiet on startup; Settings > Updates shows the reason.
+    }
   }
 
   @override

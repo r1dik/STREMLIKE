@@ -41,7 +41,7 @@ jobs:
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: Build
-        run: flutter build windows --release
+        run: flutter build windows --release --build-name 0.1.${{ github.run_number }} --build-number ${{ github.run_number }} --dart-define=BUILD_NUMBER=${{ github.run_number }} --dart-define=REPO=${{ github.repository }}
 
       - name: Package
         run: |
@@ -57,6 +57,6 @@ jobs:
           gh release delete latest --yes --cleanup-tag 2>$null
           $global:LASTEXITCODE = 0
           gh release create latest StreamPlayer-Windows.zip `
-            --title "Stream Player (latest build)" `
+            --title "Stream Player build ${{ github.run_number }}" `
             --notes "Built from commit ${{ github.sha }}. Download StreamPlayer-Windows.zip, extract it, and run Stream Player.exe." `
             --target ${{ github.sha }} --prerelease

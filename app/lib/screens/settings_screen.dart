@@ -3,6 +3,8 @@ import 'package:provider/provider.dart';
 
 import '../settings.dart';
 import '../tracker_client.dart';
+import '../updater.dart';
+import '../widgets/update_dialog.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -15,6 +17,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final AppState app;
   late final TextEditingController _url;
   late final TextEditingController _token;
+  late final TextEditingController _ghToken;
+  String? _updateStatus;
+  bool _checking = false;
   final _addon = TextEditingController();
   String? _trackerStatus;
   bool _testing = false;
@@ -25,12 +30,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
     app = context.read<AppState>();
     _url = TextEditingController(text: app.trackerUrl);
     _token = TextEditingController(text: app.trackerToken);
+    _ghToken = TextEditingController(text: app.githubToken);
+  }
+
+  Future<void> _checkUpdates() async {
+    setState(() {
+      _checking = true;
+      _updateStatus = null;
+    });
+    await app.setGithubToken(_ghToken.text);
+    final updater = Updater(app.githubToken);
+    try {
+      final info = await updater.check();
+      if (info == null) {
+        _updateStatus = 'You\'re on the newest build.';
+      } else if (mounted) {
+        setState(() => _checking = false);
+        await showUpdateDialog(context, updater, info);
+        return;
+      }
+    } catch (e) {
+      _updateStatus = '$e'.replaceFirst('Exception: ', '');
+    }
+    if (mounted) setState(() => _checking = false);
   }
 
   @override
   void dispose() {
     _url.dispose();
     _token.dispose();
+    _ghToken.dispose();
     _addon.dispose();
     super.dispose();
   }
@@ -157,6 +186,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
           value: state.autoNextEpisode,
           onChanged: app.setAutoNextEpisode,
         ),
+        const Divider(height: 48),
+        Text('Updates', style: theme.textTheme.titleLarge),
+        const SizedBox(height: 4),
+        Text(kBuildNumber > 0 ? 'You have build $kBuildNumber.' : 'Development build (updates off).',
+            style: theme.textTheme.bodyMedium),
+        SwitchListTile(
+          title: const Text('Check for updates when the app starts'),
+          value: state.autoCheckUpdates,
+          onChanged: app.setAutoCheckUpdates,
+        ),
+        TextField(
+          controller: _ghToken,
+          obscureText: true,
+          decoration: const InputDecoration(
+            labelText: 'GitHub token (only needed while the repo is private)',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(children: [
+          FilledButton(
+            onPressed: _checking || !Updater.supported ? null : _checkUpdates,
+            child: Text(_checking ? 'Checking...' : 'Check now'),
+          ),
+          const SizedBox(width: 16),
+          if (_updateStatus != null) Expanded(child: Text(_updateStatus!)),
+        ]),
       ],
     );
   }
