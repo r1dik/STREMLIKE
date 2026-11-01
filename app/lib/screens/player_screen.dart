@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
@@ -216,6 +217,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
         ? 'Switching to another stream...'
         : 'That stream didn\'t work ($reason). Trying another...');
     _openCurrent();
+  }
+
+  void _changeVolume(double step) {
+    final v = (player.state.volume + step).clamp(0.0, 100.0);
+    player.setVolume(v);
+    _showToast('Volume ${v.round()}%');
   }
 
   SubtitleTrack? _lastSubtitle;
@@ -701,6 +708,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   MaterialDesktopVideoControlsThemeData _desktopTheme(BuildContext ctx) =>
       MaterialDesktopVideoControlsThemeData(
+        modifyVolumeOnScroll: false,
         seekBarPositionColor: Theme.of(ctx).colorScheme.primary,
         seekBarThumbColor: Theme.of(ctx).colorScheme.primary,
         topButtonBar: [
@@ -753,10 +761,20 @@ class _PlayerScreenState extends State<PlayerScreen> {
         bindings: {
           const SingleActivator(LogicalKeyboardKey.keyC): _toggleSubtitles,
         },
-        child: Stack(children: [
-          desktop ? MaterialDesktopVideoControls(state) : MaterialVideoControls(state),
-          Positioned.fill(child: _floatingButtons()),
-        ]),
+        // Mouse wheel anywhere over the video changes the volume.
+        child: Listener(
+          onPointerSignal: (e) {
+            if (e is! PointerScrollEvent || e.scrollDelta.dy == 0) return;
+            GestureBinding.instance.pointerSignalResolver.register(e, (ev) {
+              final dy = (ev as PointerScrollEvent).scrollDelta.dy;
+              _changeVolume(dy < 0 ? 5 : -5);
+            });
+          },
+          child: Stack(children: [
+            desktop ? MaterialDesktopVideoControls(state) : MaterialVideoControls(state),
+            Positioned.fill(child: _floatingButtons()),
+          ]),
+        ),
       ),
     );
     return Scaffold(
