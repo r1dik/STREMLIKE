@@ -41,11 +41,15 @@ List<HomeRowDef> homeRows(AppState app, {bool includeHidden = true}) {
         HomeRowDef('${m.transportUrl}|${c.type}|${c.id}', '${c.name} · ${typeLabel(c.type)}',
             addon: m, catalog: c),
   ];
-  int pos(HomeRowDef r) {
-    final i = app.homeOrder.indexOf(r.key);
-    return i < 0 ? 100000 + all.indexOf(r) : i;
-  }
-
-  all.sort((a, b) => pos(a).compareTo(pos(b)));
+  // Two rows with the same key would crash the lists that show them.
+  final seen = <String>{};
+  all.retainWhere((r) => seen.add(r.key));
+  // Work out every row's position first: looking positions up in the list
+  // while sorting it made the order inconsistent and crashed Home.
+  final saved = {for (var i = 0; i < app.homeOrder.length; i++) app.homeOrder[i]: i};
+  final pos = <String, int>{
+    for (var i = 0; i < all.length; i++) all[i].key: saved[all[i].key] ?? 100000 + i,
+  };
+  all.sort((a, b) => pos[a.key]!.compareTo(pos[b.key]!));
   return includeHidden ? all : all.where((r) => !app.homeHidden.contains(r.key)).toList();
 }

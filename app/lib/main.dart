@@ -16,6 +16,20 @@ import 'widgets/update_dialog.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Show what went wrong instead of a blank gray box, so it can be reported.
+  ErrorWidget.builder = (details) => Material(
+        color: const Color(0xFF1E1B24),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: SingleChildScrollView(
+            child: SelectableText(
+              'Something went wrong on this screen. Please send this to get it fixed:\n\n'
+              '${details.exceptionAsString()}\n\n${details.stack?.toString().split('\n').take(8).join('\n') ?? ''}',
+              style: const TextStyle(color: Color(0xFFFFB4AB), fontSize: 13),
+            ),
+          ),
+        ),
+      );
   MediaKit.ensureInitialized();
   final state = AppState();
   await state.load();
