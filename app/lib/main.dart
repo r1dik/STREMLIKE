@@ -8,6 +8,7 @@ import 'screens/home_screen.dart';
 import 'screens/library_screen.dart';
 import 'screens/search_screen.dart';
 import 'screens/settings_screen.dart';
+import 'new_episodes.dart';
 import 'settings.dart';
 import 'updater.dart';
 import 'widgets/update_dialog.dart';
@@ -20,6 +21,9 @@ Future<void> main() async {
   runApp(ChangeNotifierProvider.value(value: state, child: const StreamPlayerApp()));
 }
 
+/// Lets notifications open pages from outside the widget tree.
+final navigatorKey = GlobalKey<NavigatorState>();
+
 class StreamPlayerApp extends StatelessWidget {
   const StreamPlayerApp({super.key});
 
@@ -28,6 +32,7 @@ class StreamPlayerApp extends StatelessWidget {
     return MaterialApp(
       title: 'Stream Player',
       debugShowCheckedModeBanner: false,
+      navigatorKey: navigatorKey,
       // Let rows be dragged with the mouse, not just touch/trackpad.
       scrollBehavior: const MaterialScrollBehavior().copyWith(
         dragDevices: {PointerDeviceKind.touch, PointerDeviceKind.mouse, PointerDeviceKind.trackpad, PointerDeviceKind.stylus},
@@ -52,12 +57,20 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> {
   int _index = 0;
+  NewEpisodeNotifier? _notifier;
+
+  @override
+  void dispose() {
+    _notifier?.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
     super.initState();
     final app = context.read<AppState>();
     if (!app.isConfigured) _index = 4;
+    _notifier = NewEpisodeNotifier(app, navigatorKey)..start();
     if (Updater.supported && app.autoCheckUpdates) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _checkForUpdate(app));
     }

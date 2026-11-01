@@ -22,6 +22,10 @@ class AppState extends ChangeNotifier {
   static const _kVolume = 'volume';
   static const _kReleases = 'releaseMemory';
   static const _kSubSize = 'subFontSize';
+  static const _kHomeOrder = 'homeOrder';
+  static const _kHomeHidden = 'homeHidden';
+  static const _kAniToken = 'anilistToken';
+  static const _kNotifyNew = 'notifyNewEpisodes';
   static const _kSubBottom = 'subBottom';
   static const _kSubBg = 'subBackground';
   static const _kNormalize = 'normalizeAudio';
@@ -48,6 +52,10 @@ class AppState extends ChangeNotifier {
   double subFontSize = 32; // at 1080p; scales with the window
   double subBottom = 24; // distance from the bottom edge
   bool subBackground = true;
+  List<String> homeOrder = [];
+  Set<String> homeHidden = {};
+  String anilistToken = '';
+  bool notifyNewEpisodes = true;
   int maxHeight = 0; // 0 = match screen
   bool avoidDvOnly = true;
   bool skipUncached = true;
@@ -85,6 +93,10 @@ class AppState extends ChangeNotifier {
     autoPlayBest = p.getBool(_kAutoPlay) ?? true;
     volume = p.getDouble(_kVolume) ?? 70;
     normalizeAudio = p.getBool(_kNormalize) ?? false;
+    homeOrder = p.getStringList(_kHomeOrder) ?? [];
+    homeHidden = (p.getStringList(_kHomeHidden) ?? []).toSet();
+    anilistToken = p.getString(_kAniToken) ?? '';
+    notifyNewEpisodes = p.getBool(_kNotifyNew) ?? true;
     subFontSize = p.getDouble(_kSubSize) ?? 32;
     subBottom = p.getDouble(_kSubBottom) ?? 24;
     subBackground = p.getBool(_kSubBg) ?? true;
@@ -215,5 +227,26 @@ class AppState extends ChangeNotifier {
     if (size != null) await p.setDouble(_kSubSize, subFontSize = size);
     if (bottom != null) await p.setDouble(_kSubBottom, subBottom = bottom);
     if (background != null) await p.setBool(_kSubBg, subBackground = background);
+  }
+
+  Future<void> setHomeLayout(List<String> order, Set<String> hidden) async {
+    homeOrder = order;
+    homeHidden = hidden;
+    final p = await SharedPreferences.getInstance();
+    await p.setStringList(_kHomeOrder, order);
+    await p.setStringList(_kHomeHidden, hidden.toList());
+    notifyListeners();
+  }
+
+  Future<void> setNotifyNewEpisodes(bool v) async {
+    notifyNewEpisodes = v;
+    (await SharedPreferences.getInstance()).setBool(_kNotifyNew, v);
+    notifyListeners();
+  }
+
+  Future<void> setAnilistToken(String v) async {
+    anilistToken = v.trim();
+    (await SharedPreferences.getInstance()).setString(_kAniToken, anilistToken);
+    notifyListeners();
   }
 }

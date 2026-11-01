@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../languages.dart';
+import 'customize_home_screen.dart';
 import '../settings.dart';
 import '../tracker_client.dart';
 import '../updater.dart';
@@ -252,6 +253,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
               for (final l in languages) DropdownMenuItem(value: l.code, child: Text(l.name)),
             ],
           ),
+        ),
+        const Divider(height: 48),
+        Text('Home', style: theme.textTheme.titleLarge),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Customize Home rows'),
+          subtitle: const Text('Reorder or hide rows'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context)
+              .push(MaterialPageRoute(builder: (_) => const CustomizeHomeScreen())),
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Notify me about new episodes'),
+          subtitle: const Text(
+              'Windows notification when a show in your library or that you\'re watching gets a new episode (while the app is open)'),
+          value: state.notifyNewEpisodes,
+          onChanged: app.setNotifyNewEpisodes,
         ),
         const Divider(height: 48),
         Text('Updates', style: theme.textTheme.titleLarge),
