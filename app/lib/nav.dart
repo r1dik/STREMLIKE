@@ -1,0 +1,19 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import 'screens/details_screen.dart';
+import 'screens/streams_screen.dart';
+import 'settings.dart';
+
+Future<void> openDetails(BuildContext context, String type, String id) async {
+  await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => DetailsScreen(type: type, id: id)));
+  if (context.mounted) context.read<AppState>().bumpHistory();
+}
+
+Future<void> openStreams(BuildContext context,
+    {required String type, required String metaId, required String videoId}) async {
+  await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => StreamsScreen(type: type, metaId: metaId, videoId: videoId)));
+  if (context.mounted) context.read<AppState>().bumpHistory();
+}

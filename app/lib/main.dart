@@ -1,0 +1,77 @@
+import 'package:flutter/material.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:provider/provider.dart';
+
+import 'screens/home_screen.dart';
+import 'screens/library_screen.dart';
+import 'screens/search_screen.dart';
+import 'screens/settings_screen.dart';
+import 'settings.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  MediaKit.ensureInitialized();
+  final state = AppState();
+  await state.load();
+  runApp(ChangeNotifierProvider.value(value: state, child: const StreamPlayerApp()));
+}
+
+class StreamPlayerApp extends StatelessWidget {
+  const StreamPlayerApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Stream Player',
+      debugShowCheckedModeBanner: false,
+      themeMode: ThemeMode.dark,
+      darkTheme: ThemeData(
+        brightness: Brightness.dark,
+        colorSchemeSeed: const Color(0xFF7B5BF2),
+        useMaterial3: true,
+      ),
+      home: const Shell(),
+    );
+  }
+}
+
+class Shell extends StatefulWidget {
+  const Shell({super.key});
+
+  @override
+  State<Shell> createState() => _ShellState();
+}
+
+class _ShellState extends State<Shell> {
+  int _index = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!context.read<AppState>().isConfigured) _index = 3;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pages = const [HomeScreen(), SearchScreen(), LibraryScreen(), SettingsScreen()];
+    return Scaffold(
+      body: Row(
+        children: [
+          NavigationRail(
+            selectedIndex: _index,
+            onDestinationSelected: (i) => setState(() => _index = i),
+            labelType: NavigationRailLabelType.all,
+            destinations: const [
+              NavigationRailDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: Text('Home')),
+              NavigationRailDestination(icon: Icon(Icons.search), label: Text('Search')),
+              NavigationRailDestination(icon: Icon(Icons.video_library_outlined), selectedIcon: Icon(Icons.video_library), label: Text('Library')),
+              NavigationRailDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: Text('Settings')),
+            ],
+          ),
+          const VerticalDivider(width: 1),
+          Expanded(child: IndexedStack(index: _index, children: pages)),
+        ],
+      ),
+    );
+  }
+}

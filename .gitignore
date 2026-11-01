@@ -1,0 +1,15 @@
+# Flutter
+app/.dart_tool/
+app/build/
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+app/pubspec.lock
+app/windows/
+app/android/
+app/test/
+
+# Tracker
+tracker/.env
+tracker/*.db
+__pycache__/
+.pytest_cache/

@@ -1,0 +1,184 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../settings.dart';
+import '../tracker_client.dart';
+
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  late final AppState app;
+  late final TextEditingController _url;
+  late final TextEditingController _token;
+  final _addon = TextEditingController();
+  String? _trackerStatus;
+  bool _testing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    app = context.read<AppState>();
+    _url = TextEditingController(text: app.trackerUrl);
+    _token = TextEditingController(text: app.trackerToken);
+  }
+
+  @override
+  void dispose() {
+    _url.dispose();
+    _token.dispose();
+    _addon.dispose();
+    super.dispose();
+  }
+
+  Future<void> _saveTracker() async {
+    setState(() {
+      _testing = true;
+      _trackerStatus = null;
+    });
+    var url = _url.text.trim();
+    if (url.isNotEmpty && !url.startsWith('http')) url = 'http://$url';
+    try {
+      await TrackerClient(url.replaceFirst(RegExp(r'/+$'), ''), _token.text.trim()).test();
+      await app.saveTracker(url, _token.text);
+      _trackerStatus = 'Connected';
+    } catch (e) {
+      _trackerStatus = 'Could not connect: $e';
+    }
+    if (mounted) setState(() => _testing = false);
+  }
+
+  Future<void> _addAddon() async {
+    final url = _addon.text.trim();
+    if (url.isEmpty) return;
+    _addon.clear();
+    await app.addAddon(url);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
+    final theme = Theme.of(context);
+    return ListView(
+      padding: const EdgeInsets.all(24),
+      children: [
+        Text('Settings', style: theme.textTheme.headlineMedium),
+        const SizedBox(height: 24),
+        Text('Addons', style: theme.textTheme.titleLarge),
+        const SizedBox(height: 4),
+        Text(
+          'Paste each addon\'s manifest link (from AIOStreams, AIOMetadata, StremThru, ...). '
+          'Order matters: the first addon with details for a title is used.',
+          style: theme.textTheme.bodyMedium,
+        ),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(
+            child: TextField(
+              controller: _addon,
+              decoration: const InputDecoration(
+                labelText: 'Manifest URL',
+                hintText: 'https://.../manifest.json',
+                border: OutlineInputBorder(),
+              ),
+              onSubmitted: (_) => _addAddon(),
+            ),
+          ),
+          const SizedBox(width: 12),
+          FilledButton.icon(
+              onPressed: _addAddon, icon: const Icon(Icons.add), label: const Text('Add')),
+        ]),
+        const SizedBox(height: 12),
+        if (state.loading) const LinearProgressIndicator(),
+        ReorderableListView(
+          shrinkWrap: true,
+          buildDefaultDragHandles: true,
+          physics: const NeverScrollableScrollPhysics(),
+          onReorder: (from, to) => app.moveAddon(from, to > from ? to - 1 : to),
+          children: [
+            for (final url in state.addonUrls)
+              _addonTile(state, url, key: ValueKey(url)),
+          ],
+        ),
+        const Divider(height: 48),
+        Text('Tracker', style: theme.textTheme.titleLarge),
+        const SizedBox(height: 4),
+        Text('Your self-hosted tracker for Continue Watching, library and watched episodes.',
+            style: theme.textTheme.bodyMedium),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _url,
+          decoration: const InputDecoration(
+            labelText: 'Server address',
+            hintText: 'http://100.x.x.x:8080',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _token,
+          obscureText: true,
+          decoration: const InputDecoration(
+            labelText: 'API token',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(children: [
+          FilledButton(
+            onPressed: _testing ? null : _saveTracker,
+            child: Text(_testing ? 'Testing...' : 'Save & test'),
+          ),
+          const SizedBox(width: 16),
+          if (_trackerStatus != null)
+            Expanded(
+              child: Text(_trackerStatus!,
+                  style: TextStyle(
+                      color: _trackerStatus == 'Connected'
+                          ? Colors.greenAccent
+                          : theme.colorScheme.error)),
+            ),
+        ]),
+        const Divider(height: 48),
+        Text('Playback', style: theme.textTheme.titleLarge),
+        SwitchListTile(
+          title: const Text('Skip intros automatically'),
+          subtitle: const Text('Otherwise a "Skip intro" button appears'),
+          value: state.autoSkipIntro,
+          onChanged: app.setAutoSkipIntro,
+        ),
+        SwitchListTile(
+          title: const Text('Play next episode automatically'),
+          subtitle: const Text('Uses a stream from the same source when possible'),
+          value: state.autoNextEpisode,
+          onChanged: app.setAutoNextEpisode,
+        ),
+      ],
+    );
+  }
+
+  Widget _addonTile(AppState state, String url, {required Key key}) {
+    final manifest = state.manifests.where((m) => m.transportUrl == url).firstOrNull;
+    final error = state.addonErrors[url];
+    final display = url.length > 70 ? '${url.substring(0, 40)}...${url.substring(url.length - 25)}' : url;
+    return ListTile(
+      key: key,
+      leading: Icon(error != null ? Icons.error_outline : Icons.extension,
+          color: error != null ? Theme.of(context).colorScheme.error : null),
+      title: Text(manifest?.name ?? (error != null ? 'Failed to load' : 'Loading...')),
+      subtitle: Text(error ?? display, maxLines: 1, overflow: TextOverflow.ellipsis),
+      trailing: Padding(
+        padding: const EdgeInsets.only(right: 32),
+        child: IconButton(
+          tooltip: 'Remove',
+          icon: const Icon(Icons.delete_outline),
+          onPressed: () => app.removeAddon(url),
+        ),
+      ),
+    );
+  }
+}

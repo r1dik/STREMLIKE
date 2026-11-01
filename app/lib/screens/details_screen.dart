@@ -1,0 +1,326 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../models.dart';
+import '../nav.dart';
+import '../settings.dart';
+
+class DetailsScreen extends StatefulWidget {
+  final String type;
+  final String id;
+  const DetailsScreen({super.key, required this.type, required this.id});
+
+  @override
+  State<DetailsScreen> createState() => _DetailsScreenState();
+}
+
+class _DetailsScreenState extends State<DetailsScreen> {
+  late final AppState app;
+  late Future<MetaDetail?> _meta;
+  Set<String> _watched = {};
+  bool _inLibrary = false;
+  int? _season;
+  int _version = -1;
+
+  @override
+  void initState() {
+    super.initState();
+    app = context.read<AppState>();
+    _meta = app.addons.meta(app.manifests, widget.type, widget.id);
+    _loadLibrary();
+  }
+
+  Future<void> _loadWatched() async {
+    final t = app.tracker;
+    if (t == null) return;
+    try {
+      final w = await t.watched(widget.id);
+      if (mounted) setState(() => _watched = w);
+    } catch (_) {}
+  }
+
+  Future<void> _loadLibrary() async {
+    final t = app.tracker;
+    if (t == null) return;
+    try {
+      final lib = await t.library();
+      if (mounted) {
+        setState(() => _inLibrary = lib.any((e) => e['meta_id'] == widget.id));
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _toggleLibrary(MetaDetail meta) async {
+    final t = app.tracker;
+    if (t == null) return _needTracker();
+    try {
+      if (_inLibrary) {
+        await t.removeFromLibrary(meta.id);
+      } else {
+        await t.addToLibrary(meta.id, meta.type, meta.name, meta.poster);
+      }
+      setState(() => _inLibrary = !_inLibrary);
+      app.bumpHistory();
+    } catch (e) {
+      _snack('Couldn\'t update library: $e');
+    }
+  }
+
+  Future<void> _toggleWatched(MetaDetail meta, String videoId, {int? season, int? episode}) async {
+    final t = app.tracker;
+    if (t == null) return _needTracker();
+    final was = _watched.contains(videoId);
+    setState(() => was ? _watched.remove(videoId) : _watched.add(videoId));
+    try {
+      if (was) {
+        await t.markUnwatched(videoId);
+      } else {
+        await t.markWatched(
+          videoId: videoId,
+          type: meta.type,
+          metaId: meta.id,
+          season: season,
+          episode: episode,
+          title: meta.name,
+          poster: meta.poster,
+        );
+      }
+      app.bumpHistory();
+    } catch (e) {
+      _snack('Couldn\'t update: $e');
+      _loadWatched();
+    }
+  }
+
+  void _needTracker() => _snack('Connect your tracker in Settings first.');
+
+  void _snack(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final version = context.watch<AppState>().historyVersion;
+    if (version != _version) {
+      _version = version;
+      _loadWatched();
+    }
+    return Scaffold(
+      extendBodyBehindAppBar: true,
+      appBar: AppBar(backgroundColor: Colors.transparent),
+      body: FutureBuilder<MetaDetail?>(
+        future: _meta,
+        builder: (context, snap) {
+          if (snap.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final meta = snap.data;
+          if (meta == null) {
+            return const Center(child: Text('None of your addons have details for this title.'));
+          }
+          return _content(meta);
+        },
+      ),
+    );
+  }
+
+  Widget _content(MetaDetail meta) {
+    final theme = Theme.of(context);
+    final isSeries = meta.videos.isNotEmpty && meta.type != 'movie';
+    final seasons = meta.seasons;
+    if (isSeries && (_season == null || !seasons.contains(_season))) {
+      _season = seasons.firstWhere(
+        (s) => s > 0 && meta.videos.any((v) => (v.season ?? 0) == s && !_watched.contains(v.id)),
+        orElse: () => seasons.firstWhere((s) => s > 0, orElse: () => seasons.first),
+      );
+    }
+    final episodes = isSeries
+        ? meta.videos.where((v) => (v.season ?? 0) == _season).toList()
+        : <Video>[];
+
+    return CustomScrollView(
+      slivers: [
+        SliverToBoxAdapter(
+          child: Stack(
+            children: [
+              if (meta.background != null)
+                SizedBox(
+                  height: 420,
+                  width: double.infinity,
+                  child: Image.network(meta.background!,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stack) => const SizedBox()),
+                ),
+              Container(
+                height: 420,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      theme.scaffoldBackgroundColor.withValues(alpha: 0.2),
+                      theme.scaffoldBackgroundColor,
+                    ],
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(32, 120, 32, 0),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    if (meta.poster != null)
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.network(meta.poster!,
+                            width: 180,
+                            errorBuilder: (context, error, stack) => const SizedBox()),
+                      ),
+                    const SizedBox(width: 28),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(meta.name, style: theme.textTheme.displaySmall),
+                          const SizedBox(height: 8),
+                          Text(
+                            [
+                              meta.releaseInfo,
+                              meta.runtime,
+                              if (meta.imdbRating != null) '★ ${meta.imdbRating}',
+                              if (meta.genres.isNotEmpty) meta.genres.take(3).join(', '),
+                            ].whereType<String>().where((s) => s.isNotEmpty).join('   ·   '),
+                            style: theme.textTheme.bodyLarge,
+                          ),
+                          const SizedBox(height: 16),
+                          Wrap(spacing: 12, runSpacing: 8, children: [
+                            if (!isSeries)
+                              FilledButton.icon(
+                                icon: const Icon(Icons.play_arrow),
+                                label: const Text('Watch'),
+                                onPressed: () => openStreams(context,
+                                    type: meta.type, metaId: meta.id, videoId: meta.id),
+                              ),
+                            OutlinedButton.icon(
+                              icon: Icon(_inLibrary ? Icons.bookmark : Icons.bookmark_add_outlined),
+                              label: Text(_inLibrary ? 'In library' : 'Add to library'),
+                              onPressed: () => _toggleLibrary(meta),
+                            ),
+                            if (!isSeries)
+                              OutlinedButton.icon(
+                                icon: Icon(_watched.contains(meta.id)
+                                    ? Icons.check_circle
+                                    : Icons.check_circle_outline),
+                                label: Text(_watched.contains(meta.id) ? 'Watched' : 'Mark watched'),
+                                onPressed: () => _toggleWatched(meta, meta.id),
+                              ),
+                          ]),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (meta.description != null)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(32, 20, 32, 8),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 900),
+                child: Text(meta.description!, style: theme.textTheme.bodyLarge),
+              ),
+            ),
+          ),
+        if (isSeries)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(28, 16, 28, 8),
+              child: Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final s in seasons)
+                  ChoiceChip(
+                    label: Text(s == 0 ? 'Specials' : 'Season $s'),
+                    selected: s == _season,
+                    onSelected: (_) => setState(() => _season = s),
+                  ),
+              ]),
+            ),
+          ),
+        if (isSeries)
+          SliverList.builder(
+            itemCount: episodes.length,
+            itemBuilder: (context, i) => _episodeTile(meta, episodes[i]),
+          ),
+        const SliverToBoxAdapter(child: SizedBox(height: 40)),
+      ],
+    );
+  }
+
+  Widget _episodeTile(MetaDetail meta, Video v) {
+    final theme = Theme.of(context);
+    final watched = _watched.contains(v.id);
+    final released = v.isReleased;
+    return InkWell(
+      onTap: released
+          ? () => openStreams(context, type: meta.type, metaId: meta.id, videoId: v.id)
+          : null,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 8),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: SizedBox(
+                width: 200,
+                height: 112,
+                child: Stack(fit: StackFit.expand, children: [
+                  Container(color: theme.colorScheme.surfaceContainerHighest),
+                  if (v.thumbnail != null)
+                    Image.network(v.thumbnail!,
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stack) => const SizedBox()),
+                  if (watched)
+                    Container(
+                      color: Colors.black54,
+                      child: const Icon(Icons.check, size: 40),
+                    ),
+                ]),
+              ),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('${v.episode ?? ''}. ${v.title}',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                          color: released ? null : theme.disabledColor)),
+                  if (!released && v.released != null)
+                    Text('Airs ${v.released!.split('T').first}',
+                        style: theme.textTheme.bodySmall),
+                  if (v.overview != null)
+                    Text(v.overview!,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyMedium
+                            ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                ],
+              ),
+            ),
+            IconButton(
+              tooltip: watched ? 'Mark unwatched' : 'Mark watched',
+              icon: Icon(watched ? Icons.check_circle : Icons.check_circle_outline),
+              onPressed: released
+                  ? () => _toggleWatched(meta, v.id, season: v.season, episode: v.episode)
+                  : null,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

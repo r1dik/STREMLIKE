@@ -1,0 +1,134 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import 'models.dart';
+
+class ManifestLoadResult {
+  final List<Manifest> manifests;
+  final Map<String, String> errors; // url -> message
+  ManifestLoadResult(this.manifests, this.errors);
+}
+
+class AddonStreams {
+  final Manifest addon;
+  final List<StreamItem> streams;
+  final String? error;
+  AddonStreams(this.addon, this.streams, [this.error]);
+}
+
+/// Talks to Stremio addons over HTTP.
+class AddonClient {
+  final http.Client _http = http.Client();
+  static const _timeout = Duration(seconds: 25);
+
+  static String normalizeUrl(String url) {
+    var u = url.trim();
+    if (u.startsWith('stremio://')) u = 'https://${u.substring(10)}';
+    if (!u.startsWith('http')) u = 'https://$u';
+    if (!u.endsWith('/manifest.json')) {
+      u = '${u.replaceFirst(RegExp(r'/+$'), '')}/manifest.json';
+    }
+    return u;
+  }
+
+  Future<Map<String, dynamic>> _getJson(String url) async {
+    final res = await _http.get(Uri.parse(url)).timeout(_timeout);
+    if (res.statusCode != 200) {
+      throw Exception('HTTP ${res.statusCode}');
+    }
+    return jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+  }
+
+  Future<ManifestLoadResult> loadManifests(List<String> urls) async {
+    final errors = <String, String>{};
+    final results = await Future.wait(urls.map((url) async {
+      try {
+        return Manifest.fromJson(url, await _getJson(url));
+      } catch (e) {
+        errors[url] = '$e';
+        return null;
+      }
+    }));
+    return ManifestLoadResult(results.whereType<Manifest>().toList(), errors);
+  }
+
+  String _resourceUrl(Manifest m, String resource, String type, String id,
+      [Map<String, String> extra = const {}]) {
+    final buf = StringBuffer('${m.baseUrl}/$resource/$type/${Uri.encodeComponent(id)}');
+    if (extra.isNotEmpty) {
+      buf.write('/');
+      buf.write(extra.entries
+          .map((e) => '${e.key}=${Uri.encodeComponent(e.value)}')
+          .join('&'));
+    }
+    buf.write('.json');
+    return buf.toString();
+  }
+
+  Future<List<MetaPreview>> catalog(Manifest m, CatalogDecl c,
+      {String? search, int skip = 0, String? genre}) async {
+    final extra = <String, String>{};
+    if (search != null) extra['search'] = search;
+    if (genre != null) extra['genre'] = genre;
+    if (skip > 0) extra['skip'] = '$skip';
+    final j = await _getJson(_resourceUrl(m, 'catalog', c.type, c.id, extra));
+    return (j['metas'] as List? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(MetaPreview.fromJson)
+        .toList();
+  }
+
+  /// First addon (in your list order) that returns meta for this id wins.
+  Future<MetaDetail?> meta(List<Manifest> addons, String type, String id) async {
+    for (final m in addons.where((m) => m.supports('meta', type, id))) {
+      try {
+        final j = await _getJson(_resourceUrl(m, 'meta', type, id));
+        if (j['meta'] is Map<String, dynamic>) {
+          return MetaDetail.fromJson(j['meta'] as Map<String, dynamic>);
+        }
+      } catch (_) {
+        // try the next addon
+      }
+    }
+    return null;
+  }
+
+  /// One future per stream addon, so the UI can show results as they arrive.
+  List<Future<AddonStreams>> streams(List<Manifest> addons, String type, String videoId) {
+    return addons.where((m) => m.supports('stream', type, videoId)).map((m) async {
+      try {
+        final j = await _getJson(_resourceUrl(m, 'stream', type, videoId));
+        final list = (j['streams'] as List? ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .map((s) => StreamItem.fromJson(m.name, s))
+            .toList();
+        return AddonStreams(m, list);
+      } catch (e) {
+        return AddonStreams(m, const [], '$e');
+      }
+    }).toList();
+  }
+
+  Future<List<SubtitleItem>> subtitles(
+      List<Manifest> addons, String type, String videoId, {String? filename}) async {
+    final futures = addons
+        .where((m) => m.supports('subtitles', type, videoId))
+        .map((m) async {
+      try {
+        final extra = filename == null ? <String, String>{} : {'filename': filename};
+        final j = await _getJson(_resourceUrl(m, 'subtitles', type, videoId, extra));
+        return (j['subtitles'] as List? ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .where((s) => s['url'] is String)
+            .map((s) => SubtitleItem('${s['id'] ?? s['url']}', s['url'] as String,
+                '${s['lang'] ?? 'unknown'}'))
+            .toList();
+      } catch (_) {
+        return <SubtitleItem>[];
+      }
+    });
+    return (await Future.wait(futures)).expand((e) => e).toList();
+  }
+}

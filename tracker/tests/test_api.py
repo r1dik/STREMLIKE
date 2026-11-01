@@ -1,0 +1,79 @@
+import os
+import tempfile
+
+TOKEN = "test-token-0123456789abcdef"
+os.environ["API_TOKEN"] = TOKEN
+os.environ["DATABASE_URL"] = f"sqlite:///{tempfile.mkdtemp()}/test.db"
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.main import app  # noqa: E402
+
+H = {"Authorization": f"Bearer {TOKEN}"}
+
+
+def test_flow():
+    with TestClient(app) as c:
+        assert c.get("/health").json() == {"ok": True}
+        assert c.get("/continue-watching").status_code == 401
+        assert c.get("/continue-watching", headers={"Authorization": "Bearer nope"}).status_code == 401
+
+        # Partial episode -> continue watching
+        r = c.put("/progress", headers=H, json={
+            "video_id": "tt0903747:1:2", "type": "series",
+            "position": 600, "duration": 2800, "title": "Breaking Bad",
+        })
+        assert r.json()["status"] == "saved"
+        assert r.json()["progress"]["season"] == 1 and r.json()["progress"]["episode"] == 2
+
+        # Movie in progress, then a too-short play that shouldn't show
+        c.put("/progress", headers=H, json={"video_id": "tt0133093", "type": "movie", "position": 3000, "duration": 8160})
+        c.put("/progress", headers=H, json={"video_id": "tt0111161", "type": "movie", "position": 10, "duration": 8520})
+
+        cw = c.get("/continue-watching", headers=H).json()
+        assert [i["video_id"] for i in cw] == ["tt0133093", "tt0903747:1:2"]
+        assert c.get("/progress/tt0903747:1:2", headers=H).json()["position"] == 600
+
+        # Finish the episode -> moves to history
+        r = c.put("/progress", headers=H, json={"video_id": "tt0903747:1:2", "type": "series", "position": 2700, "duration": 2800})
+        assert r.json()["status"] == "watched"
+        assert c.get("/progress/tt0903747:1:2", headers=H).status_code == 404
+
+        # Mark another episode watched manually
+        c.post("/history", headers=H, json={"video_id": "tt0903747:1:3", "type": "series"})
+        assert c.get("/watched/tt0903747", headers=H).json()["watched"] == ["tt0903747:1:2", "tt0903747:1:3"]
+
+        nu = c.get("/next-up", headers=H).json()
+        assert nu[0]["meta_id"] == "tt0903747"
+        assert (nu[0]["last_season"], nu[0]["last_episode"]) == (1, 3)
+
+        # Explicit ids for non-IMDb schemes
+        c.post("/history", headers=H, json={"video_id": "kitsu:1376:5", "type": "series", "meta_id": "kitsu:1376", "season": 1, "episode": 5})
+        assert c.get("/watched/kitsu:1376", headers=H).json()["watched"] == ["kitsu:1376:5"]
+
+        # Unwatch
+        c.delete("/watched/tt0903747:1:3", headers=H)
+        assert c.get("/watched/tt0903747", headers=H).json()["watched"] == ["tt0903747:1:2"]
+
+        # Library
+        c.put("/library/tt0903747", headers=H, json={"type": "series", "title": "Breaking Bad"})
+        c.put("/library/tt0133093", headers=H, json={"type": "movie", "title": "The Matrix"})
+        assert len(c.get("/library", headers=H).json()) == 2
+        assert len(c.get("/library?type=movie", headers=H).json()) == 1
+        c.delete("/library/tt0133093", headers=H)
+        assert len(c.get("/library", headers=H).json()) == 1
+
+        # Saved skip times: season entry beats whole-title entry
+        c.put("/skips/tt0903747", headers=H, json={"kind": "intro", "start": 30, "end": 60})
+        c.put("/skips/tt0903747", headers=H, json={"kind": "intro", "season": 2, "start": 45, "end": 80})
+        c.put("/skips/tt0903747", headers=H, json={"kind": "intro", "season": 2, "start": 46, "end": 81})
+        assert c.get("/skips/tt0903747?season=1", headers=H).json()["intro"]["start"] == 30
+        s2 = c.get("/skips/tt0903747?season=2", headers=H).json()["intro"]
+        assert (s2["start"], s2["end"]) == (46, 81)
+        assert c.put("/skips/tt0903747", headers=H, json={"kind": "outro", "start": 50, "end": 40}).status_code == 422
+        c.delete(f"/skips/{s2['id']}", headers=H)
+        assert c.get("/skips/tt0903747?season=2", headers=H).json()["intro"]["start"] == 30
+
+        # Clear from continue watching
+        c.delete("/progress/tt0133093", headers=H)
+        assert c.get("/continue-watching", headers=H).json() == []

@@ -1,0 +1,62 @@
+name: Build Windows app
+
+on:
+  push:
+    branches: [main]
+    paths: ["app/**", ".github/workflows/windows.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: app
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate Windows project files
+        run: |
+          flutter create --platforms=windows --project-name stream_player --org com.stremlike .
+          Remove-Item -Recurse -Force test -ErrorAction SilentlyContinue
+          $main = "windows/runner/main.cpp"
+          (Get-Content $main -Raw) `
+            -replace 'L"stream_player"', 'L"Stream Player"' `
+            -replace 'Win32Window::Size size\(\d+, \d+\)', 'Win32Window::Size size(1400, 860)' |
+            Set-Content $main
+
+      - name: Get packages
+        run: flutter pub get
+
+      - name: Check code
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Build
+        run: flutter build windows --release
+
+      - name: Package
+        run: |
+          $out = "build/windows/x64/runner/Release"
+          Rename-Item "$out/stream_player.exe" "Stream Player.exe"
+          Compress-Archive -Path "$out/*" -DestinationPath "../StreamPlayer-Windows.zip"
+
+      - name: Publish as the "latest" release
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag 2>$null
+          $global:LASTEXITCODE = 0
+          gh release create latest StreamPlayer-Windows.zip `
+            --title "Stream Player (latest build)" `
+            --notes "Built from commit ${{ github.sha }}. Download StreamPlayer-Windows.zip, extract it, and run Stream Player.exe." `
+            --target ${{ github.sha }} --prerelease

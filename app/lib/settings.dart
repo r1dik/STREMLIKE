@@ -1,0 +1,106 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'addon_client.dart';
+import 'models.dart';
+import 'tracker_client.dart';
+
+/// App-wide state: settings, installed addons and the tracker connection.
+class AppState extends ChangeNotifier {
+  static const _kTrackerUrl = 'trackerUrl';
+  static const _kTrackerToken = 'trackerToken';
+  static const _kAddons = 'addonUrls';
+  static const _kAutoSkipIntro = 'autoSkipIntro';
+  static const _kAutoNext = 'autoNextEpisode';
+
+  String trackerUrl = '';
+  String trackerToken = '';
+  List<String> addonUrls = [];
+  bool autoSkipIntro = false;
+  bool autoNextEpisode = true;
+
+  final AddonClient addons = AddonClient();
+  List<Manifest> manifests = [];
+  Map<String, String> addonErrors = {};
+  bool loading = true;
+
+  TrackerClient? get tracker => trackerUrl.isEmpty || trackerToken.isEmpty
+      ? null
+      : TrackerClient(trackerUrl, trackerToken);
+
+  bool get isConfigured => addonUrls.isNotEmpty;
+
+  /// Bumped whenever watch progress / library changes, so screens refresh.
+  int historyVersion = 0;
+  void bumpHistory() {
+    historyVersion++;
+    notifyListeners();
+  }
+
+  Future<void> load() async {
+    final p = await SharedPreferences.getInstance();
+    trackerUrl = p.getString(_kTrackerUrl) ?? '';
+    trackerToken = p.getString(_kTrackerToken) ?? '';
+    addonUrls = List<String>.from(
+        jsonDecode(p.getString(_kAddons) ?? '[]') as List<dynamic>);
+    autoSkipIntro = p.getBool(_kAutoSkipIntro) ?? false;
+    autoNextEpisode = p.getBool(_kAutoNext) ?? true;
+    await reloadAddons();
+  }
+
+  Future<void> reloadAddons() async {
+    loading = true;
+    notifyListeners();
+    final result = await addons.loadManifests(addonUrls);
+    manifests = result.manifests;
+    addonErrors = result.errors;
+    loading = false;
+    notifyListeners();
+  }
+
+  Future<void> saveTracker(String url, String token) async {
+    trackerUrl = url.trim().replaceFirst(RegExp(r'/+$'), '');
+    trackerToken = token.trim();
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_kTrackerUrl, trackerUrl);
+    await p.setString(_kTrackerToken, trackerToken);
+    notifyListeners();
+  }
+
+  Future<void> setAddons(List<String> urls) async {
+    addonUrls = urls;
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_kAddons, jsonEncode(addonUrls));
+    await reloadAddons();
+  }
+
+  Future<void> addAddon(String url) async {
+    final normalized = AddonClient.normalizeUrl(url);
+    if (addonUrls.contains(normalized)) return;
+    await setAddons([...addonUrls, normalized]);
+  }
+
+  Future<void> removeAddon(String url) =>
+      setAddons(addonUrls.where((u) => u != url).toList());
+
+  Future<void> moveAddon(int from, int to) async {
+    final list = [...addonUrls];
+    final item = list.removeAt(from);
+    list.insert(to, item);
+    await setAddons(list);
+  }
+
+  Future<void> setAutoSkipIntro(bool v) async {
+    autoSkipIntro = v;
+    (await SharedPreferences.getInstance()).setBool(_kAutoSkipIntro, v);
+    notifyListeners();
+  }
+
+  Future<void> setAutoNextEpisode(bool v) async {
+    autoNextEpisode = v;
+    (await SharedPreferences.getInstance()).setBool(_kAutoNext, v);
+    notifyListeners();
+  }
+}
