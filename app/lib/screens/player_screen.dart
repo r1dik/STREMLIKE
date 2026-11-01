@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:provider/provider.dart';
@@ -215,6 +216,47 @@ class _PlayerScreenState extends State<PlayerScreen> {
         ? 'Switching to another stream...'
         : 'That stream didn\'t work ($reason). Trying another...');
     _openCurrent();
+  }
+
+  SubtitleTrack? _lastSubtitle;
+
+  /// C key: subtitles off, or back on (the last ones you had, else your
+  /// preferred language, else the first available).
+  Future<void> _toggleSubtitles() async {
+    final subs = player.state.tracks.subtitle
+        .where((t) => t.id != 'auto' && t.id != 'no')
+        .toList();
+    var current = player.state.track.subtitle;
+    var on = current.id != 'no' && current.id != 'auto';
+    if (current.id == 'auto') {
+      // The file picked its own default; ask the player what's showing.
+      try {
+        final sid = await (player.platform as NativePlayer).getProperty('sid');
+        on = sid.isNotEmpty && sid != 'no' && sid != 'false';
+        if (on) current = subs.where((t) => t.id == sid).firstOrNull ?? current;
+      } catch (_) {}
+    }
+
+    if (on) {
+      if (current.id != 'auto') _lastSubtitle = current;
+      await player.setSubtitleTrack(SubtitleTrack.no());
+      _showToast('Subtitles off');
+      return;
+    }
+    final lang = languageByCode(app.subtitleLang);
+    final pick = _lastSubtitle ??
+        (lang == null
+            ? null
+            : pickTrack<SubtitleTrack>(subs, lang,
+                language: (t) => t.language, title: (t) => t.title, subtitles: true)) ??
+        subs.firstOrNull;
+    if (pick == null) {
+      _showToast('This video has no subtitles (try the subtitle button for addon subtitles)');
+      return;
+    }
+    await player.setSubtitleTrack(pick);
+    final name = [pick.language, pick.title].whereType<String>().where((s) => s.isNotEmpty).join(' - ');
+    _showToast(name.isEmpty ? 'Subtitles on' : 'Subtitles: $name');
   }
 
   void _chooseStream() {
@@ -705,10 +747,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final desktop = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
     final video = Video(
       controller: controller,
-      controls: (state) => Stack(children: [
-        desktop ? MaterialDesktopVideoControls(state) : MaterialVideoControls(state),
-        Positioned.fill(child: _floatingButtons()),
-      ]),
+      // Extra keys on top of the player's built-in ones. Placed inside the
+      // controls so they also work in fullscreen.
+      controls: (state) => CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.keyC): _toggleSubtitles,
+        },
+        child: Stack(children: [
+          desktop ? MaterialDesktopVideoControls(state) : MaterialVideoControls(state),
+          Positioned.fill(child: _floatingButtons()),
+        ]),
+      ),
     );
     return Scaffold(
       backgroundColor: Colors.black,

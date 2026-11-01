@@ -41,4 +41,5 @@ fine-grained token with read-only *Contents* access to this repo).
   a stream from the same source when your addon supports it.
 - Audio and subtitle track picker, including subtitles from subtitle addons.
 
-Keyboard: Space play/pause, ← → seek, F fullscreen, Esc exit fullscreen.
+Keyboard: Space play/pause, ← → 2 s, J / I 10 s, ↑ ↓ volume, C subtitles on/off,
+F fullscreen, Esc exit fullscreen. Double-click for fullscreen, scroll for volume.
