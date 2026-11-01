@@ -15,7 +15,7 @@ class HomeScreen extends StatefulWidget {
 
 class _NextUpItem {
   final MetaDetail meta;
-  final Video video;
+  final Episode video;
   _NextUpItem(this.meta, this.video);
 }
 

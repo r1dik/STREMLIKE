@@ -72,10 +72,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     return (metaId: a.metaId, season: p.season, episode: p.episode);
   }
 
-  Video? get _currentVideo =>
+  Episode? get _currentVideo =>
       a.meta?.videos.where((v) => v.id == a.videoId).firstOrNull;
 
-  Video? get _nextVideo {
+  Episode? get _nextVideo {
     final v = _currentVideo;
     if (v == null || a.meta == null) return null;
     return a.meta!.nextAfter(v.season ?? 1, v.episode ?? 0);

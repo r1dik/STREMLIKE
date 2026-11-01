@@ -137,7 +137,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
     }
     final episodes = isSeries
         ? meta.videos.where((v) => (v.season ?? 0) == _season).toList()
-        : <Video>[];
+        : <Episode>[];
 
     return CustomScrollView(
       slivers: [
@@ -259,7 +259,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
     );
   }
 
-  Widget _episodeTile(MetaDetail meta, Video v) {
+  Widget _episodeTile(MetaDetail meta, Episode v) {
     final theme = Theme.of(context);
     final watched = _watched.contains(v.id);
     final released = v.isReleased;

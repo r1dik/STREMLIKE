@@ -44,7 +44,7 @@ class _StreamsScreenState extends State<StreamsScreen> {
     }
   }
 
-  Video? get _video => _meta?.videos.where((v) => v.id == widget.videoId).firstOrNull;
+  Episode? get _video => _meta?.videos.where((v) => v.id == widget.videoId).firstOrNull;
 
   void _play(StreamItem s) {
     Navigator.of(context).push(MaterialPageRoute(

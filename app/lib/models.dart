@@ -131,7 +131,7 @@ class MetaPreview {
       );
 }
 
-class Video {
+class Episode {
   final String id;
   final String title;
   final int? season;
@@ -139,10 +139,10 @@ class Video {
   final String? released;
   final String? thumbnail;
   final String? overview;
-  Video(this.id, this.title, this.season, this.episode, this.released,
+  Episode(this.id, this.title, this.season, this.episode, this.released,
       this.thumbnail, this.overview);
 
-  factory Video.fromJson(Map<String, dynamic> m) => Video(
+  factory Episode.fromJson(Map<String, dynamic> m) => Episode(
         '${m['id']}',
         (m['title'] ?? m['name'] ?? '').toString(),
         _int(m['season']),
@@ -171,7 +171,7 @@ class MetaDetail {
   final String? imdbRating;
   final String? runtime;
   final List<String> genres;
-  final List<Video> videos;
+  final List<Episode> videos;
 
   MetaDetail({
     required this.id,
@@ -191,7 +191,7 @@ class MetaDetail {
   factory MetaDetail.fromJson(Map<String, dynamic> m) {
     final videos = (m['videos'] as List? ?? const [])
         .whereType<Map<String, dynamic>>()
-        .map(Video.fromJson)
+        .map(Episode.fromJson)
         .toList()
       ..sort((a, b) {
         final s = (a.season ?? 0).compareTo(b.season ?? 0);
@@ -221,7 +221,7 @@ class MetaDetail {
   }
 
   /// The episode after (season, episode), skipping specials and unreleased.
-  Video? nextAfter(int season, int episode) {
+  Episode? nextAfter(int season, int episode) {
     final regular = videos.where((v) => (v.season ?? 0) > 0 && v.isReleased).toList();
     for (final v in regular) {
       final s = v.season ?? 0, e = v.episode ?? 0;
