@@ -15,6 +15,8 @@ class AppState extends ChangeNotifier {
   static const _kAutoSkipIntro = 'autoSkipIntro';
   static const _kAutoNext = 'autoNextEpisode';
   static const _kGithubToken = 'githubToken';
+  static const _kAudioLang = 'audioLang';
+  static const _kSubLang = 'subtitleLang';
   static const _kAutoUpdate = 'autoCheckUpdates';
 
   String trackerUrl = '';
@@ -24,6 +26,10 @@ class AppState extends ChangeNotifier {
   bool autoNextEpisode = true;
   String githubToken = '';
   bool autoCheckUpdates = true;
+  /// Language code from languages.dart, or '' to keep the file's default.
+  String audioLang = '';
+  /// Language code, 'off', or '' to keep the file's default.
+  String subtitleLang = '';
 
   final AddonClient addons = AddonClient();
   List<Manifest> manifests = [];
@@ -53,6 +59,8 @@ class AppState extends ChangeNotifier {
     autoNextEpisode = p.getBool(_kAutoNext) ?? true;
     githubToken = p.getString(_kGithubToken) ?? '';
     autoCheckUpdates = p.getBool(_kAutoUpdate) ?? true;
+    audioLang = p.getString(_kAudioLang) ?? '';
+    subtitleLang = p.getString(_kSubLang) ?? '';
     await reloadAddons();
   }
 
@@ -119,6 +127,18 @@ class AppState extends ChangeNotifier {
   Future<void> setAutoCheckUpdates(bool v) async {
     autoCheckUpdates = v;
     (await SharedPreferences.getInstance()).setBool(_kAutoUpdate, v);
+    notifyListeners();
+  }
+
+  Future<void> setAudioLang(String v) async {
+    audioLang = v;
+    (await SharedPreferences.getInstance()).setString(_kAudioLang, v);
+    notifyListeners();
+  }
+
+  Future<void> setSubtitleLang(String v) async {
+    subtitleLang = v;
+    (await SharedPreferences.getInstance()).setString(_kSubLang, v);
     notifyListeners();
   }
 }

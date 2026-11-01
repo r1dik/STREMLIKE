@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../languages.dart';
 import '../settings.dart';
 import '../tracker_client.dart';
 import '../updater.dart';
@@ -185,6 +186,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
           subtitle: const Text('Uses a stream from the same source when possible'),
           value: state.autoNextEpisode,
           onChanged: app.setAutoNextEpisode,
+        ),
+        ListTile(
+          title: const Text('Preferred audio language'),
+          subtitle: const Text('Picked automatically when a video has it'),
+          trailing: DropdownButton<String>(
+            value: state.audioLang,
+            onChanged: (v) => app.setAudioLang(v ?? ''),
+            items: [
+              const DropdownMenuItem(value: '', child: Text('Video default')),
+              for (final l in languages) DropdownMenuItem(value: l.code, child: Text(l.name)),
+            ],
+          ),
+        ),
+        ListTile(
+          title: const Text('Preferred subtitles'),
+          subtitle: const Text('Uses subtitles inside the video file'),
+          trailing: DropdownButton<String>(
+            value: state.subtitleLang,
+            onChanged: (v) => app.setSubtitleLang(v ?? ''),
+            items: [
+              const DropdownMenuItem(value: '', child: Text('Video default')),
+              const DropdownMenuItem(value: 'off', child: Text('Off')),
+              for (final l in languages) DropdownMenuItem(value: l.code, child: Text(l.name)),
+            ],
+          ),
         ),
         const Divider(height: 48),
         Text('Updates', style: theme.textTheme.titleLarge),

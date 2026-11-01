@@ -6,6 +6,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:provider/provider.dart';
 
+import '../languages.dart';
 import '../models.dart';
 import '../settings.dart';
 import '../skip_service.dart';
@@ -61,6 +62,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   final Set<String> _autoSkipped = {};
   double? _markedIntroStart;
   bool _goingNext = false;
+  bool _audioPicked = false;
+  bool _subsPicked = false;
   String? _toast;
   Timer? _toastTimer;
 
@@ -108,6 +111,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       if (done) _onCompleted();
     }));
     _subs.add(player.stream.error.listen((e) => _showToast('Playback error: $e')));
+    _subs.add(player.stream.tracks.listen(_applyLanguagePrefs));
 
     _saveTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (_playing) _saveProgress();
@@ -115,6 +119,41 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
     _loadResume();
     player.open(Media(a.stream.url!, httpHeaders: a.stream.requestHeaders));
+  }
+
+  /// Switch to your preferred audio/subtitle language once the file's
+  /// tracks are known. Runs once per video, so a manual pick isn't undone.
+  void _applyLanguagePrefs(Tracks tracks) {
+    final audio = tracks.audio.where((t) => t.id != 'auto' && t.id != 'no').toList();
+    if (!_audioPicked && audio.isNotEmpty) {
+      _audioPicked = true;
+      final lang = languageByCode(app.audioLang);
+      if (lang != null && audio.length > 1) {
+        final pick = pickTrack<AudioTrack>(audio, lang,
+            language: (t) => t.language, title: (t) => t.title);
+        if (pick != null) {
+          player.setAudioTrack(pick);
+        } else {
+          _showToast('No ${lang.name} audio in this video');
+        }
+      }
+    }
+
+    final subs = tracks.subtitle.where((t) => t.id != 'auto' && t.id != 'no').toList();
+    // Wait until the audio is known so subtitles are decided after it.
+    if (!_subsPicked && audio.isNotEmpty) {
+      _subsPicked = true;
+      if (app.subtitleLang == 'off') {
+        player.setSubtitleTrack(SubtitleTrack.no());
+      } else {
+        final lang = languageByCode(app.subtitleLang);
+        if (lang != null && subs.isNotEmpty) {
+          final pick = pickTrack<SubtitleTrack>(subs, lang,
+              language: (t) => t.language, title: (t) => t.title, subtitles: true);
+          if (pick != null) player.setSubtitleTrack(pick);
+        }
+      }
+    }
   }
 
   Future<void> _loadResume() async {
