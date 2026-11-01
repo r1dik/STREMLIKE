@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
-class PosterCard extends StatelessWidget {
+class PosterCard extends StatefulWidget {
   final String title;
   final String? subtitle;
   final String? imageUrl;
@@ -22,21 +23,52 @@ class PosterCard extends StatelessWidget {
   });
 
   @override
+  State<PosterCard> createState() => _PosterCardState();
+}
+
+class _PosterCardState extends State<PosterCard> {
+  bool _focused = false;
+
+  String get title => widget.title;
+  String? get subtitle => widget.subtitle;
+  String? get imageUrl => widget.imageUrl;
+  double? get progress => widget.progress;
+
+  /// Menu key / Shift+F10 opens the right-click menu for the focused poster.
+  void _menuFromKeyboard() {
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || widget.onMenu == null) return;
+    widget.onMenu!(box.localToGlobal(box.size.center(Offset.zero)));
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final onMenu = widget.onMenu;
     return SizedBox(
-      width: width,
-      child: GestureDetector(
-        onSecondaryTapUp: onMenu == null ? null : (d) => onMenu!(d.globalPosition),
-        onLongPressStart: onMenu == null ? null : (d) => onMenu!(d.globalPosition),
-        child: _card(theme),
+      width: widget.width,
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.contextMenu): _menuFromKeyboard,
+          const SingleActivator(LogicalKeyboardKey.f10, shift: true): _menuFromKeyboard,
+        },
+        child: GestureDetector(
+          onSecondaryTapUp: onMenu == null ? null : (d) => onMenu(d.globalPosition),
+          onLongPressStart: onMenu == null ? null : (d) => onMenu(d.globalPosition),
+          child: AnimatedScale(
+            scale: _focused ? 1.06 : 1.0,
+            duration: const Duration(milliseconds: 120),
+            child: _card(theme),
+          ),
+        ),
       ),
     );
   }
 
   Widget _card(ThemeData theme) {
     return InkWell(
-        onTap: onTap,
+        onTap: widget.onTap,
+        onFocusChange: (f) => setState(() => _focused = f),
         borderRadius: BorderRadius.circular(10),
         child: Padding(
           padding: const EdgeInsets.all(4),
@@ -45,7 +77,15 @@ class PosterCard extends StatelessWidget {
             children: [
               AspectRatio(
                 aspectRatio: 2 / 3,
-                child: ClipRRect(
+                child: Container(
+                  // A clear outline on the poster you've moved to with the keyboard.
+                  foregroundDecoration: _focused
+                      ? BoxDecoration(
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: theme.colorScheme.primary, width: 3),
+                        )
+                      : null,
+                  child: ClipRRect(
                   borderRadius: BorderRadius.circular(8),
                   child: Stack(
                     fit: StackFit.expand,
@@ -78,6 +118,7 @@ class PosterCard extends StatelessWidget {
                         ),
                     ],
                   ),
+                ),
                 ),
               ),
               const SizedBox(height: 6),

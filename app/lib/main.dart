@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:provider/provider.dart';
 
@@ -59,6 +60,23 @@ class StreamPlayerApp extends StatelessWidget {
         brightness: Brightness.dark,
         colorSchemeSeed: const Color(0xFF7B5BF2),
         useMaterial3: true,
+        // Easy to see where you are when moving with the keyboard.
+        focusColor: const Color(0x557B5BF2),
+      ),
+      // Esc and the mouse's back button go back a page.
+      builder: (context, child) => Listener(
+        onPointerDown: (e) {
+          if (e.buttons & kBackMouseButton != 0) navigatorKey.currentState?.maybePop();
+        },
+        child: CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.escape): () =>
+                navigatorKey.currentState?.maybePop(),
+            const SingleActivator(LogicalKeyboardKey.goBack): () =>
+                navigatorKey.currentState?.maybePop(),
+          },
+          child: child!,
+        ),
       ),
       home: const Shell(),
     );
@@ -173,7 +191,13 @@ class _ShellState extends State<Shell> {
             ],
           ),
           const VerticalDivider(width: 1),
-          Expanded(child: IndexedStack(index: _index, children: pages)),
+          Expanded(
+            child: IndexedStack(index: _index, children: [
+              // Arrow keys only move between things on the page you can see.
+              for (var i = 0; i < pages.length; i++)
+                ExcludeFocus(excluding: i != _index, child: pages[i]),
+            ]),
+          ),
         ],
       ),
     );
