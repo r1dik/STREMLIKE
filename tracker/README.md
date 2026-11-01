@@ -75,6 +75,7 @@ explicitly alongside `video_id`.
 | `GET` | `/skips/{meta_id}?season=N` | Intro/outro times you marked yourself (season entry beats whole-title). |
 | `PUT` | `/skips/{meta_id}` | Save one. Body: `{"kind": "intro"\|"outro", "season": 1, "start": 30, "end": 60}`. |
 | `DELETE` | `/skips/{id}` | Remove a saved skip. |
+| `GET` / `PUT` | `/settings/{name}` | App settings shared between your devices. Body for PUT: `{"data": {...}}`. |
 | `GET` | `/library?type=movie\|series` | Saved titles. |
 | `PUT` | `/library/{meta_id}` | Add to library. Body: `{"type", "title", "poster"}`. |
 | `DELETE` | `/library/{meta_id}` | Remove from library. |

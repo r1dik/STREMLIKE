@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, Float, Integer, String, Index
+from sqlalchemy import DateTime, Float, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
@@ -58,6 +58,16 @@ class SkipSegment(Base):
     kind: Mapped[str] = mapped_column(String(16))  # "intro" | "outro"
     start: Mapped[float] = mapped_column(Float)  # seconds
     end: Mapped[float | None] = mapped_column(Float, nullable=True)  # None = until end of video
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SyncedSettings(Base):
+    """App settings shared between your devices (one JSON blob per name)."""
+
+    __tablename__ = "settings"
+
+    name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    data: Mapped[str] = mapped_column(Text)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

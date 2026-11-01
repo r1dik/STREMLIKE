@@ -122,6 +122,17 @@ class TrackerClient {
   Future<void> markUnwatched(String videoId) =>
       _delete('/watched/${Uri.encodeComponent(videoId)}');
 
+  /// {data, updated_at} or null when nothing is saved yet.
+  Future<Map<String, dynamic>?> getSettings(String name) async =>
+      await _get('/settings/$name') as Map<String, dynamic>?;
+
+  /// Returns the server's timestamp for the save.
+  Future<String?> putSettings(String name, Map<String, dynamic> data) async {
+    final r = await _put('/settings/$name', {'data': data});
+    if (r == null) throw Exception('404'); // tracker too old for settings sync
+    return (r as Map)['updated_at']?.toString();
+  }
+
   Future<List<Map<String, dynamic>>> library() async =>
       List<Map<String, dynamic>>.from(await _get('/library') as List? ?? []);
 

@@ -9,12 +9,13 @@ import 'screens/home_screen.dart';
 import 'screens/library_screen.dart';
 import 'screens/search_screen.dart';
 import 'screens/settings_screen.dart';
+import 'desktop.dart';
 import 'new_episodes.dart';
 import 'settings.dart';
 import 'updater.dart';
 import 'widgets/update_dialog.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   // Show what went wrong instead of a blank gray box, so it can be reported.
   ErrorWidget.builder = (details) => Material(
@@ -31,6 +32,7 @@ Future<void> main() async {
         ),
       );
   MediaKit.ensureInitialized();
+  await Desktop.instance.init(args);
   final state = AppState();
   await state.load();
   runApp(ChangeNotifierProvider.value(value: state, child: const StreamPlayerApp()));
@@ -117,8 +119,42 @@ class _ShellState extends State<Shell> {
     }
   }
 
+  bool _askingSync = false;
+
+  /// First time this device connects to a server that already has settings.
+  Future<void> _askAboutSync(AppState app) async {
+    _askingSync = true;
+    final useServer = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (d) => AlertDialog(
+        title: const Text('Settings found on your server'),
+        content: const Text(
+            'Another device has saved its addons and settings to your tracker. '
+            'Use those here, or keep this device\'s settings and send them to the server?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Keep this device\'s')),
+          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Use server settings')),
+        ],
+      ),
+    );
+    if (useServer == true) {
+      await app.applyRemoteSettings(app.pendingRemoteSettings!);
+      await app.pushSettings(force: true);
+    } else {
+      await app.keepLocalSettings();
+    }
+    _askingSync = false;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    if (app.pendingRemoteSettings != null && !_askingSync) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && app.pendingRemoteSettings != null && !_askingSync) _askAboutSync(app);
+      });
+    }
     final pages = const [HomeScreen(), SearchScreen(), LibraryScreen(), CalendarScreen(), DownloadsScreen(), SettingsScreen()];
     return Scaffold(
       body: Row(

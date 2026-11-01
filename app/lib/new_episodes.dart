@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:local_notifier/local_notifier.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'desktop.dart';
 import 'models.dart';
 import 'screens/streams_screen.dart';
 import 'settings.dart';
@@ -116,6 +117,7 @@ class NewEpisodeNotifier {
       final names = fresh.map((e) => e.meta.name).toSet().take(4).join(', ');
       final n = LocalNotification(
           title: '${fresh.length} new episodes', body: '$names${fresh.length > 4 ? '...' : ''}');
+      n.onClick = Desktop.instance.show;
       n.show();
       return;
     }
@@ -124,9 +126,12 @@ class NewEpisodeNotifier {
         title: '${e.meta.name} - new episode',
         body: '${episodeLabel(e.episode.season, e.episode.episode)}  ${e.episode.title}'.trim(),
       );
-      n.onClick = () => navigator.currentState?.push(MaterialPageRoute(
+      n.onClick = () {
+        Desktop.instance.show();
+        navigator.currentState?.push(MaterialPageRoute(
           builder: (_) =>
               StreamsScreen(type: e.meta.type, metaId: e.meta.id, videoId: e.episode.id)));
+      };
       n.show();
     }
   }

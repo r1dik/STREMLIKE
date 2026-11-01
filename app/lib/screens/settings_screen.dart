@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../desktop.dart';
 import '../downloads.dart';
 import '../languages.dart';
 import 'customize_home_screen.dart';
@@ -180,6 +181,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           : theme.colorScheme.error)),
             ),
         ]),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Sync settings between my devices'),
+          subtitle: Text(
+              'Addons, playback options, Home layout and AniList/Trakt logins are kept on your tracker'
+              '${state.syncStatus.isEmpty ? '' : '  ·  ${state.syncStatus}'}'),
+          value: state.syncSettings,
+          onChanged: app.setSyncSettings,
+        ),
         const Divider(height: 48),
         Text('Playback', style: theme.textTheme.titleLarge),
         SwitchListTile(
@@ -290,6 +300,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const SizedBox(height: 4),
         Text('Leave empty for ${DownloadManager.defaultFolder}. Applies to new downloads.',
             style: theme.textTheme.bodySmall),
+        if (Desktop.supported) ...[
+          const Divider(height: 48),
+          Text('Windows', style: theme.textTheme.titleLarge),
+          StatefulBuilder(
+            builder: (context, setLocal) => Column(children: [
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Keep running in the tray when closed'),
+                subtitle: const Text(
+                    'The X button hides the window; downloads and new-episode alerts keep going. Quit from the tray icon.'),
+                value: Desktop.instance.closeToTray,
+                onChanged: (v) async {
+                  await Desktop.instance.setCloseToTray(v);
+                  setLocal(() {});
+                },
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Start with Windows'),
+                subtitle: const Text('Starts quietly in the tray when you sign in'),
+                value: Desktop.instance.startWithWindows,
+                onChanged: (v) async {
+                  await Desktop.instance.setStartWithWindows(v);
+                  setLocal(() {});
+                },
+              ),
+            ]),
+          ),
+        ],
         const Divider(height: 48),
         Text('Home', style: theme.textTheme.titleLarge),
         ListTile(

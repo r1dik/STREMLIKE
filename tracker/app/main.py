@@ -1,3 +1,4 @@
+import json
 import os
 import secrets
 from contextlib import asynccontextmanager
@@ -10,7 +11,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from .db import Base, engine, get_db
-from .models import HistoryItem, LibraryItem, Progress, SkipSegment, utcnow
+from .models import HistoryItem, LibraryItem, Progress, SkipSegment, SyncedSettings, utcnow
 
 API_TOKEN = os.environ.get("API_TOKEN", "")
 # Fraction of the runtime after which a play counts as finished (credits etc.)
@@ -336,6 +337,31 @@ def delete_skip(skip_id: int, db: Session = Depends(get_db)):
     db.execute(delete(SkipSegment).where(SkipSegment.id == skip_id))
     db.commit()
     return {"status": "deleted"}
+
+
+class SettingsIn(BaseModel):
+    data: dict
+
+
+@app.get("/settings/{name}", dependencies=[Auth])
+def get_settings(name: str, db: Session = Depends(get_db)):
+    """Settings saved by one of your devices (404 if none yet)."""
+    row = db.get(SyncedSettings, name)
+    if not row:
+        raise HTTPException(404, "No settings saved yet")
+    return {"data": json.loads(row.data), "updated_at": row.updated_at}
+
+
+@app.put("/settings/{name}", dependencies=[Auth])
+def put_settings(name: str, body: SettingsIn, db: Session = Depends(get_db)):
+    raw = json.dumps(body.data)
+    if len(raw) > 2_000_000:
+        raise HTTPException(413, "Settings too large")
+    row = db.get(SyncedSettings, name) or SyncedSettings(name=name)
+    row.data, row.updated_at = raw, utcnow()
+    db.merge(row)
+    db.commit()
+    return {"status": "saved", "updated_at": row.updated_at}
 
 
 @app.get("/library", dependencies=[Auth])

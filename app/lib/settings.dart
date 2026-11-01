@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -37,6 +38,20 @@ class AppState extends ChangeNotifier {
   static const _kAvoidDv = 'avoidDvOnly';
   static const _kSkipUncached = 'skipUncached';
   static const _kAutoUpdate = 'autoCheckUpdates';
+  static const _kSyncOn = 'syncSettings';
+  static const _kSyncAt = 'syncLastAt';
+
+  /// Settings that follow you between devices through your tracker.
+  /// Device-specific ones (tracker login, volume, download folder, quality
+  /// cap, update token) stay local.
+  static const syncedKeys = [
+    _kAddons, _kAutoSkipIntro, _kAutoNext, _kAudioLang, _kSubLang, _kAutoPlay,
+    _kReleases, _kSubSize, _kSubBottom, _kSubBg, _kHomeOrder, _kHomeHidden,
+    _kAniToken, _kAniClient, _kAniSync, _kNotifyNew, _kNormalize, _kAvoidDv,
+    _kSkipUncached, 'traktClientId', 'traktClientSecret', 'traktAccess',
+    'traktRefresh', 'traktExpires', 'traktSync', 'skipdbShare', 'skipdbKey',
+    'recentSearches',
+  ];
 
   String trackerUrl = '';
   String trackerToken = '';
@@ -65,6 +80,11 @@ class AppState extends ChangeNotifier {
   int maxHeight = 0; // 0 = match screen
   bool avoidDvOnly = true;
   bool skipUncached = true;
+  bool syncSettings = true;
+  /// Settings found on your server the first time this device connects;
+  /// the app asks whether to use them or keep this device's.
+  Map<String, dynamic>? pendingRemoteSettings;
+  String syncStatus = '';
 
   final AddonClient addons = AddonClient();
   final DownloadManager downloads = DownloadManager();
@@ -86,7 +106,16 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> load() async {
+    await _loadPrefs();
     final p = await SharedPreferences.getInstance();
+    await downloads.load(p.getString(_kDlFolder) ?? '');
+    await reloadAddons();
+    pullSettings();
+  }
+
+  Future<void> _loadPrefs() async {
+    final p = await SharedPreferences.getInstance();
+    syncSettings = p.getBool(_kSyncOn) ?? true;
     trackerUrl = p.getString(_kTrackerUrl) ?? '';
     trackerToken = p.getString(_kTrackerToken) ?? '';
     addonUrls = List<String>.from(
@@ -116,8 +145,6 @@ class AppState extends ChangeNotifier {
     maxHeight = p.getInt(_kMaxHeight) ?? 0;
     avoidDvOnly = p.getBool(_kAvoidDv) ?? true;
     skipUncached = p.getBool(_kSkipUncached) ?? true;
-    await downloads.load(p.getString(_kDlFolder) ?? '');
-    await reloadAddons();
   }
 
   Future<void> reloadAddons() async {
@@ -137,6 +164,7 @@ class AppState extends ChangeNotifier {
     await p.setString(_kTrackerUrl, trackerUrl);
     await p.setString(_kTrackerToken, trackerToken);
     notifyListeners();
+    pullSettings();
   }
 
   Future<void> setAddons(List<String> urls) async {
@@ -288,5 +316,132 @@ class AppState extends ChangeNotifier {
     anilistSync = v;
     (await SharedPreferences.getInstance()).setBool(_kAniSync, v);
     notifyListeners();
+  }
+
+  // ---------------- settings sync ----------------
+
+  bool _applyingRemote = false;
+  String? _lastPushed;
+  Timer? _pushTimer;
+
+  @override
+  void notifyListeners() {
+    super.notifyListeners();
+    _schedulePush();
+  }
+
+  Future<Map<String, dynamic>> exportSettings() async {
+    final p = await SharedPreferences.getInstance();
+    return {for (final k in syncedKeys) if (p.get(k) != null) k: p.get(k)};
+  }
+
+  void _schedulePush() {
+    if (_applyingRemote || !syncSettings || tracker == null || pendingRemoteSettings != null) return;
+    _pushTimer?.cancel();
+    _pushTimer = Timer(const Duration(seconds: 3), pushSettings);
+  }
+
+  /// Upload this device's settings (skipped when nothing changed).
+  Future<void> pushSettings({bool force = false}) async {
+    final t = tracker;
+    if (t == null) return;
+    final data = await exportSettings();
+    final json = jsonEncode(data);
+    if (!force && json == _lastPushed) return;
+    try {
+      final at = await t.putSettings('app', data);
+      _lastPushed = json;
+      final p = await SharedPreferences.getInstance();
+      if (at != null) await p.setString(_kSyncAt, at);
+      syncStatus = 'Synced';
+    } catch (e) {
+      syncStatus = '$e'.contains('404') || '$e'.contains('405')
+          ? 'Your tracker needs updating for settings sync'
+          : 'Couldn\'t sync: $e';
+    }
+  }
+
+  /// Download settings from your server if another device changed them.
+  Future<void> pullSettings() async {
+    final t = tracker;
+    if (t == null || !syncSettings) return;
+    try {
+      final remote = await t.getSettings('app');
+      final p = await SharedPreferences.getInstance();
+      final lastAt = p.getString(_kSyncAt) ?? '';
+      if (remote == null) {
+        if (isConfigured) await pushSettings(force: true);
+        return;
+      }
+      final remoteAt = '${remote['updated_at']}';
+      final data = Map<String, dynamic>.from(remote['data'] as Map);
+      if (lastAt.isEmpty) {
+        // First time on this device.
+        if (isConfigured) {
+          pendingRemoteSettings = data;
+          super.notifyListeners();
+        } else {
+          await applyRemoteSettings(data, remoteAt);
+        }
+        return;
+      }
+      final r = DateTime.tryParse(remoteAt), l = DateTime.tryParse(lastAt);
+      if (r != null && l != null && r.isAfter(l)) {
+        await applyRemoteSettings(data, remoteAt);
+      } else {
+        _lastPushed = jsonEncode(await exportSettings());
+      }
+      syncStatus = 'Synced';
+    } catch (e) {
+      syncStatus = '$e'.contains('404') || '$e'.contains('405')
+          ? 'Your tracker needs updating for settings sync'
+          : 'Couldn\'t sync: $e';
+    }
+  }
+
+  Future<void> applyRemoteSettings(Map<String, dynamic> data, [String? remoteAt]) async {
+    _applyingRemote = true;
+    try {
+      final p = await SharedPreferences.getInstance();
+      final oldAddons = List<String>.from(addonUrls);
+      for (final e in data.entries) {
+        if (!syncedKeys.contains(e.key)) continue;
+        final v = e.value;
+        if (v is bool) {
+          await p.setBool(e.key, v);
+        } else if (v is int) {
+          await p.setInt(e.key, v);
+        } else if (v is double) {
+          await p.setDouble(e.key, v);
+        } else if (v is String) {
+          await p.setString(e.key, v);
+        } else if (v is List) {
+          await p.setStringList(e.key, v.map((x) => '$x').toList());
+        }
+      }
+      if (remoteAt != null) await p.setString(_kSyncAt, remoteAt);
+      pendingRemoteSettings = null;
+      await _loadPrefs();
+      _lastPushed = jsonEncode(await exportSettings());
+      if (!listEquals(oldAddons, addonUrls)) await reloadAddons();
+      syncStatus = 'Synced';
+      super.notifyListeners();
+    } finally {
+      _applyingRemote = false;
+    }
+  }
+
+  /// "Keep this device's settings" on first connect.
+  Future<void> keepLocalSettings() async {
+    pendingRemoteSettings = null;
+    await pushSettings(force: true);
+    super.notifyListeners();
+  }
+
+  Future<void> setSyncSettings(bool v) async {
+    syncSettings = v;
+    (await SharedPreferences.getInstance()).setBool(_kSyncOn, v);
+    notifyListeners();
+    if (v) pullSettings();
   }
 }

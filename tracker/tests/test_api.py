@@ -79,6 +79,12 @@ def test_flow():
         c.delete(f"/skips/{s2['id']}", headers=H)
         assert c.get("/skips/tt0903747?season=2", headers=H).json()["intro"]["start"] == 30
 
+        # Settings sync
+        assert c.get("/settings/app", headers=H).status_code == 404
+        c.put("/settings/app", headers=H, json={"data": {"addons": ["https://x/manifest.json"], "n": 1}})
+        r = c.get("/settings/app", headers=H).json()
+        assert r["data"]["addons"] == ["https://x/manifest.json"] and r["updated_at"]
+
         # Clear from continue watching
         c.delete("/progress/tt0133093", headers=H)
         assert c.get("/continue-watching", headers=H).json() == []
