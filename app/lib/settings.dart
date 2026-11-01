@@ -48,8 +48,7 @@ class AppState extends ChangeNotifier {
     _kAddons, _kAutoSkipIntro, _kAutoNext, _kAudioLang, _kSubLang, _kAutoPlay,
     _kReleases, _kSubSize, _kSubBottom, _kSubBg, _kHomeOrder, _kHomeHidden,
     _kAniToken, _kAniClient, _kAniSync, _kNotifyNew, _kNormalize, _kAvoidDv,
-    _kSkipUncached, 'traktClientId', 'traktClientSecret', 'traktAccess',
-    'traktRefresh', 'traktExpires', 'traktSync', 'skipdbShare', 'skipdbKey',
+    _kSkipUncached, 'skipdbShare', 'skipdbKey',
     'recentSearches',
   ];
 
@@ -469,7 +468,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// For settings saved outside this class (Trakt, SkipDB): refresh the UI
+  /// For settings saved outside this class (SkipDB): refresh the UI
   /// and sync them to your other devices.
   void settingsChanged() => notifyListeners();
 }

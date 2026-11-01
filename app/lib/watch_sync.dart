@@ -5,16 +5,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'anilist.dart';
 import 'settings.dart';
-import 'trakt.dart';
 
-/// After you finish (or mark) a movie/episode: update AniList and Trakt.
-/// Each returns a short message when something changed.
+/// After you finish (or mark) a movie/episode: update AniList.
+/// Returns short messages for anything that changed.
 Future<List<String>> reportWatched(AppState app,
     {required String metaId, required String type, int? season, int? episode}) async {
   final results = await Future.wait([
     syncWatchedToAniList(app, metaId: metaId, season: season, episode: episode),
-    Trakt.markWatched(metaId: metaId, type: type, season: season, episode: episode)
-        .catchError((_) => null),
   ]);
   return results.whereType<String>().toList();
 }
