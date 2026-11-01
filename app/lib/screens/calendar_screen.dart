@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../models.dart';
+import '../anilist.dart';
 import '../nav.dart';
 import '../schedule.dart';
 import '../settings.dart';
@@ -18,6 +18,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
   DateTime _week = weekStart(DateTime.now());
   int _tab = 0; // 0 = anime simulcasts, 1 = my shows
   bool _popularOnly = true;
+  bool _myAniList = false;
+  Future<Set<int>>? _aniIds;
   Future<List<Airing>>? _future;
   String? _futureKey;
   final Map<String, Future<List<Airing>>> _mineCache = {};
@@ -25,6 +27,12 @@ class _CalendarScreenState extends State<CalendarScreen> {
   static const _minPopularity = 4000;
   static const _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   static const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  Future<Set<int>> _loadAniIds(AppState app) async {
+    final ani = AniList(app.anilistToken);
+    final lists = await Future.wait([ani.list('CURRENT'), ani.list('PLANNING')]);
+    return {for (final l in lists) ...l.map((e) => e.anilistId)};
+  }
 
   Future<List<Airing>> _load(AppState app, {bool refresh = false}) {
     if (_tab == 0) return AniListSchedule.week(_week, refresh: refresh);
@@ -77,7 +85,16 @@ class _CalendarScreenState extends State<CalendarScreen> {
                 TextButton(
                     onPressed: () => setState(() => _week = weekStart(DateTime.now())),
                     child: const Text('This week')),
-              if (_tab == 0)
+              if (_tab == 0 && app.anilistToken.isNotEmpty)
+                FilterChip(
+                  label: const Text('My AniList'),
+                  selected: _myAniList,
+                  onSelected: (v) => setState(() {
+                    _myAniList = v;
+                    _aniIds ??= _loadAniIds(app);
+                  }),
+                ),
+              if (_tab == 0 && !_myAniList)
                 FilterChip(
                   label: const Text('Popular only'),
                   selected: _popularOnly,
@@ -111,6 +128,25 @@ class _CalendarScreenState extends State<CalendarScreen> {
                     child: Text('Couldn\'t load the schedule: ${snap.error}'.replaceAll('Exception: ', '')));
               }
               var items = snap.data ?? const <Airing>[];
+              if (_tab == 0 && _myAniList) {
+                return FutureBuilder<Set<int>>(
+                  future: _aniIds,
+                  builder: (context, ids) {
+                    if (!ids.hasData) {
+                      return ids.hasError
+                          ? Center(child: Text('${ids.error}'.replaceFirst('Exception: ', '')))
+                          : const Center(child: CircularProgressIndicator());
+                    }
+                    final mine = items.where((a) => ids.data!.contains(a.anilistId)).toList();
+                    if (mine.isEmpty) {
+                      return const Center(
+                          child: Text('Nothing from your AniList Watching or Plan to Watch airs this week.'));
+                    }
+                    return _WeekView(
+                        week: _week, items: mine, dayNames: _days, onTap: (a) => _open(app, a));
+                  },
+                );
+              }
               if (_tab == 0 && _popularOnly) {
                 items = items.where((a) => a.popularity >= _minPopularity).toList();
               }
@@ -148,48 +184,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
       return;
     }
 
-    // AniList entry: find it in your addons by MAL / AniList id, then by name.
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const Center(child: CircularProgressIndicator()),
-    );
-    MetaDetail? meta;
-    final ids = [
-      if (a.malId != null) 'mal:${a.malId}',
-      if (a.anilistId != null) 'anilist:${a.anilistId}',
-    ];
-    for (final id in ids) {
-      for (final type in ['series', 'anime']) {
-        meta = await app.addons.meta(app.manifests, type, id);
-        if (meta != null) break;
-      }
-      if (meta != null) break;
-    }
-    String? foundType = meta?.type, foundId = meta?.id;
-    if (meta == null) {
-      for (final m in app.manifests) {
-        for (final c in m.catalogs.where((c) => c.supportsExtra('search') && c.type != 'movie')) {
-          try {
-            final r = await app.addons.catalog(m, c, search: a.title);
-            if (r.isNotEmpty) {
-              foundType = r.first.type;
-              foundId = r.first.id;
-              break;
-            }
-          } catch (_) {}
-        }
-        if (foundId != null) break;
-      }
-    }
-    if (!mounted) return;
-    Navigator.of(context).pop(); // loading
-    if (foundId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Couldn\'t find "${a.title}" in your addons')));
-      return;
-    }
-    await openDetails(context, foundType!, foundId);
+    await openAnime(context, app, malId: a.malId, anilistId: a.anilistId, title: a.title);
   }
 }
 

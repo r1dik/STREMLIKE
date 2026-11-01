@@ -8,6 +8,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:provider/provider.dart';
 
+import '../anilist.dart';
 import '../languages.dart';
 import '../models.dart';
 import '../settings.dart';
@@ -91,6 +92,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   final Set<String> _autoSkipped = {};
   double? _markedIntroStart;
   bool _goingNext = false;
+  bool _aniSynced = false;
   bool _audioPicked = false;
   bool _subsPicked = false;
   String? _toast;
@@ -565,10 +567,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   Future<void> _saveProgress() async {
     final t = app.tracker;
-    if (t == null || _dur <= 0 || _pos < 5) return;
+    // Once it counts as watched, stop saving so it isn't logged twice.
+    if (t == null || _dur <= 0 || _pos < 5 || _aniSynced) return;
     final ids = _ids;
     try {
-      await t.saveProgress(
+      final status = await t.saveProgress(
         videoId: a.videoId,
         type: a.type,
         metaId: ids.metaId,
@@ -579,6 +582,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
         title: a.meta?.name ?? a.showName,
         poster: a.meta?.poster ?? a.poster,
       );
+      if (status == 'watched' && !_aniSynced) {
+        _aniSynced = true;
+        final msg = await syncWatchedToAniList(app,
+            metaId: ids.metaId, season: ids.season, episode: ids.episode);
+        if (msg != null) _showToast(msg);
+      }
     } catch (_) {}
   }
 

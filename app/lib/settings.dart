@@ -28,6 +28,8 @@ class AppState extends ChangeNotifier {
   static const _kAniToken = 'anilistToken';
   static const _kNotifyNew = 'notifyNewEpisodes';
   static const _kDlFolder = 'downloadFolder';
+  static const _kAniClient = 'anilistClientId';
+  static const _kAniSync = 'anilistSync';
   static const _kSubBottom = 'subBottom';
   static const _kSubBg = 'subBackground';
   static const _kNormalize = 'normalizeAudio';
@@ -57,6 +59,8 @@ class AppState extends ChangeNotifier {
   List<String> homeOrder = [];
   Set<String> homeHidden = {};
   String anilistToken = '';
+  String anilistClientId = '';
+  bool anilistSync = true;
   bool notifyNewEpisodes = true;
   int maxHeight = 0; // 0 = match screen
   bool avoidDvOnly = true;
@@ -99,6 +103,8 @@ class AppState extends ChangeNotifier {
     homeOrder = p.getStringList(_kHomeOrder) ?? [];
     homeHidden = (p.getStringList(_kHomeHidden) ?? []).toSet();
     anilistToken = p.getString(_kAniToken) ?? '';
+    anilistClientId = p.getString(_kAniClient) ?? '';
+    anilistSync = p.getBool(_kAniSync) ?? true;
     notifyNewEpisodes = p.getBool(_kNotifyNew) ?? true;
     subFontSize = p.getDouble(_kSubSize) ?? 32;
     subBottom = p.getDouble(_kSubBottom) ?? 24;
@@ -271,4 +277,16 @@ class AppState extends ChangeNotifier {
         meta: meta,
         episode: episode,
       );
+
+  Future<void> setAnilistClientId(String v) async {
+    anilistClientId = v.trim();
+    (await SharedPreferences.getInstance()).setString(_kAniClient, anilistClientId);
+    notifyListeners();
+  }
+
+  Future<void> setAnilistSync(bool v) async {
+    anilistSync = v;
+    (await SharedPreferences.getInstance()).setBool(_kAniSync, v);
+    notifyListeners();
+  }
 }

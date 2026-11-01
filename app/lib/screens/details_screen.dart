@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../anilist.dart';
 import '../downloads.dart';
 import '../models.dart';
 import '../nav.dart';
@@ -244,6 +245,9 @@ class _DetailsScreenState extends State<DetailsScreen> {
           title: meta.name,
           poster: meta.poster,
         );
+        syncWatchedToAniList(app, metaId: meta.id, season: season, episode: episode).then((m) {
+          if (m != null) _snack(m);
+        });
       }
       app.bumpHistory();
     } catch (e) {
