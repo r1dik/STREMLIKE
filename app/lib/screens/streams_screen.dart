@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../addon_client.dart';
 import '../models.dart';
 import '../settings.dart';
+import '../stream_picker.dart';
 import '../widgets/poster.dart';
 import 'player_screen.dart';
 
@@ -19,17 +22,30 @@ class StreamsScreen extends StatefulWidget {
 }
 
 class _StreamsScreenState extends State<StreamsScreen> {
+  static const _countdownFrom = 4;
+
   late final AppState app;
   MetaDetail? _meta;
+  bool _metaDone = false;
   final List<AddonStreams> _results = [];
   int _pending = 0;
+
+  StreamItem? _best;
+  int? _countdown; // seconds left before auto-play, null when not counting
+  Timer? _timer;
+  bool _autoHandled = false; // auto-play only once per visit
 
   @override
   void initState() {
     super.initState();
     app = context.read<AppState>();
     app.addons.meta(app.manifests, widget.type, widget.metaId).then((m) {
-      if (mounted) setState(() => _meta = m);
+      if (!mounted) return;
+      setState(() {
+        _meta = m;
+        _metaDone = true;
+      });
+      _maybeAutoPlay();
     });
     final futures = app.addons.streams(app.manifests, widget.type, widget.videoId);
     _pending = futures.length;
@@ -40,13 +56,57 @@ class _StreamsScreenState extends State<StreamsScreen> {
           _results.add(r);
           _pending--;
         });
+        _maybeAutoPlay();
       });
     }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  /// Results in the order your addons are listed in Settings.
+  List<AddonStreams> get _ordered {
+    int rank(AddonStreams r) {
+      final i = app.manifests.indexWhere((m) => m.transportUrl == r.addon.transportUrl);
+      return i < 0 ? 999 : i;
+    }
+
+    return [..._results]..sort((a, b) => rank(a).compareTo(rank(b)));
+  }
+
+  void _maybeAutoPlay() {
+    if (_pending > 0 || !_metaDone) return;
+    _best = pickBestStream(_ordered.expand((r) => r.streams).toList(), app.pickPrefs);
+    if (_autoHandled || _best == null || !app.autoPlayBest) {
+      setState(() {});
+      return;
+    }
+    _autoHandled = true;
+    setState(() => _countdown = _countdownFrom);
+    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) return t.cancel();
+      if (_countdown! <= 1) {
+        t.cancel();
+        setState(() => _countdown = null);
+        _play(_best!);
+      } else {
+        setState(() => _countdown = _countdown! - 1);
+      }
+    });
+  }
+
+  void _cancelCountdown() {
+    _timer?.cancel();
+    setState(() => _countdown = null);
   }
 
   Episode? get _video => _meta?.videos.where((v) => v.id == widget.videoId).firstOrNull;
 
   void _play(StreamItem s) {
+    _cancelCountdown();
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => PlayerScreen(
         args: PlayerArgs(
@@ -71,6 +131,7 @@ class _StreamsScreenState extends State<StreamsScreen> {
             : '${_meta!.name}  ${episodeLabel(v.season, v.episode)}  ${v.title}';
 
     final noStreamAddons = _pending == 0 && _results.isEmpty;
+    final best = _best;
 
     return Scaffold(
       appBar: AppBar(title: Text(title, overflow: TextOverflow.ellipsis)),
@@ -83,7 +144,44 @@ class _StreamsScreenState extends State<StreamsScreen> {
               padding: EdgeInsets.all(24),
               child: Text('None of your addons provide streams for this title.'),
             ),
-          for (final r in _results) ...[
+          if (best != null)
+            Card(
+              color: theme.colorScheme.primaryContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(children: [
+                  const Icon(Icons.auto_awesome, size: 32),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(
+                        _countdown != null
+                            ? 'Playing the best match in $_countdown...'
+                            : 'Best match for this device',
+                        style: theme.textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        [describeStream(best), best.label]
+                            .where((s) => s.isNotEmpty)
+                            .join('  ·  '),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ]),
+                  ),
+                  if (_countdown != null)
+                    TextButton(onPressed: _cancelCountdown, child: const Text('Choose myself')),
+                  const SizedBox(width: 8),
+                  FilledButton.icon(
+                    onPressed: () => _play(best),
+                    icon: const Icon(Icons.play_arrow),
+                    label: const Text('Play'),
+                  ),
+                ]),
+              ),
+            ),
+          for (final r in _ordered) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(8, 16, 8, 8),
               child: Text(
@@ -96,9 +194,18 @@ class _StreamsScreenState extends State<StreamsScreen> {
             ),
             for (final s in r.streams)
               Card(
+                shape: identical(s, best)
+                    ? RoundedRectangleBorder(
+                        side: BorderSide(color: theme.colorScheme.primary, width: 2),
+                        borderRadius: BorderRadius.circular(12))
+                    : null,
                 child: ListTile(
                   enabled: s.playable,
-                  leading: Icon(s.playable ? Icons.play_circle_outline : Icons.block),
+                  leading: Icon(identical(s, best)
+                      ? Icons.auto_awesome
+                      : s.playable
+                          ? Icons.play_circle_outline
+                          : Icons.block),
                   title: Text(s.label, maxLines: 2, overflow: TextOverflow.ellipsis),
                   subtitle: Text(
                     s.playable

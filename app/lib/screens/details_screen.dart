@@ -96,6 +96,68 @@ class _DetailsScreenState extends State<DetailsScreen> {
     }
   }
 
+  /// Right-click on a season chip: mark the whole season (un)watched.
+  Future<void> _seasonMenu(MetaDetail meta, int season, Offset pos) async {
+    final t = app.tracker;
+    if (t == null) return _needTracker();
+    final eps = meta.videos.where((v) => (v.season ?? 0) == season && v.isReleased).toList();
+    final unwatched = eps.where((v) => !_watched.contains(v.id)).toList();
+    final watched = eps.where((v) => _watched.contains(v.id)).toList();
+    final label = season == 0 ? 'specials' : 'season $season';
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+    final choice = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(Rect.fromPoints(pos, pos), Offset.zero & overlay.size),
+      items: [
+        PopupMenuItem(
+          value: 'watched',
+          enabled: unwatched.isNotEmpty,
+          child: Row(children: [
+            const Icon(Icons.done_all, size: 20),
+            const SizedBox(width: 12),
+            Text('Mark $label watched'),
+          ]),
+        ),
+        PopupMenuItem(
+          value: 'unwatched',
+          enabled: watched.isNotEmpty,
+          child: Row(children: [
+            const Icon(Icons.remove_done, size: 20),
+            const SizedBox(width: 12),
+            Text('Mark $label unwatched'),
+          ]),
+        ),
+      ],
+    );
+    if (choice == null) return;
+    final todo = choice == 'watched' ? unwatched : watched;
+    // Update the checkmarks right away, then save a few at a time.
+    setState(() {
+      for (final v in todo) {
+        choice == 'watched' ? _watched.add(v.id) : _watched.remove(v.id);
+      }
+    });
+    try {
+      for (var i = 0; i < todo.length; i += 8) {
+        await Future.wait(todo.skip(i).take(8).map((v) => choice == 'watched'
+            ? t.markWatched(
+                videoId: v.id,
+                type: meta.type,
+                metaId: meta.id,
+                season: v.season,
+                episode: v.episode,
+                title: meta.name,
+                poster: meta.poster,
+              )
+            : t.markUnwatched(v.id)));
+      }
+      _snack('${choice == 'watched' ? 'Marked' : 'Unmarked'} ${todo.length} episodes');
+    } catch (e) {
+      _snack('Couldn\'t update: $e');
+    }
+    app.bumpHistory();
+  }
+
   Future<void> _toggleWatched(MetaDetail meta, String videoId, {int? season, int? episode}) async {
     final t = app.tracker;
     if (t == null) return _needTracker();
@@ -273,10 +335,14 @@ class _DetailsScreenState extends State<DetailsScreen> {
               padding: const EdgeInsets.fromLTRB(28, 16, 28, 8),
               child: Wrap(spacing: 8, runSpacing: 8, children: [
                 for (final s in seasons)
-                  ChoiceChip(
-                    label: Text(s == 0 ? 'Specials' : 'Season $s'),
-                    selected: s == _season,
-                    onSelected: (_) => setState(() => _season = s),
+                  GestureDetector(
+                    onSecondaryTapUp: (d) => _seasonMenu(meta, s, d.globalPosition),
+                    onLongPressStart: (d) => _seasonMenu(meta, s, d.globalPosition),
+                    child: ChoiceChip(
+                      label: Text(s == 0 ? 'Specials' : 'Season $s'),
+                      selected: s == _season,
+                      onSelected: (_) => setState(() => _season = s),
+                    ),
                   ),
               ]),
             ),

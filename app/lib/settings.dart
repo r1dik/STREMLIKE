@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'addon_client.dart';
 import 'models.dart';
+import 'stream_picker.dart';
 import 'tracker_client.dart';
 
 /// App-wide state: settings, installed addons and the tracker connection.
@@ -17,6 +18,10 @@ class AppState extends ChangeNotifier {
   static const _kGithubToken = 'githubToken';
   static const _kAudioLang = 'audioLang';
   static const _kSubLang = 'subtitleLang';
+  static const _kAutoPlay = 'autoPlayBest';
+  static const _kMaxHeight = 'maxHeight';
+  static const _kAvoidDv = 'avoidDvOnly';
+  static const _kSkipUncached = 'skipUncached';
   static const _kAutoUpdate = 'autoCheckUpdates';
 
   String trackerUrl = '';
@@ -30,6 +35,10 @@ class AppState extends ChangeNotifier {
   String audioLang = '';
   /// Language code, 'off', or '' to keep the file's default.
   String subtitleLang = '';
+  bool autoPlayBest = true;
+  int maxHeight = 0; // 0 = match screen
+  bool avoidDvOnly = true;
+  bool skipUncached = true;
 
   final AddonClient addons = AddonClient();
   List<Manifest> manifests = [];
@@ -61,6 +70,10 @@ class AppState extends ChangeNotifier {
     autoCheckUpdates = p.getBool(_kAutoUpdate) ?? true;
     audioLang = p.getString(_kAudioLang) ?? '';
     subtitleLang = p.getString(_kSubLang) ?? '';
+    autoPlayBest = p.getBool(_kAutoPlay) ?? true;
+    maxHeight = p.getInt(_kMaxHeight) ?? 0;
+    avoidDvOnly = p.getBool(_kAvoidDv) ?? true;
+    skipUncached = p.getBool(_kSkipUncached) ?? true;
     await reloadAddons();
   }
 
@@ -139,6 +152,18 @@ class AppState extends ChangeNotifier {
   Future<void> setSubtitleLang(String v) async {
     subtitleLang = v;
     (await SharedPreferences.getInstance()).setString(_kSubLang, v);
+    notifyListeners();
+  }
+
+  PickPrefs get pickPrefs => PickPrefs(
+      maxHeight: maxHeight, avoidDolbyVisionOnly: avoidDvOnly, skipUncached: skipUncached);
+
+  Future<void> setStreamPrefs({bool? autoPlay, int? maxH, bool? avoidDv, bool? skipUnc}) async {
+    final p = await SharedPreferences.getInstance();
+    if (autoPlay != null) await p.setBool(_kAutoPlay, autoPlayBest = autoPlay);
+    if (maxH != null) await p.setInt(_kMaxHeight, maxHeight = maxH);
+    if (avoidDv != null) await p.setBool(_kAvoidDv, avoidDvOnly = avoidDv);
+    if (skipUnc != null) await p.setBool(_kSkipUncached, skipUncached = skipUnc);
     notifyListeners();
   }
 }

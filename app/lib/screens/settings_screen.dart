@@ -187,6 +187,41 @@ class _SettingsScreenState extends State<SettingsScreen> {
           value: state.autoNextEpisode,
           onChanged: app.setAutoNextEpisode,
         ),
+        SwitchListTile(
+          title: const Text('Auto-play the best stream'),
+          subtitle: const Text('Starts the best match for this device after a short countdown'),
+          value: state.autoPlayBest,
+          onChanged: (v) => app.setStreamPrefs(autoPlay: v),
+        ),
+        ListTile(
+          title: const Text('Highest quality to pick'),
+          subtitle: Text(state.maxHeight == 0
+              ? 'Matches your screen (${state.pickPrefs.effectiveMaxHeight == 2160 ? '4K' : '${state.pickPrefs.effectiveMaxHeight}p'} here)'
+              : 'Streams above this are skipped when choosing automatically'),
+          trailing: DropdownButton<int>(
+            value: state.maxHeight,
+            onChanged: (v) => app.setStreamPrefs(maxH: v ?? 0),
+            items: const [
+              DropdownMenuItem(value: 0, child: Text('Match my screen')),
+              DropdownMenuItem(value: 2160, child: Text('4K')),
+              DropdownMenuItem(value: 1440, child: Text('1440p')),
+              DropdownMenuItem(value: 1080, child: Text('1080p')),
+              DropdownMenuItem(value: 720, child: Text('720p')),
+            ],
+          ),
+        ),
+        SwitchListTile(
+          title: const Text('Avoid Dolby Vision-only streams'),
+          subtitle: const Text('They show wrong colours on most PC screens; DV + HDR is fine'),
+          value: state.avoidDvOnly,
+          onChanged: (v) => app.setStreamPrefs(avoidDv: v),
+        ),
+        SwitchListTile(
+          title: const Text('Skip uncached streams'),
+          subtitle: const Text('Only auto-pick streams your debrid can play instantly'),
+          value: state.skipUncached,
+          onChanged: (v) => app.setStreamPrefs(skipUnc: v),
+        ),
         ListTile(
           title: const Text('Preferred audio language'),
           subtitle: const Text('Picked automatically when a video has it'),

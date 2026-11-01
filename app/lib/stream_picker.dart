@@ -1,0 +1,126 @@
+import 'dart:ui' show PlatformDispatcher;
+
+import 'models.dart';
+
+/// What we can tell about a stream from the text your addon shows
+/// (AIOStreams puts resolution, codec, HDR, size and cache status there).
+class StreamInfo {
+  final int? height; // 2160, 1080, ...
+  final bool hevc, av1;
+  final bool hdr, dolbyVision;
+  final bool uncached;
+  final double? sizeGb;
+  StreamInfo({
+    this.height,
+    this.hevc = false,
+    this.av1 = false,
+    this.hdr = false,
+    this.dolbyVision = false,
+    this.uncached = false,
+    this.sizeGb,
+  });
+
+  /// Dolby Vision with no HDR10 fallback layer shows wrong (green/purple)
+  /// colours on most PC screens.
+  bool get dolbyVisionOnly => dolbyVision && !hdr;
+
+  factory StreamInfo.parse(StreamItem s) {
+    final t = [s.name, s.title, s.description, s.filename]
+        .whereType<String>()
+        .join(' ')
+        .toLowerCase();
+    bool has(String pattern) => RegExp(pattern).hasMatch(t);
+
+    int? height;
+    if (has(r'2160p|\b4k\b|\buhd\b')) {
+      height = 2160;
+    } else if (has(r'1440p|\b2k\b')) {
+      height = 1440;
+    } else if (has(r'1080p|\bfhd\b')) {
+      height = 1080;
+    } else if (has(r'720p|\bhd\b')) {
+      height = 720;
+    } else if (has(r'576p|480p|\bsd\b')) {
+      height = 480;
+    }
+
+    double? size;
+    final m = RegExp(r'(\d+(?:[.,]\d+)?)\s*(gb|gib|mb|mib)\b').firstMatch(t);
+    if (m != null) {
+      final n = double.tryParse(m.group(1)!.replaceAll(',', '.'));
+      if (n != null) size = m.group(2)!.startsWith('g') ? n : n / 1024;
+    }
+
+    return StreamInfo(
+      height: height,
+      hevc: has(r'hevc|x265|h\.?265'),
+      av1: has(r'\bav1\b'),
+      hdr: has(r'hdr'),
+      dolbyVision: has(r'\bdv\b|dolby ?vision|\bdovi\b'),
+      // AIOStreams/StremThru mark uncached results with ⏳ or the word.
+      uncached: t.contains('⏳') || has(r'uncached|not cached|\[download\]'),
+      sizeGb: size,
+    );
+  }
+}
+
+class PickPrefs {
+  final int maxHeight; // 0 = match this screen
+  final bool avoidDolbyVisionOnly;
+  final bool skipUncached;
+  const PickPrefs({
+    required this.maxHeight,
+    required this.avoidDolbyVisionOnly,
+    required this.skipUncached,
+  });
+
+  /// The tallest resolution worth playing on this device's screen.
+  int get effectiveMaxHeight {
+    if (maxHeight > 0) return maxHeight;
+    var tallest = 0.0;
+    for (final d in PlatformDispatcher.instance.displays) {
+      final longSide = d.size.width > d.size.height ? d.size.width : d.size.height;
+      if (longSide > tallest) tallest = longSide;
+    }
+    if (tallest == 0) return 1080;
+    if (tallest >= 3200) return 2160; // 4K screen
+    if (tallest >= 2400) return 1440;
+    if (tallest >= 1800) return 1080;
+    return 720;
+  }
+}
+
+/// Picks the best stream for this device.
+///
+/// Your addon's own order is kept as the main ranking (AIOStreams already
+/// sorts by your settings); we only skip streams this device shouldn't play:
+/// above the screen's resolution, Dolby Vision without HDR, or uncached.
+/// If every stream gets skipped, the first playable one is used.
+StreamItem? pickBestStream(List<StreamItem> streams, PickPrefs prefs) {
+  final playable = streams.where((s) => s.playable).toList();
+  if (playable.isEmpty) return null;
+  final maxH = prefs.effectiveMaxHeight;
+
+  bool ok(StreamItem s, {required bool strictRes}) {
+    final i = StreamInfo.parse(s);
+    if (prefs.skipUncached && i.uncached) return false;
+    if (prefs.avoidDolbyVisionOnly && i.dolbyVisionOnly) return false;
+    if (strictRes && i.height != null && i.height! > maxH) return false;
+    return true;
+  }
+
+  return playable.where((s) => ok(s, strictRes: true)).firstOrNull ??
+      playable.where((s) => ok(s, strictRes: false)).firstOrNull ??
+      playable.first;
+}
+
+/// Short human summary, e.g. "1080p · HEVC · HDR · 4.2 GB".
+String describeStream(StreamItem s) {
+  final i = StreamInfo.parse(s);
+  return [
+    if (i.height != null) i.height == 2160 ? '4K' : '${i.height}p',
+    if (i.av1) 'AV1' else if (i.hevc) 'HEVC',
+    if (i.dolbyVision && i.hdr) 'DV + HDR' else if (i.dolbyVision) 'Dolby Vision' else if (i.hdr) 'HDR',
+    if (i.sizeGb != null) '${i.sizeGb!.toStringAsFixed(1)} GB',
+  ].join(' · ');
+}
