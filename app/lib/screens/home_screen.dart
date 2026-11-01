@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../models.dart';
 import '../nav.dart';
 import '../settings.dart';
+import '../widgets/media_menu.dart';
 import '../widgets/poster.dart';
 import 'catalog_screen.dart';
 
@@ -130,6 +131,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     subtitle: item.releaseInfo,
                     imageUrl: item.poster,
                     onTap: () => openDetails(context, item.type, item.id),
+                    onMenu: (pos) => showMediaMenu(context, pos,
+                        MediaRef(type: item.type, metaId: item.id, name: item.name, poster: item.poster)),
                   ),
               ],
             );
@@ -182,6 +185,19 @@ class _HomeScreenState extends State<HomeScreen> {
                       type: '${p['type']}',
                       metaId: '${p['meta_id']}',
                       videoId: '${p['video_id']}'),
+                  onMenu: (pos) => showMediaMenu(
+                      context,
+                      pos,
+                      MediaRef(
+                        type: '${p['type']}',
+                        metaId: '${p['meta_id']}',
+                        name: '${p['title'] ?? p['meta_id']}',
+                        poster: p['poster'] as String?,
+                        videoId: '${p['video_id']}',
+                        season: (p['season'] as num?)?.toInt(),
+                        episode: (p['episode'] as num?)?.toInt(),
+                        inContinueWatching: true,
+                      )),
                 ),
             ],
           );
@@ -207,6 +223,18 @@ class _HomeScreenState extends State<HomeScreen> {
                   imageUrl: n.meta.poster,
                   onTap: () => openStreams(context,
                       type: n.meta.type, metaId: n.meta.id, videoId: n.video.id),
+                  onMenu: (pos) => showMediaMenu(
+                      context,
+                      pos,
+                      MediaRef(
+                        type: n.meta.type,
+                        metaId: n.meta.id,
+                        name: n.meta.name,
+                        poster: n.meta.poster,
+                        videoId: n.video.id,
+                        season: n.video.season,
+                        episode: n.video.episode,
+                      )),
                 ),
             ],
           );

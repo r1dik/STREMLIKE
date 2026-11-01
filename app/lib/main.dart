@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:provider/provider.dart';
 
+import 'screens/calendar_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/library_screen.dart';
 import 'screens/search_screen.dart';
@@ -56,7 +57,7 @@ class _ShellState extends State<Shell> {
   void initState() {
     super.initState();
     final app = context.read<AppState>();
-    if (!app.isConfigured) _index = 3;
+    if (!app.isConfigured) _index = 4;
     if (Updater.supported && app.autoCheckUpdates) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _checkForUpdate(app));
     }
@@ -90,7 +91,7 @@ class _ShellState extends State<Shell> {
 
   @override
   Widget build(BuildContext context) {
-    final pages = const [HomeScreen(), SearchScreen(), LibraryScreen(), SettingsScreen()];
+    final pages = const [HomeScreen(), SearchScreen(), LibraryScreen(), CalendarScreen(), SettingsScreen()];
     return Scaffold(
       body: Row(
         children: [
@@ -102,6 +103,7 @@ class _ShellState extends State<Shell> {
               NavigationRailDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: Text('Home')),
               NavigationRailDestination(icon: Icon(Icons.search), label: Text('Search')),
               NavigationRailDestination(icon: Icon(Icons.video_library_outlined), selectedIcon: Icon(Icons.video_library), label: Text('Library')),
+              NavigationRailDestination(icon: Icon(Icons.calendar_month_outlined), selectedIcon: Icon(Icons.calendar_month), label: Text('Calendar')),
               NavigationRailDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: Text('Settings')),
             ],
           ),

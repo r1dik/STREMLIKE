@@ -6,6 +6,8 @@ class PosterCard extends StatelessWidget {
   final String? imageUrl;
   final double? progress; // 0..1, shows a bar when set
   final VoidCallback onTap;
+  /// Right-click (or long-press) handler; gets the pointer position.
+  final void Function(Offset globalPosition)? onMenu;
   final double width;
 
   const PosterCard({
@@ -15,6 +17,7 @@ class PosterCard extends StatelessWidget {
     this.imageUrl,
     this.progress,
     required this.onTap,
+    this.onMenu,
     this.width = 150,
   });
 
@@ -23,7 +26,16 @@ class PosterCard extends StatelessWidget {
     final theme = Theme.of(context);
     return SizedBox(
       width: width,
-      child: InkWell(
+      child: GestureDetector(
+        onSecondaryTapUp: onMenu == null ? null : (d) => onMenu!(d.globalPosition),
+        onLongPressStart: onMenu == null ? null : (d) => onMenu!(d.globalPosition),
+        child: _card(theme),
+      ),
+    );
+  }
+
+  Widget _card(ThemeData theme) {
+    return InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(10),
         child: Padding(
@@ -82,8 +94,7 @@ class PosterCard extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
+      );
   }
 }
 

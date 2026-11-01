@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../models.dart';
 import '../nav.dart';
 import '../settings.dart';
+import '../widgets/media_menu.dart';
 import '../widgets/poster.dart';
 
 /// Every item in one addon catalog, loading more pages as you scroll.
@@ -88,6 +89,8 @@ class _CatalogScreenState extends State<CatalogScreen> {
                   subtitle: item.releaseInfo,
                   imageUrl: item.poster,
                   onTap: () => openDetails(context, item.type, item.id),
+                    onMenu: (pos) => showMediaMenu(context, pos,
+                        MediaRef(type: item.type, metaId: item.id, name: item.name, poster: item.poster)),
                 );
               },
             ),

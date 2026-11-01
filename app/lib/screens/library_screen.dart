@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../nav.dart';
 import '../settings.dart';
+import '../widgets/media_menu.dart';
 import '../widgets/poster.dart';
 
 class LibraryScreen extends StatefulWidget {
@@ -51,6 +52,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
               title: '${it['title'] ?? it['meta_id']}',
               imageUrl: it['poster'] as String?,
               onTap: () => openDetails(context, '${it['type']}', '${it['meta_id']}'),
+              onMenu: (pos) => showMediaMenu(
+                  context,
+                  pos,
+                  MediaRef(
+                    type: '${it['type']}',
+                    metaId: '${it['meta_id']}',
+                    name: '${it['title'] ?? it['meta_id']}',
+                    poster: it['poster'] as String?,
+                  )),
             );
           },
         );
