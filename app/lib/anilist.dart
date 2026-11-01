@@ -139,13 +139,13 @@ mutation ($id: Int, $p: Int, $s: MediaListStatus) {
     try {
       final m = RegExp(r'^(mal|kitsu|anilist|anidb)[:_](\d+)').firstMatch(metaId);
       if (m != null) {
-        final source = m.group(1)!, num = m.group(2)!;
+        final source = m.group(1)!, rawId = m.group(2)!;
         if (source == 'anilist') {
-          id = int.parse(num);
+          id = int.parse(rawId);
         } else {
           final j = await _armGet('/api/v2/ids', {
             'source': source == 'mal' ? 'myanimelist' : source,
-            'id': num,
+            'id': rawId,
             'include': 'anilist',
           });
           id = (j is Map ? j['anilist'] as num? : null)?.toInt();
