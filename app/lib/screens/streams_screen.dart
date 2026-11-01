@@ -153,6 +153,20 @@ class _StreamsScreenState extends State<StreamsScreen> {
               padding: EdgeInsets.all(24),
               child: Text('None of your addons provide streams for this title.'),
             ),
+          if (app.downloads.finished(widget.videoId) case final d?)
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.download_done),
+                title: const Text('Downloaded - play offline'),
+                subtitle: Text(d.quality ?? d.filePath),
+                trailing: FilledButton.icon(
+                  onPressed: () => _play(StreamItem(
+                      addonName: 'Downloaded', name: 'Downloaded', url: d.filePath)),
+                  icon: const Icon(Icons.play_arrow),
+                  label: const Text('Play'),
+                ),
+              ),
+            ),
           if (best != null)
             Card(
               color: theme.colorScheme.primaryContainer,

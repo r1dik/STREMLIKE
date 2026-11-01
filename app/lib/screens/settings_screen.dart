@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../downloads.dart';
 import '../languages.dart';
 import 'customize_home_screen.dart';
 import '../settings.dart';
@@ -20,6 +21,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _url;
   late final TextEditingController _token;
   late final TextEditingController _ghToken;
+  late final TextEditingController _dlFolder;
   String? _updateStatus;
   bool _checking = false;
   final _addon = TextEditingController();
@@ -33,6 +35,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _url = TextEditingController(text: app.trackerUrl);
     _token = TextEditingController(text: app.trackerToken);
     _ghToken = TextEditingController(text: app.githubToken);
+    _dlFolder = TextEditingController(
+        text: app.downloads.folder == DownloadManager.defaultFolder ? '' : app.downloads.folder);
   }
 
   Future<void> _checkUpdates() async {
@@ -62,6 +66,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _url.dispose();
     _token.dispose();
     _ghToken.dispose();
+    _dlFolder.dispose();
     _addon.dispose();
     super.dispose();
   }
@@ -254,6 +259,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
         ),
+        const Divider(height: 48),
+        Text('Downloads', style: theme.textTheme.titleLarge),
+        const SizedBox(height: 8),
+        Row(children: [
+          Expanded(
+            child: TextField(
+              controller: _dlFolder,
+              decoration: InputDecoration(
+                labelText: 'Download folder',
+                hintText: DownloadManager.defaultFolder,
+                border: const OutlineInputBorder(),
+              ),
+              onSubmitted: app.setDownloadFolder,
+            ),
+          ),
+          const SizedBox(width: 12),
+          FilledButton(
+            onPressed: () {
+              app.setDownloadFolder(_dlFolder.text);
+              ScaffoldMessenger.of(context)
+                  .showSnackBar(const SnackBar(content: Text('Download folder saved')));
+            },
+            child: const Text('Save'),
+          ),
+          const SizedBox(width: 8),
+          OutlinedButton(onPressed: () => app.downloads.openFolder(), child: const Text('Open')),
+        ]),
+        const SizedBox(height: 4),
+        Text('Leave empty for ${DownloadManager.defaultFolder}. Applies to new downloads.',
+            style: theme.textTheme.bodySmall),
         const Divider(height: 48),
         Text('Home', style: theme.textTheme.titleLarge),
         ListTile(

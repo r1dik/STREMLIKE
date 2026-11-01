@@ -4,6 +4,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:provider/provider.dart';
 
 import 'screens/calendar_screen.dart';
+import 'screens/downloads_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/library_screen.dart';
 import 'screens/search_screen.dart';
@@ -69,7 +70,7 @@ class _ShellState extends State<Shell> {
   void initState() {
     super.initState();
     final app = context.read<AppState>();
-    if (!app.isConfigured) _index = 4;
+    if (!app.isConfigured) _index = 5;
     _notifier = NewEpisodeNotifier(app, navigatorKey)..start();
     if (Updater.supported && app.autoCheckUpdates) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _checkForUpdate(app));
@@ -104,7 +105,7 @@ class _ShellState extends State<Shell> {
 
   @override
   Widget build(BuildContext context) {
-    final pages = const [HomeScreen(), SearchScreen(), LibraryScreen(), CalendarScreen(), SettingsScreen()];
+    final pages = const [HomeScreen(), SearchScreen(), LibraryScreen(), CalendarScreen(), DownloadsScreen(), SettingsScreen()];
     return Scaffold(
       body: Row(
         children: [
@@ -117,6 +118,7 @@ class _ShellState extends State<Shell> {
               NavigationRailDestination(icon: Icon(Icons.search), label: Text('Search')),
               NavigationRailDestination(icon: Icon(Icons.video_library_outlined), selectedIcon: Icon(Icons.video_library), label: Text('Library')),
               NavigationRailDestination(icon: Icon(Icons.calendar_month_outlined), selectedIcon: Icon(Icons.calendar_month), label: Text('Calendar')),
+              NavigationRailDestination(icon: Icon(Icons.download_outlined), selectedIcon: Icon(Icons.download), label: Text('Downloads')),
               NavigationRailDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: Text('Settings')),
             ],
           ),

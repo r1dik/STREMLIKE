@@ -24,6 +24,12 @@ class PlayerArgs {
   final StreamItem stream;
   /// Other streams to fall back to, best first, if this one won't play.
   final List<StreamItem> alternatives;
+  // For downloaded files played without the show's details.
+  final String? displayTitle;
+  final String? showName;
+  final String? poster;
+  final int? season;
+  final int? episode;
   PlayerArgs({
     required this.type,
     required this.metaId,
@@ -31,6 +37,11 @@ class PlayerArgs {
     required this.meta,
     required this.stream,
     this.alternatives = const [],
+    this.displayTitle,
+    this.showName,
+    this.poster,
+    this.season,
+    this.episode,
   });
 }
 
@@ -90,7 +101,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final v = _currentVideo;
     if (v != null) return (metaId: a.metaId, season: v.season, episode: v.episode);
     final p = parseVideoId(a.videoId, a.type);
-    return (metaId: a.metaId, season: p.season, episode: p.episode);
+    return (metaId: a.metaId, season: a.season ?? p.season, episode: a.episode ?? p.episode);
   }
 
   Episode? get _currentVideo =>
@@ -103,6 +114,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   String get _title {
+    if (a.displayTitle != null) return a.displayTitle!;
     final v = _currentVideo;
     final name = a.meta?.name ?? a.metaId;
     return v == null ? name : '$name  ${episodeLabel(v.season, v.episode)}  ${v.title}';
@@ -564,8 +576,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
         episode: ids.episode,
         position: _pos,
         duration: _dur,
-        title: a.meta?.name,
-        poster: a.meta?.poster,
+        title: a.meta?.name ?? a.showName,
+        poster: a.meta?.poster ?? a.poster,
       );
     } catch (_) {}
   }

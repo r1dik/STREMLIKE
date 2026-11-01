@@ -83,6 +83,10 @@ Future<void> showMediaMenu(BuildContext context, Offset position, MediaRef ref) 
         if (ref.inContinueWatching)
           item('removeCW', Icons.close, 'Remove from Continue Watching'),
       ],
+      if (ref.targetVideo != null) ...[
+        const PopupMenuDivider(),
+        item('download', Icons.download_outlined, 'Download'),
+      ],
     ],
   );
   if (choice == null || !context.mounted) return;
@@ -126,6 +130,16 @@ Future<void> showMediaMenu(BuildContext context, Offset position, MediaRef ref) 
         final n = await _markAllWatched(app, tracker!, ref);
         toast(n == 0 ? 'Everything was already marked watched' : 'Marked $n episodes as watched');
         app.bumpHistory();
+      case 'download':
+        final meta = await app.addons.meta(app.manifests, ref.type, ref.metaId);
+        if (meta == null) {
+          toast('Couldn\'t load details for ${ref.name}');
+          break;
+        }
+        final ep = ref.isMovie
+            ? null
+            : meta.videos.where((v) => v.id == ref.targetVideo).firstOrNull;
+        toast(await app.download(meta, episode: ep));
       case 'removeCW':
         await tracker!.clearProgress(ref.videoId!);
         toast('Removed from Continue Watching');

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'addon_client.dart';
+import 'downloads.dart';
 import 'models.dart';
 import 'stream_picker.dart';
 import 'tracker_client.dart';
@@ -26,6 +27,7 @@ class AppState extends ChangeNotifier {
   static const _kHomeHidden = 'homeHidden';
   static const _kAniToken = 'anilistToken';
   static const _kNotifyNew = 'notifyNewEpisodes';
+  static const _kDlFolder = 'downloadFolder';
   static const _kSubBottom = 'subBottom';
   static const _kSubBg = 'subBackground';
   static const _kNormalize = 'normalizeAudio';
@@ -61,6 +63,7 @@ class AppState extends ChangeNotifier {
   bool skipUncached = true;
 
   final AddonClient addons = AddonClient();
+  final DownloadManager downloads = DownloadManager();
   List<Manifest> manifests = [];
   Map<String, String> addonErrors = {};
   bool loading = true;
@@ -107,6 +110,7 @@ class AppState extends ChangeNotifier {
     maxHeight = p.getInt(_kMaxHeight) ?? 0;
     avoidDvOnly = p.getBool(_kAvoidDv) ?? true;
     skipUncached = p.getBool(_kSkipUncached) ?? true;
+    await downloads.load(p.getString(_kDlFolder) ?? '');
     await reloadAddons();
   }
 
@@ -249,4 +253,22 @@ class AppState extends ChangeNotifier {
     (await SharedPreferences.getInstance()).setString(_kAniToken, anilistToken);
     notifyListeners();
   }
+
+  Future<void> setDownloadFolder(String path) async {
+    final v = path.trim();
+    (await SharedPreferences.getInstance()).setString(_kDlFolder, v);
+    downloads.folder = v.isEmpty ? DownloadManager.defaultFolder : v;
+    notifyListeners();
+  }
+
+  /// Queue a movie or episode for download with the best stream.
+  Future<String> download(MetaDetail meta, {Episode? episode}) => downloads.add(
+        addons: addons,
+        manifests: manifests,
+        prefs: pickPrefs,
+        prefer: releaseFor(meta.id),
+        type: meta.type,
+        meta: meta,
+        episode: episode,
+      );
 }

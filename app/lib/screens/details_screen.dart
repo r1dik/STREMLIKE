@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../downloads.dart';
 import '../models.dart';
 import '../nav.dart';
 import '../settings.dart';
@@ -96,6 +97,52 @@ class _DetailsScreenState extends State<DetailsScreen> {
     }
   }
 
+  /// Download button that shows progress once started.
+  Widget _downloadButton(MetaDetail meta, Episode? ep, {bool labelled = false}) {
+    final dl = app.downloads;
+    return ListenableBuilder(
+      listenable: dl,
+      builder: (context, _) {
+        final item = dl.find(ep?.id ?? meta.id);
+        final status = item?.status;
+        if (status == DlStatus.downloading || status == DlStatus.queued || status == DlStatus.paused) {
+          final p = item!.progress;
+          return Tooltip(
+            message: status == DlStatus.paused
+                ? 'Download paused'
+                : 'Downloading${p == null ? '' : ' ${(p * 100).round()}%'}',
+            child: SizedBox(
+              width: 40,
+              height: 40,
+              child: Padding(
+                padding: const EdgeInsets.all(10),
+                child: CircularProgressIndicator(strokeWidth: 3, value: p),
+              ),
+            ),
+          );
+        }
+        final done = status == DlStatus.done;
+        Future<void> start() async {
+          final msg = await app.download(meta, episode: ep);
+          _snack(msg);
+        }
+
+        if (labelled) {
+          return OutlinedButton.icon(
+            icon: Icon(done ? Icons.download_done : Icons.download),
+            label: Text(done ? 'Downloaded' : 'Download'),
+            onPressed: done ? null : start,
+          );
+        }
+        return IconButton(
+          tooltip: done ? 'Downloaded' : 'Download',
+          icon: Icon(done ? Icons.download_done : Icons.download_outlined),
+          onPressed: done ? null : start,
+        );
+      },
+    );
+  }
+
   /// Right-click on a season chip: mark the whole season (un)watched.
   Future<void> _seasonMenu(MetaDetail meta, int season, Offset pos) async {
     final t = app.tracker;
@@ -127,9 +174,30 @@ class _DetailsScreenState extends State<DetailsScreen> {
             Text('Mark $label unwatched'),
           ]),
         ),
+        const PopupMenuDivider(),
+        PopupMenuItem(
+          value: 'download',
+          enabled: eps.isNotEmpty,
+          child: Row(children: [
+            const Icon(Icons.download, size: 20),
+            const SizedBox(width: 12),
+            Text('Download $label'),
+          ]),
+        ),
       ],
     );
     if (choice == null) return;
+    if (choice == 'download') {
+      _snack('Adding ${eps.length} episodes to your downloads...');
+      var added = 0;
+      for (final v in eps) {
+        if (app.downloads.find(v.id) != null) continue;
+        final msg = await app.download(meta, episode: v);
+        if (msg.startsWith('Downloading')) added++;
+      }
+      _snack(added == 0 ? 'Nothing new to download' : 'Downloading $added episodes (see Downloads)');
+      return;
+    }
     final todo = choice == 'watched' ? unwatched : watched;
     // Update the checkmarks right away, then save a few at a time.
     setState(() {
@@ -309,6 +377,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
                                 label: Text(_watched.contains(meta.id) ? 'Watched' : 'Mark watched'),
                                 onPressed: () => _toggleWatched(meta, meta.id),
                               ),
+                            if (!isSeries) _downloadButton(meta, null, labelled: true),
                           ]),
                         ],
                       ),
@@ -415,6 +484,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
                 ],
               ),
             ),
+            if (released) _downloadButton(meta, v),
             IconButton(
               tooltip: watched ? 'Mark unwatched' : 'Mark watched',
               icon: Icon(watched ? Icons.check_circle : Icons.check_circle_outline),
