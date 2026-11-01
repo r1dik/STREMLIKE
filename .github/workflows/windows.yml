@@ -3,7 +3,7 @@ name: Build Windows app
 on:
   push:
     branches: [main]
-    paths: ["app/**", ".github/workflows/windows.yml"]
+    paths: ["app/**", "tracker/**", ".github/workflows/windows.yml"]
   workflow_dispatch:
 
 permissions:
@@ -49,6 +49,8 @@ jobs:
           $out = "build/windows/x64/runner/Release"
           Rename-Item "$out/stream_player.exe" "Stream Player.exe"
           Compress-Archive -Path "$out/*" -DestinationPath "../StreamPlayer-Windows.zip"
+          # The server (tracker) files, so updates sit next to the app download.
+          Compress-Archive -Path "../tracker/*" -DestinationPath "../MediaTracker-Server.zip"
 
       - name: Publish as the "latest" release
         working-directory: .
@@ -57,7 +59,7 @@ jobs:
         run: |
           gh release delete latest --yes --cleanup-tag 2>$null
           $global:LASTEXITCODE = 0
-          gh release create latest StreamPlayer-Windows.zip `
+          gh release create latest StreamPlayer-Windows.zip MediaTracker-Server.zip `
             --title "Stream Player build ${{ github.run_number }}" `
-            --notes "Built from commit ${{ github.sha }}. Download StreamPlayer-Windows.zip, extract it, and run Stream Player.exe." `
+            --notes "Built from commit ${{ github.sha }}. App: StreamPlayer-Windows.zip (the app updates itself). Server: MediaTracker-Server.zip - extract over your media-tracker folder (keep .env) and run setup.bat." `
             --target ${{ github.sha }} --prerelease
