@@ -188,6 +188,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
           onChanged: app.setAutoNextEpisode,
         ),
         SwitchListTile(
+          title: const Text('Even out loud scenes'),
+          subtitle: const Text('Turns down sudden loud moments and lifts quiet dialogue'),
+          value: state.normalizeAudio,
+          onChanged: app.setNormalizeAudio,
+        ),
+        SwitchListTile(
           title: const Text('Auto-play the best stream'),
           subtitle: const Text('Starts the best match for this device after a short countdown'),
           value: state.autoPlayBest,

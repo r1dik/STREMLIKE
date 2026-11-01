@@ -161,7 +161,26 @@ class _PlayerScreenState extends State<PlayerScreen> {
     });
 
     _loadResume();
-    _openCurrent();
+    _setupAudio().whenComplete(_openCurrent);
+  }
+
+  /// Start at your saved volume (before anything plays), then remember
+  /// any change you make.
+  Future<void> _setupAudio() async {
+    try {
+      await player.setVolume(app.volume.clamp(0, 100).toDouble());
+    } catch (_) {}
+    if (app.normalizeAudio) {
+      try {
+        // mpv's dynamic normalizer: evens out loud action and quiet dialogue.
+        await (player.platform as NativePlayer).setProperty('af', 'dynaudnorm=f=250:g=15:p=0.9:m=8');
+      } catch (_) {}
+    }
+    Timer? debounce;
+    _subs.add(player.stream.volume.listen((v) {
+      debounce?.cancel();
+      debounce = Timer(const Duration(milliseconds: 400), () => app.saveVolume(v));
+    }));
   }
 
   void _openCurrent() {

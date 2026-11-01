@@ -19,6 +19,8 @@ class AppState extends ChangeNotifier {
   static const _kAudioLang = 'audioLang';
   static const _kSubLang = 'subtitleLang';
   static const _kAutoPlay = 'autoPlayBest';
+  static const _kVolume = 'volume';
+  static const _kNormalize = 'normalizeAudio';
   static const _kMaxHeight = 'maxHeight';
   static const _kAvoidDv = 'avoidDvOnly';
   static const _kSkipUncached = 'skipUncached';
@@ -36,6 +38,8 @@ class AppState extends ChangeNotifier {
   /// Language code, 'off', or '' to keep the file's default.
   String subtitleLang = '';
   bool autoPlayBest = true;
+  double volume = 70; // 0..100, remembered between videos
+  bool normalizeAudio = false;
   int maxHeight = 0; // 0 = match screen
   bool avoidDvOnly = true;
   bool skipUncached = true;
@@ -71,6 +75,8 @@ class AppState extends ChangeNotifier {
     audioLang = p.getString(_kAudioLang) ?? '';
     subtitleLang = p.getString(_kSubLang) ?? '';
     autoPlayBest = p.getBool(_kAutoPlay) ?? true;
+    volume = p.getDouble(_kVolume) ?? 70;
+    normalizeAudio = p.getBool(_kNormalize) ?? false;
     maxHeight = p.getInt(_kMaxHeight) ?? 0;
     avoidDvOnly = p.getBool(_kAvoidDv) ?? true;
     skipUncached = p.getBool(_kSkipUncached) ?? true;
@@ -164,6 +170,18 @@ class AppState extends ChangeNotifier {
     if (maxH != null) await p.setInt(_kMaxHeight, maxHeight = maxH);
     if (avoidDv != null) await p.setBool(_kAvoidDv, avoidDvOnly = avoidDv);
     if (skipUnc != null) await p.setBool(_kSkipUncached, skipUncached = skipUnc);
+    notifyListeners();
+  }
+
+  /// Saved quietly (no rebuild) since it changes while dragging the slider.
+  Future<void> saveVolume(double v) async {
+    volume = v;
+    (await SharedPreferences.getInstance()).setDouble(_kVolume, v);
+  }
+
+  Future<void> setNormalizeAudio(bool v) async {
+    normalizeAudio = v;
+    (await SharedPreferences.getInstance()).setBool(_kNormalize, v);
     notifyListeners();
   }
 }
