@@ -63,6 +63,22 @@ class _ShellState extends State<Shell> {
   }
 
   Future<void> _checkForUpdate(AppState app) async {
+    final last = await Updater.takeLastResult();
+    if (last != null && mounted) {
+      if (last.contains('failed')) {
+        await showDialog<void>(
+          context: context,
+          builder: (dctx) => AlertDialog(
+            title: const Text('The last update didn\'t install'),
+            content: SelectableText(last),
+            actions: [TextButton(onPressed: () => Navigator.pop(dctx), child: const Text('OK'))],
+          ),
+        );
+      } else if (last.contains('installed')) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Updated to build $kBuildNumber')));
+      }
+    }
     final updater = Updater(app.githubToken);
     try {
       final info = await updater.check();

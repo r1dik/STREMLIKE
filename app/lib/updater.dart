@@ -86,40 +86,76 @@ class Updater {
 
       final installDir = File(Platform.resolvedExecutable).parent.path;
       final exeName = Platform.resolvedExecutable.split(Platform.pathSeparator).last;
-      final script = File('${dir.path}\\apply-update.ps1');
-      await script.writeAsString(_script);
-
-      await Process.start(
-        'powershell.exe',
-        [
-          '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
-          '-File', script.path,
-          '-Zip', zip.path,
-          '-Dest', installDir,
-          '-AppPid', '$pid',
-          '-Exe', exeName,
-        ],
-        mode: ProcessStartMode.detached,
-      );
+      final script = File('${dir.path}\\apply-update.cmd');
+      // Values are written into the script (not passed as arguments) so paths
+      // with spaces survive cmd.exe's quoting rules.
+      await script.writeAsString(_script(
+        zip: zip.path,
+        dest: installDir,
+        appPid: pid,
+        exe: exeName,
+      ));
+      // `start /min` gives the script its own minimized console, so its
+      // helper commands don't flash windows, and it outlives this app.
+      await Process.start('cmd.exe', ['/c', 'start', '/min', 'cmd', '/c', script.path],
+          mode: ProcessStartMode.detached);
       exit(0);
     } finally {
       client.close();
     }
   }
 
-  static const _script = r'''
-param([string]$Zip, [string]$Dest, [int]$AppPid, [string]$Exe)
-$log = Join-Path $env:TEMP "streamplayer-update.log"
-try {
-  Wait-Process -Id $AppPid -Timeout 30 -ErrorAction SilentlyContinue
-  Start-Sleep -Seconds 1
-  $tmp = Join-Path (Split-Path $Zip) "files"
-  Expand-Archive -LiteralPath $Zip -DestinationPath $tmp -Force
-  Copy-Item -Path (Join-Path $tmp "*") -Destination $Dest -Recurse -Force
-  "Updated $(Get-Date)" | Out-File $log
-} catch {
-  "Update failed $(Get-Date): $_" | Out-File $log
-}
-Start-Process -FilePath (Join-Path $Dest $Exe) -WorkingDirectory $Dest
-''';
+  static File get _logFile =>
+      File('${Platform.environment['TEMP'] ?? Directory.systemTemp.path}\\streamplayer-update.log');
+
+  /// The outcome of the last update attempt, shown once after restarting.
+  /// Returns null when there's nothing to report.
+  static Future<String?> takeLastResult() async {
+    if (!Platform.isWindows) return null;
+    try {
+      final f = _logFile;
+      if (!await f.exists()) return null;
+      final text = (await f.readAsString()).trim();
+      await f.delete();
+      return text.isEmpty ? null : text;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static String _esc(String v) => v.replaceAll('%', '%%');
+
+  static String _script({
+    required String zip,
+    required String dest,
+    required int appPid,
+    required String exe,
+  }) =>
+      '''
+@echo off
+setlocal
+set "ZIP=${_esc(zip)}"
+set "DEST=${_esc(dest)}"
+set "APPPID=$appPid"
+set "EXE=${_esc(exe)}"
+set "LOG=%TEMP%\\streamplayer-update.log"
+echo [%DATE% %TIME%] Update started, installing into "%DEST%" > "%LOG%"
+set /a TRIES=0
+:wait
+tasklist /FI "PID eq %APPPID%" 2>nul | find "%APPPID%" >nul
+if errorlevel 1 goto extract
+set /a TRIES+=1
+if %TRIES% geq 30 goto extract
+ping -n 2 127.0.0.1 >nul
+goto wait
+:extract
+ping -n 2 127.0.0.1 >nul
+tar -xf "%ZIP%" -C "%DEST%" >> "%LOG%" 2>&1
+if errorlevel 1 (
+  echo [%DATE% %TIME%] Update failed: could not write the new files into "%DEST%" >> "%LOG%"
+) else (
+  echo [%DATE% %TIME%] Update installed >> "%LOG%"
+)
+start "" /D "%DEST%" "%DEST%\\%EXE%"
+'''.replaceAll('\n', '\r\n');
 }
