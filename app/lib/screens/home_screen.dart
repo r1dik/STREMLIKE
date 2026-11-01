@@ -6,6 +6,7 @@ import '../nav.dart';
 import '../settings.dart';
 import '../widgets/media_menu.dart';
 import '../widgets/poster.dart';
+import '../widgets/random_pick.dart';
 import 'catalog_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -154,6 +155,10 @@ class _HomeScreenState extends State<HomeScreen> {
         padding: const EdgeInsets.only(bottom: 32),
         children: [
           if (app.loading) const LinearProgressIndicator(),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(20, 16, 20, 0),
+            child: Align(alignment: Alignment.centerRight, child: SurpriseButton()),
+          ),
           ...rows,
         ],
       ),
