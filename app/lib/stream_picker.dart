@@ -96,13 +96,52 @@ class PickPrefs {
 /// sorts by your settings); we only skip streams this device shouldn't play:
 /// above the screen's resolution, Dolby Vision without HDR, or uncached.
 /// If every stream gets skipped, the first playable one is used.
-StreamItem? pickBestStream(List<StreamItem> streams, PickPrefs prefs) =>
-    rankStreams(streams, prefs).firstOrNull;
+/// The release you last watched a show with, so later episodes can stick
+/// to the same group, quality and source.
+class ReleaseMemory {
+  final String? bingeGroup;
+  final String? group; // e.g. "SubsPlease", "NTb"
+  final int? height;
+  ReleaseMemory({this.bingeGroup, this.group, this.height});
+
+  factory ReleaseMemory.of(StreamItem s) => ReleaseMemory(
+      bingeGroup: s.bingeGroup, group: releaseGroupOf(s), height: StreamInfo.parse(s).height);
+
+  Map<String, dynamic> toJson() => {'b': bingeGroup, 'g': group, 'h': height};
+  factory ReleaseMemory.fromJson(Map<String, dynamic> j) =>
+      ReleaseMemory(bingeGroup: j['b'] as String?, group: j['g'] as String?, height: j['h'] as int?);
+
+  /// 3 = same source (bingeGroup), 2 = same group and quality, 1 = same group.
+  int affinity(StreamItem s) {
+    if (bingeGroup != null && s.bingeGroup == bingeGroup) return 3;
+    final g = releaseGroupOf(s);
+    if (group == null || g == null || g.toLowerCase() != group!.toLowerCase()) return 0;
+    return StreamInfo.parse(s).height == height ? 2 : 1;
+  }
+}
+
+/// Release group from the file name: "[SubsPlease] Show - 05.mkv" or
+/// "Show.S01E05.1080p.WEB.x265-NTb.mkv".
+String? releaseGroupOf(StreamItem s) {
+  for (final text in [s.filename, s.title, s.description]) {
+    if (text == null) continue;
+    final line = text.split('\n').first.trim();
+    final anime = RegExp(r'^\[([^\]]{2,30})\]').firstMatch(line);
+    if (anime != null) return anime.group(1)!.trim();
+    final scene = RegExp(r'-([A-Za-z0-9]{2,15})(?:\.(?:mkv|mp4|avi|m4v|webm|ts))?$').firstMatch(line);
+    if (scene != null) return scene.group(1);
+  }
+  return null;
+}
+
+StreamItem? pickBestStream(List<StreamItem> streams, PickPrefs prefs, {ReleaseMemory? prefer}) =>
+    rankStreams(streams, prefs, prefer: prefer).firstOrNull;
 
 /// Every playable stream, best first: streams that suit this device (in your
 /// addon's order), then ones only over the resolution cap, then the rest.
 /// The player falls back down this list when a stream won't play.
-List<StreamItem> rankStreams(List<StreamItem> streams, PickPrefs prefs) {
+List<StreamItem> rankStreams(List<StreamItem> streams, PickPrefs prefs,
+    {ReleaseMemory? prefer}) {
   final playable = streams.where((s) => s.playable).toList();
   final maxH = prefs.effectiveMaxHeight;
   int tier(StreamItem s) {
@@ -114,9 +153,11 @@ List<StreamItem> rankStreams(List<StreamItem> streams, PickPrefs prefs) {
   }
 
   final tiers = {for (final s in playable) s: tier(s)};
-  // Stable: keep addon order inside each tier.
+  final aff = {for (final s in playable) s: prefer?.affinity(s) ?? 0};
+  // Inside each tier: same release as last time first, then addon order.
   return [
-    for (var t = 0; t <= 3; t++) ...playable.where((s) => tiers[s] == t),
+    for (var t = 0; t <= 3; t++)
+      for (var a = 3; a >= 0; a--) ...playable.where((s) => tiers[s] == t && aff[s] == a),
   ];
 }
 

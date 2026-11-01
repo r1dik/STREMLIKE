@@ -118,6 +118,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
       if (!_started && _pos > 1 && _dur >= 60) {
         _started = true;
         _watchdog?.cancel();
+        // This stream works: prefer the same release for this show's next episodes.
+        if (a.type != 'movie') app.rememberRelease(a.metaId, _current);
       }
       _onTick();
     }));
@@ -223,6 +225,154 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final v = (player.state.volume + step).clamp(0.0, 100.0);
     player.setVolume(v);
     _showToast('Volume ${v.round()}%');
+  }
+
+  // ---------------- speed, delays, subtitle look ----------------
+
+  final _videoKey = GlobalKey<VideoState>();
+  double _subDelay = 0, _audioDelay = 0;
+  static const _speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+
+  SubtitleViewConfiguration _subConfig() => SubtitleViewConfiguration(
+        style: TextStyle(
+          height: 1.4,
+          fontSize: app.subFontSize,
+          color: Colors.white,
+          backgroundColor: app.subBackground ? const Color(0xaa000000) : Colors.transparent,
+          shadows: app.subBackground
+              ? null
+              : const [
+                  Shadow(blurRadius: 4, color: Colors.black),
+                  Shadow(blurRadius: 8, color: Colors.black),
+                ],
+        ),
+        padding: EdgeInsets.fromLTRB(16, 0, 16, app.subBottom),
+      );
+
+  void _applySubStyle() => _videoKey.currentState?.update(subtitleViewConfiguration: _subConfig());
+
+  Future<void> _setMpv(String prop, String value) async {
+    try {
+      await (player.platform as NativePlayer).setProperty(prop, value);
+    } catch (_) {}
+  }
+
+  void _nudgeSubDelay(double by) {
+    _subDelay = double.parse((_subDelay + by).toStringAsFixed(2));
+    _setMpv('sub-delay', '$_subDelay');
+    _showToast('Subtitle delay ${_subDelay >= 0 ? '+' : ''}${_subDelay.toStringAsFixed(1)} s');
+  }
+
+  void _nudgeAudioDelay(double by) {
+    _audioDelay = double.parse((_audioDelay + by).toStringAsFixed(2));
+    _setMpv('audio-delay', '$_audioDelay');
+    _showToast('Audio delay ${_audioDelay >= 0 ? '+' : ''}${_audioDelay.toStringAsFixed(1)} s');
+  }
+
+  void _stepSpeed(int dir) {
+    final cur = player.state.rate;
+    var i = _speeds.indexWhere((s) => (s - cur).abs() < 0.01);
+    if (i < 0) i = _speeds.indexOf(1.0);
+    final next = _speeds[(i + dir).clamp(0, _speeds.length - 1)];
+    player.setRate(next);
+    _showToast('Speed ${next}x');
+  }
+
+  Future<void> _showPlaybackSettings(BuildContext ctx) async {
+    await showDialog<void>(
+      context: ctx,
+      builder: (dctx) => StatefulBuilder(builder: (dctx, setLocal) {
+        Widget delayRow(String label, double value, void Function(double) nudge, VoidCallback reset) =>
+            Row(children: [
+              Expanded(child: Text(label)),
+              IconButton(
+                  onPressed: () => setLocal(() => nudge(-0.1)), icon: const Icon(Icons.remove)),
+              SizedBox(
+                width: 64,
+                child: Text('${value >= 0 ? '+' : ''}${value.toStringAsFixed(1)} s',
+                    textAlign: TextAlign.center),
+              ),
+              IconButton(onPressed: () => setLocal(() => nudge(0.1)), icon: const Icon(Icons.add)),
+              TextButton(onPressed: () => setLocal(reset), child: const Text('Reset')),
+            ]);
+        return AlertDialog(
+          title: const Text('Playback'),
+          content: SizedBox(
+            width: 480,
+            child: SingleChildScrollView(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('Speed', style: TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                Wrap(spacing: 6, runSpacing: 6, children: [
+                  for (final sp in _speeds)
+                    ChoiceChip(
+                      label: Text('${sp}x'),
+                      selected: (player.state.rate - sp).abs() < 0.01,
+                      onSelected: (_) => setLocal(() => player.setRate(sp)),
+                    ),
+                ]),
+                const Divider(height: 32),
+                const Text('Subtitles', style: TextStyle(fontWeight: FontWeight.bold)),
+                Row(children: [
+                  const SizedBox(width: 90, child: Text('Size')),
+                  Expanded(
+                    child: Slider(
+                      min: 16,
+                      max: 64,
+                      divisions: 24,
+                      value: app.subFontSize.clamp(16, 64).toDouble(),
+                      label: app.subFontSize.round().toString(),
+                      onChanged: (v) => setLocal(() {
+                        app.saveSubtitleStyle(size: v);
+                        _applySubStyle();
+                      }),
+                    ),
+                  ),
+                ]),
+                Row(children: [
+                  const SizedBox(width: 90, child: Text('Height')),
+                  Expanded(
+                    child: Slider(
+                      min: 0,
+                      max: 300,
+                      divisions: 30,
+                      value: app.subBottom.clamp(0, 300).toDouble(),
+                      onChanged: (v) => setLocal(() {
+                        app.saveSubtitleStyle(bottom: v);
+                        _applySubStyle();
+                      }),
+                    ),
+                  ),
+                ]),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Dark box behind subtitles'),
+                  value: app.subBackground,
+                  onChanged: (v) => setLocal(() {
+                    app.saveSubtitleStyle(background: v);
+                    _applySubStyle();
+                  }),
+                ),
+                const Divider(height: 32),
+                const Text('Out of sync?', style: TextStyle(fontWeight: FontWeight.bold)),
+                delayRow('Subtitles (Z / X)', _subDelay, _nudgeSubDelay, () {
+                  _subDelay = 0;
+                  _setMpv('sub-delay', '0');
+                }),
+                delayRow('Audio', _audioDelay, _nudgeAudioDelay, () {
+                  _audioDelay = 0;
+                  _setMpv('audio-delay', '0');
+                }),
+                const SizedBox(height: 8),
+                Text('Use + if subtitles or sound come too early, - if too late. Speed: [ and ].',
+                    style: Theme.of(dctx).textTheme.bodySmall),
+              ]),
+            ),
+          ),
+          actions: [TextButton(onPressed: () => Navigator.pop(dctx), child: const Text('Done'))],
+        );
+      }),
+    );
   }
 
   SubtitleTrack? _lastSubtitle;
@@ -440,7 +590,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final group = _current.bingeGroup;
     if (group != null) {
       final results = await Future.wait(app.addons.streams(app.manifests, a.type, next.id));
-      final ranked = rankStreams(results.expand((r) => r.streams).toList(), app.pickPrefs);
+      final ranked = rankStreams(results.expand((r) => r.streams).toList(), app.pickPrefs,
+          prefer: ReleaseMemory.of(_current));
       // Same source as this episode first, then everything else.
       alternatives = [
         ...ranked.where((s) => s.bingeGroup == group),
@@ -733,6 +884,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
             onPressed: () => _showTracks(ctx),
           ),
           MaterialDesktopCustomButton(
+            icon: const Icon(Icons.tune),
+            onPressed: () => _showPlaybackSettings(ctx),
+          ),
+          MaterialDesktopCustomButton(
             icon: const Icon(Icons.more_time),
             onPressed: () => _showMarkSkip(ctx),
           ),
@@ -754,12 +909,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Widget build(BuildContext context) {
     final desktop = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
     final video = Video(
+      key: _videoKey,
       controller: controller,
+      subtitleViewConfiguration: _subConfig(),
       // Extra keys on top of the player's built-in ones. Placed inside the
       // controls so they also work in fullscreen.
       controls: (state) => CallbackShortcuts(
         bindings: {
           const SingleActivator(LogicalKeyboardKey.keyC): _toggleSubtitles,
+          const SingleActivator(LogicalKeyboardKey.keyZ): () => _nudgeSubDelay(-0.1),
+          const SingleActivator(LogicalKeyboardKey.keyX): () => _nudgeSubDelay(0.1),
+          const SingleActivator(LogicalKeyboardKey.bracketLeft): () => _stepSpeed(-1),
+          const SingleActivator(LogicalKeyboardKey.bracketRight): () => _stepSpeed(1),
         },
         // Mouse wheel anywhere over the video changes the volume.
         child: Listener(

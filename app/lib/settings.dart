@@ -20,6 +20,10 @@ class AppState extends ChangeNotifier {
   static const _kSubLang = 'subtitleLang';
   static const _kAutoPlay = 'autoPlayBest';
   static const _kVolume = 'volume';
+  static const _kReleases = 'releaseMemory';
+  static const _kSubSize = 'subFontSize';
+  static const _kSubBottom = 'subBottom';
+  static const _kSubBg = 'subBackground';
   static const _kNormalize = 'normalizeAudio';
   static const _kMaxHeight = 'maxHeight';
   static const _kAvoidDv = 'avoidDvOnly';
@@ -40,6 +44,10 @@ class AppState extends ChangeNotifier {
   bool autoPlayBest = true;
   double volume = 70; // 0..100, remembered between videos
   bool normalizeAudio = false;
+  Map<String, ReleaseMemory> releases = {};
+  double subFontSize = 32; // at 1080p; scales with the window
+  double subBottom = 24; // distance from the bottom edge
+  bool subBackground = true;
   int maxHeight = 0; // 0 = match screen
   bool avoidDvOnly = true;
   bool skipUncached = true;
@@ -77,6 +85,13 @@ class AppState extends ChangeNotifier {
     autoPlayBest = p.getBool(_kAutoPlay) ?? true;
     volume = p.getDouble(_kVolume) ?? 70;
     normalizeAudio = p.getBool(_kNormalize) ?? false;
+    subFontSize = p.getDouble(_kSubSize) ?? 32;
+    subBottom = p.getDouble(_kSubBottom) ?? 24;
+    subBackground = p.getBool(_kSubBg) ?? true;
+    try {
+      final r = jsonDecode(p.getString(_kReleases) ?? '{}') as Map<String, dynamic>;
+      releases = r.map((k, v) => MapEntry(k, ReleaseMemory.fromJson(v as Map<String, dynamic>)));
+    } catch (_) {}
     maxHeight = p.getInt(_kMaxHeight) ?? 0;
     avoidDvOnly = p.getBool(_kAvoidDv) ?? true;
     skipUncached = p.getBool(_kSkipUncached) ?? true;
@@ -183,5 +198,22 @@ class AppState extends ChangeNotifier {
     normalizeAudio = v;
     (await SharedPreferences.getInstance()).setBool(_kNormalize, v);
     notifyListeners();
+  }
+
+  ReleaseMemory? releaseFor(String metaId) => releases[metaId];
+
+  /// Called once a stream has actually started playing for a show.
+  Future<void> rememberRelease(String metaId, StreamItem s) async {
+    releases[metaId] = ReleaseMemory.of(s);
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_kReleases, jsonEncode(releases.map((k, v) => MapEntry(k, v.toJson()))));
+  }
+
+  /// Saved without rebuilding the app (the player updates itself).
+  Future<void> saveSubtitleStyle({double? size, double? bottom, bool? background}) async {
+    final p = await SharedPreferences.getInstance();
+    if (size != null) await p.setDouble(_kSubSize, subFontSize = size);
+    if (bottom != null) await p.setDouble(_kSubBottom, subBottom = bottom);
+    if (background != null) await p.setBool(_kSubBg, subBackground = background);
   }
 }
