@@ -5,6 +5,7 @@ import '../models.dart';
 import '../nav.dart';
 import '../settings.dart';
 import '../widgets/poster.dart';
+import 'catalog_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -95,8 +96,11 @@ class _HomeScreenState extends State<HomeScreen> {
           future: future,
           builder: (context, snap) {
             if (snap.hasData && snap.data!.isEmpty) return const SizedBox();
+            final rowTitle = '${c.name} · ${_typeLabel(c.type)}';
             return PosterRow(
-              title: '${c.name} · ${_typeLabel(c.type)}',
+              title: rowTitle,
+              onSeeAll: () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => CatalogScreen(addon: m, catalog: c, title: rowTitle))),
               loading: !snap.hasData && !snap.hasError,
               error: snap.hasError ? 'Couldn\'t load (${m.name})' : null,
               children: [

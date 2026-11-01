@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:provider/provider.dart';
@@ -26,6 +27,10 @@ class StreamPlayerApp extends StatelessWidget {
     return MaterialApp(
       title: 'Stream Player',
       debugShowCheckedModeBanner: false,
+      // Let rows be dragged with the mouse, not just touch/trackpad.
+      scrollBehavior: const MaterialScrollBehavior().copyWith(
+        dragDevices: {PointerDeviceKind.touch, PointerDeviceKind.mouse, PointerDeviceKind.trackpad, PointerDeviceKind.stylus},
+      ),
       themeMode: ThemeMode.dark,
       darkTheme: ThemeData(
         brightness: Brightness.dark,

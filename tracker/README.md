@@ -62,6 +62,7 @@ explicitly alongside `video_id`.
 | Method | Path | Use it for |
 |---|---|---|
 | `PUT` | `/progress` | Every ~15 s while playing, and on pause/stop. Past 90% it's moved to history automatically (response `status: "watched"`). |
+| `GET` | `/progress?meta_id=...` | Every in-progress episode of a title (progress bars). |
 | `GET` | `/progress/{video_id}` | Resume position when opening a video (404 = start from 0). |
 | `DELETE` | `/progress/{video_id}` | "Remove from Continue Watching". |
 | `GET` | `/continue-watching?limit=20` | Home row. Newest first, one entry per movie/series, plays under 60 s hidden. |

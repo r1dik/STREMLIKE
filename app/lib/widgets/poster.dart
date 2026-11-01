@@ -87,12 +87,14 @@ class PosterCard extends StatelessWidget {
   }
 }
 
-/// A titled horizontal row of posters.
-class PosterRow extends StatelessWidget {
+/// A titled horizontal row of posters, with arrow buttons and an optional
+/// "See all" link.
+class PosterRow extends StatefulWidget {
   final String title;
   final List<Widget> children;
   final bool loading;
   final String? error;
+  final VoidCallback? onSeeAll;
 
   const PosterRow({
     super.key,
@@ -100,35 +102,114 @@ class PosterRow extends StatelessWidget {
     required this.children,
     this.loading = false,
     this.error,
+    this.onSeeAll,
   });
+
+  @override
+  State<PosterRow> createState() => _PosterRowState();
+}
+
+class _PosterRowState extends State<PosterRow> {
+  final _scroll = ScrollController();
+  bool _hover = false;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _page(int direction) {
+    if (!_scroll.hasClients) return;
+    final p = _scroll.position;
+    final target = (p.pixels + direction * p.viewportDimension * 0.85)
+        .clamp(p.minScrollExtent, p.maxScrollExtent);
+    _scroll.animateTo(target,
+        duration: const Duration(milliseconds: 350), curve: Curves.easeOutCubic);
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final title = Text(widget.title, style: theme.textTheme.titleLarge);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
-          child: Text(title, style: theme.textTheme.titleLarge),
+          child: widget.onSeeAll == null
+              ? title
+              : InkWell(
+                  onTap: widget.onSeeAll,
+                  borderRadius: BorderRadius.circular(6),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    title,
+                    const SizedBox(width: 8),
+                    Text('See all',
+                        style: theme.textTheme.labelLarge
+                            ?.copyWith(color: theme.colorScheme.primary)),
+                    Icon(Icons.chevron_right, color: theme.colorScheme.primary),
+                  ]),
+                ),
         ),
         SizedBox(
           height: 290,
-          child: loading
+          child: widget.loading
               ? const Center(child: CircularProgressIndicator())
-              : error != null
+              : widget.error != null
                   ? Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 20),
-                      child: Text(error!,
+                      child: Text(widget.error!,
                           style: TextStyle(color: theme.colorScheme.error)),
                     )
-                  : ListView(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      children: children,
+                  : MouseRegion(
+                      onEnter: (_) => setState(() => _hover = true),
+                      onExit: (_) => setState(() => _hover = false),
+                      child: Stack(children: [
+                        ListView(
+                          controller: _scroll,
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          children: widget.children,
+                        ),
+                        if (_hover) ...[
+                          _arrow(Alignment.centerLeft, Icons.chevron_left, -1),
+                          _arrow(Alignment.centerRight, Icons.chevron_right, 1),
+                        ],
+                      ]),
                     ),
         ),
       ],
+    );
+  }
+
+  Widget _arrow(Alignment align, IconData icon, int dir) {
+    return Align(
+      alignment: align,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 40),
+        child: AnimatedBuilder(
+          animation: _scroll,
+          builder: (context, _) {
+            if (!_scroll.hasClients || !_scroll.position.hasContentDimensions) {
+              return const SizedBox();
+            }
+            final p = _scroll.position;
+            final canGo = dir < 0 ? p.pixels > p.minScrollExtent + 1 : p.pixels < p.maxScrollExtent - 1;
+            if (!canGo) return const SizedBox();
+            return Material(
+              color: Colors.black.withValues(alpha: 0.7),
+              shape: const CircleBorder(),
+              child: IconButton(
+                iconSize: 36,
+                color: Colors.white,
+                icon: Icon(icon),
+                onPressed: () => _page(dir),
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 }

@@ -30,6 +30,11 @@ def test_flow():
         c.put("/progress", headers=H, json={"video_id": "tt0133093", "type": "movie", "position": 3000, "duration": 8160})
         c.put("/progress", headers=H, json={"video_id": "tt0111161", "type": "movie", "position": 10, "duration": 8520})
 
+        c.put("/progress", headers=H, json={"video_id": "tt0903747:1:4", "type": "series", "position": 900, "duration": 2800})
+        listed = {p["video_id"] for p in c.get("/progress?meta_id=tt0903747", headers=H).json()}
+        assert listed == {"tt0903747:1:2", "tt0903747:1:4"}
+        c.delete("/progress/tt0903747:1:4", headers=H)
+
         cw = c.get("/continue-watching", headers=H).json()
         assert [i["video_id"] for i in cw] == ["tt0133093", "tt0903747:1:2"]
         assert c.get("/progress/tt0903747:1:2", headers=H).json()["position"] == 600

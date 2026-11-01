@@ -55,6 +55,17 @@ class TrackerClient {
   Future<Map<String, dynamic>?> progress(String videoId) async =>
       await _get('/progress/${Uri.encodeComponent(videoId)}') as Map<String, dynamic>?;
 
+  /// Progress for every started-but-unfinished video of a title.
+  /// Older trackers lack this endpoint, so fall back to Continue Watching
+  /// (which only knows the most recent one).
+  Future<List<Map<String, dynamic>>> progressFor(String metaId) async {
+    try {
+      final r = await _get('/progress', {'meta_id': metaId});
+      if (r is List) return List<Map<String, dynamic>>.from(r);
+    } catch (_) {}
+    return (await continueWatching()).where((p) => p['meta_id'] == metaId).toList();
+  }
+
   /// Returns "saved" or "watched".
   Future<String?> saveProgress({
     required String videoId,

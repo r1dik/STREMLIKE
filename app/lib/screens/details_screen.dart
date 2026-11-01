@@ -18,6 +18,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
   late final AppState app;
   late Future<MetaDetail?> _meta;
   Set<String> _watched = {};
+  Map<String, Map<String, dynamic>> _progress = {};
   bool _inLibrary = false;
   int? _season;
   int _version = -1;
@@ -34,10 +35,39 @@ class _DetailsScreenState extends State<DetailsScreen> {
     final t = app.tracker;
     if (t == null) return;
     try {
-      final w = await t.watched(widget.id);
-      if (mounted) setState(() => _watched = w);
+      final results = await Future.wait([t.watched(widget.id), t.progressFor(widget.id)]);
+      final progress = {
+        for (final p in results[1] as List<Map<String, dynamic>>) '${p['video_id']}': p,
+      };
+      if (mounted) {
+        setState(() {
+          _watched = results[0] as Set<String>;
+          _progress = progress;
+        });
+      }
     } catch (_) {}
   }
+
+  /// 0..1 for a started-but-unfinished video, else null.
+  double? _fraction(String videoId) {
+    final p = _progress[videoId];
+    if (p == null || _watched.contains(videoId)) return null;
+    final pos = (p['position'] as num?)?.toDouble() ?? 0;
+    final dur = (p['duration'] as num?)?.toDouble() ?? 0;
+    return dur > 0 && pos > 0 ? (pos / dur).clamp(0.0, 1.0) : null;
+  }
+
+  String _left(String videoId) {
+    final p = _progress[videoId]!;
+    final left = ((p['duration'] as num) - (p['position'] as num)) / 60;
+    return '${left.ceil()} min left';
+  }
+
+  Widget _bar(double f) => LinearProgressIndicator(
+        value: f,
+        minHeight: 5,
+        backgroundColor: Colors.black54,
+      );
 
   Future<void> _loadLibrary() async {
     final t = app.tracker;
@@ -198,7 +228,9 @@ class _DetailsScreenState extends State<DetailsScreen> {
                             if (!isSeries)
                               FilledButton.icon(
                                 icon: const Icon(Icons.play_arrow),
-                                label: const Text('Watch'),
+                                label: Text(_fraction(meta.id) != null
+                                    ? 'Resume  ·  ${_left(meta.id)}'
+                                    : 'Watch'),
                                 onPressed: () => openStreams(context,
                                     type: meta.type, metaId: meta.id, videoId: meta.id),
                               ),
@@ -288,6 +320,8 @@ class _DetailsScreenState extends State<DetailsScreen> {
                       color: Colors.black54,
                       child: const Icon(Icons.check, size: 40),
                     ),
+                  if (_fraction(v.id) != null)
+                    Positioned(left: 0, right: 0, bottom: 0, child: _bar(_fraction(v.id)!)),
                 ]),
               ),
             ),
@@ -299,6 +333,10 @@ class _DetailsScreenState extends State<DetailsScreen> {
                   Text('${v.episode ?? ''}. ${v.title}',
                       style: theme.textTheme.titleMedium?.copyWith(
                           color: released ? null : theme.disabledColor)),
+                  if (_fraction(v.id) != null)
+                    Text(_left(v.id),
+                        style: theme.textTheme.bodySmall
+                            ?.copyWith(color: theme.colorScheme.primary)),
                   if (!released && v.released != null)
                     Text('Airs ${v.released!.split('T').first}',
                         style: theme.textTheme.bodySmall),

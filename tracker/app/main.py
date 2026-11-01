@@ -156,6 +156,13 @@ def save_progress(body: ProgressIn, db: Session = Depends(get_db)):
     return {"status": "saved", "progress": progress_out(p)}
 
 
+@app.get("/progress", dependencies=[Auth])
+def list_progress(meta_id: str, db: Session = Depends(get_db)):
+    """Every in-progress video for one title (for episode progress bars)."""
+    rows = db.scalars(select(Progress).where(Progress.meta_id == meta_id)).all()
+    return [progress_out(p) for p in rows]
+
+
 @app.get("/progress/{video_id}", dependencies=[Auth])
 def get_progress(video_id: str, db: Session = Depends(get_db)):
     """Resume position for one video (404 if none)."""
