@@ -3,7 +3,9 @@ import 'dart:ui' show Size;
 
 import 'package:launch_at_startup/launch_at_startup.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:tray_manager/tray_manager.dart';
+// The classic tray API (kept by the package as legacy.dart).
+// ignore: deprecated_member_use
+import 'package:tray_manager/legacy.dart';
 import 'package:window_manager/window_manager.dart';
 
 /// Window and tray behaviour on Windows: close to tray, start with Windows.
