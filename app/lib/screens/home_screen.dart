@@ -22,6 +22,11 @@ class _NextUpItem {
 
 class _HomeScreenState extends State<HomeScreen> {
   final Map<String, Future<List<MetaPreview>>> _catalogs = {};
+  // Finished results, so a row scrolled back into view is drawn at its final
+  // size right away instead of flashing a loading placeholder.
+  final Map<String, List<MetaPreview>> _loaded = {};
+  List<Map<String, dynamic>>? _continueData;
+  List<_NextUpItem>? _nextUpData;
   List<Manifest>? _catalogsFor;
   Future<List<Map<String, dynamic>>>? _continue;
   Future<List<_NextUpItem>>? _nextUp;
@@ -35,7 +40,10 @@ class _HomeScreenState extends State<HomeScreen> {
       _nextUp = null;
       return;
     }
-    final cw = t.continueWatching();
+    final cw = t.continueWatching().then((r) {
+      if (mounted) setState(() => _continueData = r);
+      return r;
+    });
     _continue = cw;
     _nextUp = () async {
       final inProgress = (await cw.catchError((_) => <Map<String, dynamic>>[]))
@@ -56,7 +64,9 @@ class _HomeScreenState extends State<HomeScreen> {
           return null;
         }
       }));
-      return results.whereType<_NextUpItem>().toList();
+      final list = results.whereType<_NextUpItem>().toList();
+      if (mounted) setState(() => _nextUpData = list);
+      return list;
     }();
   }
 
@@ -81,19 +91,29 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!identical(_catalogsFor, app.manifests)) {
       _catalogsFor = app.manifests;
       _catalogs.clear();
+      _loaded.clear();
     }
 
     final rows = <Widget>[
-      if (_continue != null) _continueRow(),
-      if (_nextUp != null) _nextUpRow(),
+      if (_continue != null && !(_continueData?.isEmpty ?? false)) _continueRow(),
+      if (_nextUp != null && !(_nextUpData?.isEmpty ?? false)) _nextUpRow(),
     ];
 
     for (final m in app.manifests) {
       for (final c in m.catalogs.where((c) => !c.hasRequiredExtra)) {
         final key = '${m.transportUrl}|${c.type}|${c.id}';
-        final future = _catalogs.putIfAbsent(key, () => app.addons.catalog(m, c));
+        final done = _loaded[key];
+        if (done != null && done.isEmpty) continue; // nothing to show
+        final future = _catalogs.putIfAbsent(
+            key,
+            () => app.addons.catalog(m, c).then((r) {
+                  if (mounted) setState(() => _loaded[key] = r);
+                  return r;
+                }));
         rows.add(FutureBuilder<List<MetaPreview>>(
+          key: ValueKey(key),
           future: future,
+          initialData: done,
           builder: (context, snap) {
             if (snap.hasData && snap.data!.isEmpty) return const SizedBox();
             final rowTitle = '${c.name} · ${_typeLabel(c.type)}';
@@ -122,10 +142,12 @@ class _HomeScreenState extends State<HomeScreen> {
       onRefresh: () async {
         setState(() {
           _catalogs.clear();
+          _loaded.clear();
           _refreshHistory(app);
         });
       },
       child: ListView(
+        cacheExtent: 1500,
         padding: const EdgeInsets.only(bottom: 32),
         children: [
           if (app.loading) const LinearProgressIndicator(),
@@ -136,7 +158,9 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _continueRow() => FutureBuilder<List<Map<String, dynamic>>>(
+        key: const ValueKey('continue'),
         future: _continue,
+        initialData: _continueData,
         builder: (context, snap) {
           if (snap.hasError) {
             return const PosterRow(
@@ -165,7 +189,9 @@ class _HomeScreenState extends State<HomeScreen> {
       );
 
   Widget _nextUpRow() => FutureBuilder<List<_NextUpItem>>(
+        key: const ValueKey('nextup'),
         future: _nextUp,
+        initialData: _nextUpData,
         builder: (context, snap) {
           if (snap.hasError || (snap.hasData && snap.data!.isEmpty)) {
             return const SizedBox();
