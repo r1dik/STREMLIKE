@@ -116,6 +116,7 @@ class AppState extends ChangeNotifier {
   Future<void> _loadPrefs() async {
     final p = await SharedPreferences.getInstance();
     syncSettings = p.getBool(_kSyncOn) ?? true;
+    _recent = p.getStringList('recentSearches') ?? [];
     trackerUrl = p.getString(_kTrackerUrl) ?? '';
     trackerToken = p.getString(_kTrackerToken) ?? '';
     addonUrls = List<String>.from(
@@ -443,5 +444,28 @@ class AppState extends ChangeNotifier {
     (await SharedPreferences.getInstance()).setBool(_kSyncOn, v);
     notifyListeners();
     if (v) pullSettings();
+  }
+
+  // ---------------- recent searches ----------------
+
+  List<String> get recentSearches => _recent;
+  List<String> _recent = [];
+
+  Future<void> loadRecentSearches() async {
+    _recent = (await SharedPreferences.getInstance()).getStringList('recentSearches') ?? [];
+  }
+
+  Future<void> addRecentSearch(String q) async {
+    final t = q.trim();
+    if (t.length < 2) return;
+    _recent = [t, ..._recent.where((r) => r.toLowerCase() != t.toLowerCase())].take(12).toList();
+    await (await SharedPreferences.getInstance()).setStringList('recentSearches', _recent);
+    notifyListeners();
+  }
+
+  Future<void> removeRecentSearch(String q) async {
+    _recent = q.isEmpty ? [] : _recent.where((r) => r != q).toList();
+    await (await SharedPreferences.getInstance()).setStringList('recentSearches', _recent);
+    notifyListeners();
   }
 }

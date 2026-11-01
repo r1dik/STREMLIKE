@@ -1,5 +1,5 @@
 import 'dart:io';
-import 'dart:ui' show Size;
+import 'dart:ui' show PlatformDispatcher, Rect, Size;
 
 import 'package:launch_at_startup/launch_at_startup.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -73,6 +73,37 @@ class Desktop with WindowListener, TrayListener {
     await trayManager.destroy();
     await windowManager.destroy();
     exit(0);
+  }
+
+  // ---------------- mini player ----------------
+
+  Rect? _savedBounds;
+  bool get inMini => _savedBounds != null;
+
+  /// Shrinks the whole window to a small always-on-top video in the corner.
+  Future<void> enterMini() async {
+    if (!supported || inMini) return;
+    if (await windowManager.isFullScreen()) await windowManager.setFullScreen(false);
+    if (await windowManager.isMaximized()) await windowManager.unmaximize();
+    _savedBounds = await windowManager.getBounds();
+    await windowManager.setMinimumSize(const Size(320, 180));
+    await windowManager.setTitleBarStyle(TitleBarStyle.hidden, windowButtonVisibility: false);
+    await windowManager.setAlwaysOnTop(true);
+    const size = Size(480, 270);
+    final display = PlatformDispatcher.instance.displays.first;
+    final screen = display.size / display.devicePixelRatio;
+    await windowManager.setBounds(Rect.fromLTWH(
+        screen.width - size.width - 24, screen.height - size.height - 72, size.width, size.height));
+  }
+
+  Future<void> exitMini() async {
+    final b = _savedBounds;
+    if (!supported || b == null) return;
+    _savedBounds = null;
+    await windowManager.setAlwaysOnTop(false);
+    await windowManager.setTitleBarStyle(TitleBarStyle.normal);
+    await windowManager.setBounds(b);
+    await windowManager.setMinimumSize(const Size(900, 560));
   }
 
   Future<void> setCloseToTray(bool v) async {

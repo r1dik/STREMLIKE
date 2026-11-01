@@ -7,8 +7,10 @@ import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:provider/provider.dart';
+import 'package:window_manager/window_manager.dart' show DragToMoveArea;
 
 import '../anilist.dart';
+import '../desktop.dart';
 import '../languages.dart';
 import '../models.dart';
 import '../settings.dart';
@@ -386,6 +388,95 @@ class _PlayerScreenState extends State<PlayerScreen> {
           actions: [TextButton(onPressed: () => Navigator.pop(dctx), child: const Text('Done'))],
         );
       }),
+    );
+  }
+
+  // ---------------- mini player ----------------
+
+  bool _mini = false;
+  bool _miniHover = false;
+
+  Future<void> _enterMini() async {
+    // Leave media_kit's fullscreen page first if we're on it.
+    final self = ModalRoute.of(context);
+    if (self != null) Navigator.of(context).popUntil((r) => r == self);
+    await Desktop.instance.enterMini();
+    if (mounted) setState(() => _mini = true);
+  }
+
+  Future<void> _exitMini() async {
+    await Desktop.instance.exitMini();
+    if (mounted) setState(() => _mini = false);
+  }
+
+  Widget _miniView() {
+    Widget btn(IconData icon, String tip, VoidCallback onTap) => IconButton(
+          tooltip: tip,
+          onPressed: onTap,
+          icon: Icon(icon, color: Colors.white),
+          style: IconButton.styleFrom(backgroundColor: Colors.black54),
+        );
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.space): () => player.playOrPause(),
+          const SingleActivator(LogicalKeyboardKey.escape): _exitMini,
+        },
+        child: Focus(
+          autofocus: true,
+          child: MouseRegion(
+            onEnter: (_) => setState(() => _miniHover = true),
+            onExit: (_) => setState(() => _miniHover = false),
+            child: Stack(children: [
+              Positioned.fill(
+                child: Video(
+                  controller: controller,
+                  controls: NoVideoControls,
+                  subtitleViewConfiguration: _subConfig(),
+                ),
+              ),
+              // Drag anywhere to move the little window; double-click to go big.
+              Positioned.fill(
+                child: GestureDetector(
+                  onDoubleTap: _exitMini,
+                  child: const DragToMoveArea(child: SizedBox.expand()),
+                ),
+              ),
+              Positioned.fill(child: _floatingButtons()),
+              if (_miniHover) ...[
+                Positioned(
+                  top: 6,
+                  right: 6,
+                  child: Row(children: [
+                    btn(Icons.open_in_full, 'Back to full size', _exitMini),
+                    const SizedBox(width: 4),
+                    btn(Icons.close, 'Stop watching', () async {
+                      await _exitMini();
+                      if (mounted) Navigator.of(context).maybePop();
+                    }),
+                  ]),
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 8,
+                  child: Center(
+                    child: StreamBuilder<bool>(
+                      stream: player.stream.playing,
+                      initialData: player.state.playing,
+                      builder: (context, snap) => btn(
+                          snap.data == true ? Icons.pause : Icons.play_arrow,
+                          'Play / pause',
+                          () => player.playOrPause()),
+                    ),
+                  ),
+                ),
+              ],
+            ]),
+          ),
+        ),
+      ),
     );
   }
 
@@ -922,12 +1013,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
               }
             },
           ),
+          if (Desktop.supported)
+            MaterialDesktopCustomButton(
+              icon: const Icon(Icons.picture_in_picture_alt_outlined),
+              onPressed: _enterMini,
+            ),
           const MaterialDesktopFullscreenButton(),
         ],
       );
 
   @override
   Widget build(BuildContext context) {
+    if (_mini) return _miniView();
     final desktop = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
     final video = Video(
       key: _videoKey,
@@ -973,6 +1070,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   @override
   void dispose() {
+    if (_mini) Desktop.instance.exitMini();
     _saveProgress();
     _saveTimer?.cancel();
     _watchdog?.cancel();
