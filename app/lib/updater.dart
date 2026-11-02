@@ -47,7 +47,8 @@ class Updater {
     if (build <= kBuildNumber) return null;
     final asset = (j['assets'] as List)
         .cast<Map<String, dynamic>>()
-        .where((a) => '${a['name']}'.endsWith('.zip'))
+        // Only the app download, never the server zip.
+        .where((a) => '${a['name']}'.startsWith('StreamPlayer') && '${a['name']}'.endsWith('.zip'))
         .firstOrNull;
     if (asset == null) return null;
     return UpdateInfo(build, asset['url'] as String, (asset['size'] as num).toInt());

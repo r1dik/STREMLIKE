@@ -59,7 +59,16 @@ jobs:
         run: |
           gh release delete latest --yes --cleanup-tag 2>$null
           $global:LASTEXITCODE = 0
-          gh release create latest StreamPlayer-Windows.zip MediaTracker-Server.zip `
+          gh release create latest StreamPlayer-Windows.zip `
             --title "Stream Player build ${{ github.run_number }}" `
-            --notes "Built from commit ${{ github.sha }}. App: StreamPlayer-Windows.zip (the app updates itself). Server: MediaTracker-Server.zip - extract over your media-tracker folder (keep .env) and run setup.bat." `
+            --notes "Built from commit ${{ github.sha }}. Download StreamPlayer-Windows.zip (the app updates itself after the first install). Server files are in the separate 'server' release." `
+            --target ${{ github.sha }} --prerelease
+
+          # Server files get their own release so the app's updater never
+          # mistakes them for an app update.
+          gh release delete server --yes --cleanup-tag 2>$null
+          $global:LASTEXITCODE = 0
+          gh release create server MediaTracker-Server.zip `
+            --title "Media Tracker server (latest)" `
+            --notes "Extract over your media-tracker folder on the server (keep your .env) and run setup.bat." `
             --target ${{ github.sha }} --prerelease

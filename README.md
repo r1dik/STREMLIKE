@@ -37,5 +37,5 @@ See **[FEATURES.md](FEATURES.md)** for the full list, including keyboard shortcu
 
 ## Updating the server
 
-Each release also has `MediaTracker-Server.zip`. Extract it over your
+The **server** release on the Releases page has `MediaTracker-Server.zip`. Extract it over your
 `media-tracker` folder on the server (keep your `.env`) and run `setup.bat`.

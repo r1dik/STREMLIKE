@@ -125,5 +125,5 @@ Everything Stream Player can do (Windows app + self-hosted tracker).
 
 - Runs in Docker on your server; set up with a double-click on `setup.bat`.
 - Stores progress, history, library, Next Up, your skip times and synced settings.
-- Every release includes **MediaTracker-Server.zip** for updating it: extract over
+- The **server** release on the Releases page has **MediaTracker-Server.zip** for updating it: extract over
   your `media-tracker` folder (keep `.env`) and run `setup.bat`.
