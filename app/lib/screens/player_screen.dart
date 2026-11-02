@@ -182,7 +182,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     });
 
     _loadResume();
-    _setupAudio().whenComplete(_openCurrent);
+    _setupAudio().then((_) => _setLanguageDefaults()).whenComplete(_openCurrent);
   }
 
   /// Start at your saved volume (before anything plays), then remember
@@ -202,6 +202,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
       debounce?.cancel();
       debounce = Timer(const Duration(milliseconds: 400), () => app.saveVolume(v));
     }));
+  }
+
+  /// mpv picks tracks in these languages by itself as each file loads.
+  Future<void> _setLanguageDefaults() async {
+    final audio = languageByCode(app.audioLang);
+    final sub = languageByCode(app.subtitleLang);
+    String list(Language l) => [...l.codes, ...l.names].join(',');
+    if (audio != null) await _setMpv('alang', list(audio));
+    if (sub != null) await _setMpv('slang', list(sub));
+    if (app.subtitleLang == 'off') await _setMpv('sid', 'no');
   }
 
   void _openCurrent() {
@@ -231,6 +241,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _resumeHandled = false;
     _audioPicked = false;
     _subsPicked = false;
+    _pickedAudioId = _pickedSubId = null;
+    _audioCount = _subCount = 0;
     _current = _queue.removeAt(0);
     _showToast(manual
         ? 'Switching to another stream...'
@@ -533,8 +545,26 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   /// Switch to your preferred audio/subtitle language once the file's
   /// tracks are known. Runs once per video, so a manual pick isn't undone.
+  String? _pickedAudioId;
+  String? _pickedSubId;
+  int _audioCount = 0, _subCount = 0;
+  bool _warnedNoAudio = false;
+
   void _applyLanguagePrefs(Tracks tracks) {
     final audio = tracks.audio.where((t) => t.id != 'auto' && t.id != 'no').toList();
+    final subs = tracks.subtitle.where((t) => t.id != 'auto' && t.id != 'no').toList();
+    // Tracks can arrive a few at a time while the file opens; decide again
+    // whenever more show up, until the video is actually playing.
+    if (_started && _audioPicked && _subsPicked) return;
+    if (audio.length != _audioCount) {
+      _audioCount = audio.length;
+      _audioPicked = false;
+    }
+    if (subs.length != _subCount) {
+      _subCount = subs.length;
+      _subsPicked = false;
+    }
+
     if (!_audioPicked && audio.isNotEmpty) {
       _audioPicked = true;
       final lang = languageByCode(app.audioLang);
@@ -542,14 +572,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
         final pick = pickTrack<AudioTrack>(audio, lang,
             language: (t) => t.language, title: (t) => t.title);
         if (pick != null) {
-          player.setAudioTrack(pick);
-        } else {
+          if (pick.id != _pickedAudioId) player.setAudioTrack(pick);
+          _pickedAudioId = pick.id;
+        } else if (!_warnedNoAudio) {
+          _warnedNoAudio = true;
           _showToast('No ${lang.name} audio in this video');
         }
       }
     }
 
-    final subs = tracks.subtitle.where((t) => t.id != 'auto' && t.id != 'no').toList();
     // Wait until the audio is known so subtitles are decided after it.
     if (!_subsPicked && audio.isNotEmpty) {
       _subsPicked = true;
@@ -560,7 +591,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
         if (lang != null && subs.isNotEmpty) {
           final pick = pickTrack<SubtitleTrack>(subs, lang,
               language: (t) => t.language, title: (t) => t.title, subtitles: true);
-          if (pick != null) player.setSubtitleTrack(pick);
+          if (pick != null && pick.id != _pickedSubId) {
+            player.setSubtitleTrack(pick);
+            _pickedSubId = pick.id;
+          }
         }
       }
     }
@@ -703,14 +737,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final group = _current.bingeGroup;
     if (group != null) {
       final results = await Future.wait(app.addons.streams(app.manifests, a.type, next.id));
-      final ranked = rankStreams(results.expand((r) => r.streams).toList(), app.pickPrefs,
+      // Same ranking as the Streams page: your audio language first, then
+      // the same source/release as this episode, then everything else.
+      alternatives = rankStreams(results.expand((r) => r.streams).toList(), app.pickPrefs,
           prefer: ReleaseMemory.of(_current));
-      // Same source as this episode first, then everything else.
-      alternatives = [
-        ...ranked.where((s) => s.bingeGroup == group),
-        ...ranked.where((s) => s.bingeGroup != group),
-      ];
-      match = alternatives.where((s) => s.bingeGroup == group).firstOrNull;
+      match = alternatives.firstOrNull;
     }
     if (!mounted) return;
 

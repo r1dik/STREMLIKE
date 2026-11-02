@@ -234,8 +234,8 @@ StreamItem? pickBestStream(List<StreamItem> streams, PickPrefs prefs, {ReleaseMe
 /// 1. Streams that suit this device and are in (or may be in) your audio
 ///    language, then ones only over the resolution cap, then Dolby
 ///    Vision-only, then ones clearly in another language, uncached last.
-/// 2. Within each group: your audio language stated, your subtitle language
-///    stated, same release as last time, then your addon's own order.
+/// 2. Within each group: your audio language stated, same release as last
+///    time, your subtitle language stated, then your addon's own order.
 List<StreamItem> rankStreams(List<StreamItem> streams, PickPrefs prefs,
     {ReleaseMemory? prefer}) {
   final playable = streams.where((s) => s.playable).toList();
@@ -262,8 +262,8 @@ List<StreamItem> rankStreams(List<StreamItem> streams, PickPrefs prefs,
     keys[s] = [
       group,
       -audio,
-      -lang.subScore(prefs.subtitleLang),
       -(prefer?.affinity(s) ?? 0),
+      -lang.subScore(prefs.subtitleLang),
       i, // addon order
     ];
   }
