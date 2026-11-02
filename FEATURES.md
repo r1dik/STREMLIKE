@@ -1,0 +1,128 @@
+# Features
+
+Everything Stream Player can do (Windows app + self-hosted tracker).
+
+## Setup and the app itself
+
+- **Addons**: add any Stremio addon by its manifest link and drag them into order.
+  The first addon with details for a title is used.
+- **Tracker**: connects to your self-hosted server for watch progress, history,
+  library and syncing.
+- **Settings sync**: addons, preferences, Home layout and AniList login are saved to
+  your server, so another device gets them just by connecting.
+- **Auto-update**: offers new builds from GitHub on startup or from
+  Settings → Updates, and tells you if an update failed.
+- **Tray mode**: closing the window keeps the app running in the system tray.
+  Optional **Start with Windows**.
+- **Error screen**: if a page breaks, it shows a readable error instead of a gray screen.
+
+## Home
+
+- Rows for **Continue Watching**, **New Episodes**, **Next Up**,
+  **AniList Watching / Plan to Watch**, and every addon catalog.
+- **See all** on a catalog row opens the full catalog, which loads more as you scroll.
+- Scroll arrows when you hover a row; click and drag to scroll it.
+- **Customize**: reorder rows, hide them, or move one to the top.
+- **Surprise me**: a random pick from popular titles (anything, movie, show or anime),
+  with **Another one** to reroll.
+
+## Right-click menu on any poster
+
+- View details, Play / Resume
+- Add to or remove from library
+- Mark watched / unwatched, or mark all episodes watched
+- Remove from Continue Watching
+- Download
+
+## Search
+
+- Results appear as you type
+- Filters: All, Movies, Shows, Anime
+- Recent searches
+
+## Title pages
+
+- Season tabs and episodes with thumbnails, descriptions and air dates.
+- Progress bars and "X min left" on started episodes; **Resume** on started movies.
+- Watched checkmarks and add to library.
+- **Right-click a season** to mark it watched/unwatched or download the whole season.
+- Download buttons for movies and episodes.
+
+## Library
+
+- A grid of everything you've saved.
+
+## Calendar
+
+- **Anime simulcasts**: the weekly AniList schedule in your time zone, with
+  **Popular only** and **My AniList** filters.
+- **My shows**: new episodes this week from your library and shows you're watching.
+- Move between weeks, today highlighted. Clicking a show opens it in your addons.
+
+## Downloads
+
+- Download movies, episodes or whole seasons using the best stream, two at a time.
+- Pause, resume, retry and delete. Interrupted downloads continue where they stopped.
+- Play offline, open the download folder, and get a notification when one finishes.
+- Download folder can be changed in Settings → Downloads.
+
+## Picking streams
+
+- Streams grouped by addon, with the best match auto-played after a 4-second
+  countdown. **Choose myself** stops it.
+- "Best" = your addon's ranking, skipping streams above your screen's resolution,
+  Dolby Vision without HDR, and uncached streams (all adjustable in Settings).
+- **Same release per show**: later episodes prefer the release group and quality
+  that worked before.
+- **Fallback**: if a stream won't start, stalls, errors, or is a short error clip,
+  the next one is tried automatically, keeping your place.
+- Switch-stream button in the player, and a **Choose a stream** card if every stream fails.
+
+## Player
+
+- Resumes where you stopped. Progress saves every 15 seconds; 90% watched counts
+  as finished.
+- **Skip intro, recap and credits** using SkipDB, IntroDB, AniSkip, or times you
+  marked yourself. Optional auto-skip.
+- **Mark intro or credits** yourself with the clock button (saved per season,
+  optionally shared with SkipDB).
+- **Next episode** button at the credits, and auto-play of the next episode.
+- **Audio and subtitles**: preferred languages picked automatically when a video
+  loads; track picker including subtitles from your addons.
+- **⚙ settings**: speed, subtitle size / height / background, subtitle and audio delay.
+- **Volume** remembered between videos, plus optional **Even out loud scenes**.
+- **Mini player**: a small always-on-top window you can drag around.
+
+### Player shortcuts
+
+| Key | Action |
+|---|---|
+| Space | Play / pause |
+| ← / → | Back / forward 2 seconds |
+| J / I | Back / forward 10 seconds |
+| ↑ / ↓ or mouse wheel | Volume |
+| C | Subtitles on / off |
+| Z / X | Subtitle timing earlier / later |
+| [ / ] | Slower / faster |
+| F or double-click | Fullscreen |
+| Esc | Exit fullscreen / mini player |
+
+## Keyboard navigation (whole app)
+
+- Arrow keys and Enter to move around; the focused poster is highlighted.
+- Menu key or Shift+F10 opens the right-click menu.
+- Esc or the mouse back button goes back a page.
+
+## Tracking and notifications
+
+- **AniList**: finished episodes move your progress forward automatically (only
+  when the show matches clearly).
+- **New-episode alerts**: Windows notifications for shows you follow, while the app
+  is running or in the tray.
+
+## Server (tracker)
+
+- Runs in Docker on your server; set up with a double-click on `setup.bat`.
+- Stores progress, history, library, Next Up, your skip times and synced settings.
+- Every release includes **MediaTracker-Server.zip** for updating it: extract over
+  your `media-tracker` folder (keep `.env`) and run `setup.bat`.
