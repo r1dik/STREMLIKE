@@ -227,7 +227,12 @@ class AppState extends ChangeNotifier {
   }
 
   PickPrefs get pickPrefs => PickPrefs(
-      maxHeight: maxHeight, avoidDolbyVisionOnly: avoidDvOnly, skipUncached: skipUncached);
+        maxHeight: maxHeight,
+        avoidDolbyVisionOnly: avoidDvOnly,
+        skipUncached: skipUncached,
+        audioLang: audioLang,
+        subtitleLang: subtitleLang,
+      );
 
   Future<void> setStreamPrefs({bool? autoPlay, int? maxH, bool? avoidDv, bool? skipUnc}) async {
     final p = await SharedPreferences.getInstance();
