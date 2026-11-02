@@ -70,8 +70,9 @@ Everything Stream Player can do (Windows app + self-hosted tracker).
 
 - Streams grouped by addon, with the best match auto-played after a 4-second
   countdown. **Choose myself** stops it.
-- "Best" = your addon's ranking, skipping streams above your screen's resolution,
-  Dolby Vision without HDR, and uncached streams (all adjustable in Settings).
+- "Best" = your preferred audio language first (then subtitle language), then
+  your addon's ranking, skipping streams above your screen's resolution, Dolby
+  Vision without HDR, and uncached streams (all adjustable in Settings).
 - **Same release per show**: later episodes prefer the release group and quality
   that worked before.
 - **Fallback**: if a stream won't start, stalls, errors, or is a short error clip,
