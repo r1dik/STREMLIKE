@@ -1,0 +1,37 @@
+name: Publish server packages
+
+on:
+  push:
+    branches: [main]
+    paths: ["tracker/**", "aiostreams/**", ".github/workflows/servers.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Zip packages
+        run: |
+          (cd tracker && zip -qr ../MediaTracker-Server.zip . -x "tests/*" "*__pycache__*" ".env" "*.db")
+          (cd aiostreams && zip -qr ../AIOStreams-Server.zip . -x ".env" "data/*")
+
+      - name: Publish the "server" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete server --yes --cleanup-tag || true
+          gh release create server MediaTracker-Server.zip AIOStreams-Server.zip \
+            --title "Server packages (tracker + AIOStreams)" \
+            --target ${{ github.sha }} --prerelease \
+            --notes "$(cat <<'NOTES'
+          Two self-hosted packages for a Windows PC/server with Docker Desktop. Extract one, then double-click **setup.bat** (run it again any time to update).
+
+          - **MediaTracker-Server.zip**: watch progress, library and settings sync for Stream Player. Updating? Extract over your media-tracker folder (keep your .env).
+          - **AIOStreams-Server.zip**: your own private AIOStreams. Each person should run their own with their own debrid accounts.
+          NOTES
+          )"

@@ -3,7 +3,7 @@ name: Build Windows app
 on:
   push:
     branches: [main]
-    paths: ["app/**", "tracker/**", ".github/workflows/windows.yml"]
+    paths: ["app/**", ".github/workflows/windows.yml"]
   workflow_dispatch:
 
 permissions:
@@ -49,8 +49,6 @@ jobs:
           $out = "build/windows/x64/runner/Release"
           Rename-Item "$out/stream_player.exe" "Stream Player.exe"
           Compress-Archive -Path "$out/*" -DestinationPath "../StreamPlayer-Windows.zip"
-          # The server (tracker) files, so updates sit next to the app download.
-          Compress-Archive -Path "../tracker/*" -DestinationPath "../MediaTracker-Server.zip"
 
       - name: Publish as the "latest" release
         working-directory: .
@@ -61,14 +59,5 @@ jobs:
           $global:LASTEXITCODE = 0
           gh release create latest StreamPlayer-Windows.zip `
             --title "Stream Player build ${{ github.run_number }}" `
-            --notes "Built from commit ${{ github.sha }}. Download StreamPlayer-Windows.zip (the app updates itself after the first install). Server files are in the separate 'server' release." `
-            --target ${{ github.sha }} --prerelease
-
-          # Server files get their own release so the app's updater never
-          # mistakes them for an app update.
-          gh release delete server --yes --cleanup-tag 2>$null
-          $global:LASTEXITCODE = 0
-          gh release create server MediaTracker-Server.zip `
-            --title "Media Tracker server (latest)" `
-            --notes "Extract over your media-tracker folder on the server (keep your .env) and run setup.bat." `
+            --notes "Built from commit ${{ github.sha }}. Download StreamPlayer-Windows.zip (the app updates itself after the first install). Server packages (tracker, AIOStreams) are in the 'server' release." `
             --target ${{ github.sha }} --prerelease

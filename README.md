@@ -10,6 +10,7 @@ watched episodes.
 |---|---|
 | `app/` | The Flutter app (Windows now, Android later) |
 | `tracker/` | The self-hosted tracker (Docker). See `tracker/README.md`. |
+| `aiostreams/` | One-click self-hosted AIOStreams package. See `aiostreams/README.md`. |
 
 ## Getting the Windows app
 
@@ -35,7 +36,12 @@ fine-grained token with read-only *Contents* access to this repo).
 
 See **[FEATURES.md](FEATURES.md)** for the full list, including keyboard shortcuts.
 
-## Updating the server
+## Server packages
 
-The **server** release on the Releases page has `MediaTracker-Server.zip`. Extract it over your
-`media-tracker` folder on the server (keep your `.env`) and run `setup.bat`.
+The **server** release on the Releases page has two ready-to-run packages for a
+Windows PC/server with Docker Desktop (extract, double-click `setup.bat`; run it
+again any time to update):
+
+- `MediaTracker-Server.zip` - the tracker. Updating? Extract over your
+  `media-tracker` folder (keep your `.env`).
+- `AIOStreams-Server.zip` - your own private AIOStreams. See `aiostreams/README.md`.
