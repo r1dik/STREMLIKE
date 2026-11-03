@@ -10,7 +10,6 @@ import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart' show DragToMoveArea;
 
-import '../anilist.dart';
 import '../desktop.dart';
 import '../languages.dart';
 import '../models.dart';

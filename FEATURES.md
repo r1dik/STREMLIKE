@@ -14,10 +14,13 @@ Everything Stream Player can do (Windows app + self-hosted tracker).
   Settings → Updates, and tells you if an update failed.
 - **Tray mode**: closing the window keeps the app running in the system tray.
   Optional **Start with Windows**.
+- Reopens at the same size and position, on the tab you last used.
 - **Error screen**: if a page breaks, it shows a readable error instead of a gray screen.
 
 ## Home
 
+- Posters everywhere show badges: 🔖 in your library, ✓ watched, and a progress bar
+  for things you've started.
 - Rows for **Continue Watching**, **New Episodes**, **Next Up**,
   **AniList Watching / Plan to Watch**, and every addon catalog.
 - **See all** on a catalog row opens the full catalog, which loads more as you scroll.
@@ -33,6 +36,8 @@ Everything Stream Player can do (Windows app + self-hosted tracker).
 - Mark watched / unwatched, or mark all episodes watched
 - Remove from Continue Watching
 - Download
+- **Not interested**: hides the title from your rows and Surprise me (Undo right away,
+  or Settings → Home → Hidden titles)
 
 ## Search
 
@@ -42,6 +47,8 @@ Everything Stream Player can do (Windows app + self-hosted tracker).
 
 ## Title pages
 
+- A big **Continue / Start watching / Resume** button that picks the right episode
+  (the one you're partway through, otherwise the first unwatched one).
 - Season tabs and episodes with thumbnails, descriptions and air dates.
 - Progress bars and "X min left" on started episodes; **Resume** on started movies.
 - Watched checkmarks and add to library.
@@ -50,7 +57,8 @@ Everything Stream Player can do (Windows app + self-hosted tracker).
 
 ## Library
 
-- A grid of everything you've saved.
+- A grid of everything you've saved, sorted by **Recently added**, **Recently watched**
+  or **A–Z**, with Movies / Shows and **Not started** filters.
 
 ## Calendar
 
@@ -93,6 +101,13 @@ Everything Stream Player can do (Windows app + self-hosted tracker).
 - **⚙ settings**: speed, subtitle size / height / background, subtitle and audio delay.
 - **Volume** remembered between videos, plus optional **Even out loud scenes**.
 - **Mini player**: a small always-on-top window you can drag around.
+- **Per-show languages**: change audio or subtitles while watching a show and that
+  show keeps them for every episode (Settings → Home to reset).
+- **Up Next**: a 5-second countdown card at the credits with Play now / Cancel; the
+  next episode's stream is found and warmed up in the last few minutes.
+- **Catch-up prompt**: starting an episode with earlier ones unwatched offers to mark
+  them watched or start at the first unwatched one.
+- **Sleep timer** (🌙): end of episode or 15/30/60/90 minutes, with a volume fade-out.
 
 ### Player shortcuts
 
