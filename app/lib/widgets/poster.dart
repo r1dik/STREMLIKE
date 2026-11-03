@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+
+import '../settings.dart';
 
 class PosterCard extends StatefulWidget {
   final String title;
@@ -10,6 +13,8 @@ class PosterCard extends StatefulWidget {
   /// Right-click (or long-press) handler; gets the pointer position.
   final void Function(Offset globalPosition)? onMenu;
   final double width;
+  /// When set, shows watched / in-library / progress badges for this title.
+  final String? metaId;
 
   const PosterCard({
     super.key,
@@ -20,6 +25,7 @@ class PosterCard extends StatefulWidget {
     required this.onTap,
     this.onMenu,
     this.width = 150,
+    this.metaId,
   });
 
   @override
@@ -65,7 +71,25 @@ class _PosterCardState extends State<PosterCard> {
     );
   }
 
+  Widget _badge(IconData icon, Color color, String tip) => Tooltip(
+        message: tip,
+        child: Container(
+          padding: const EdgeInsets.all(3),
+          decoration: const BoxDecoration(color: Colors.black87, shape: BoxShape.circle),
+          child: Icon(icon, size: 16, color: color),
+        ),
+      );
+
   Widget _card(ThemeData theme) {
+    final id = widget.metaId;
+    final (inLib, watched, started) = id == null
+        ? (false, false, null)
+        : context.select<AppState, (bool, bool, double?)>((a) => (
+              a.libraryIds.contains(id),
+              a.watchedTitles.contains(id),
+              a.progressByTitle[id],
+            ));
+    final bar = progress ?? started;
     return InkWell(
         onTap: widget.onTap,
         onFocusChange: (f) => setState(() => _focused = f),
@@ -106,13 +130,23 @@ class _PosterCardState extends State<PosterCard> {
                                 style: theme.textTheme.titleSmall),
                           ),
                         ),
-                      if (progress != null)
+                      if (inLib)
+                        Positioned(
+                            top: 6,
+                            left: 6,
+                            child: _badge(Icons.bookmark, theme.colorScheme.primary, 'In your library')),
+                      if (watched)
+                        Positioned(
+                            top: 6,
+                            right: 6,
+                            child: _badge(Icons.check, Colors.greenAccent, 'Watched')),
+                      if (bar != null && bar > 0)
                         Positioned(
                           left: 0,
                           right: 0,
                           bottom: 0,
                           child: LinearProgressIndicator(
-                            value: progress!.clamp(0.0, 1.0),
+                            value: bar.clamp(0.0, 1.0),
                             minHeight: 4,
                           ),
                         ),

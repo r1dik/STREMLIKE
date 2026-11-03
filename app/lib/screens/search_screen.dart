@@ -175,6 +175,7 @@ class _SearchScreenState extends State<SearchScreen> {
                 children: [
                   for (final item in snap.data ?? const <MetaPreview>[])
                     PosterCard(
+                      metaId: item.id,
                       title: item.name,
                       subtitle: item.releaseInfo,
                       imageUrl: item.poster,

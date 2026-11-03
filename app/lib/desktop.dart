@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show PlatformDispatcher, Rect, Size;
 
@@ -33,6 +34,7 @@ class Desktop with WindowListener, TrayListener {
     windowManager.addListener(this);
     await windowManager.setPreventClose(closeToTray);
     await windowManager.setMinimumSize(const Size(900, 560));
+    await _restoreWindow(p);
 
     try {
       launchAtStartup.setup(
@@ -74,6 +76,55 @@ class Desktop with WindowListener, TrayListener {
     await windowManager.destroy();
     exit(0);
   }
+
+  // ---------------- remembered size & position ----------------
+
+  static const _kBounds = 'windowBounds';
+  static const _kMax = 'windowMaximized';
+  Timer? _saveTimer;
+
+  Future<void> _restoreWindow(SharedPreferences p) async {
+    try {
+      final b = (p.getString(_kBounds) ?? '').split(',').map(double.tryParse).toList();
+      if (b.length == 4 && !b.contains(null)) {
+        final r = Rect.fromLTWH(b[0]!, b[1]!, b[2]!, b[3]!);
+        // Ignore positions that are mostly off-screen (e.g. a monitor was unplugged).
+        if (r.width >= 900 && r.height >= 560 && r.left > -r.width + 200 && r.top > -40) {
+          await windowManager.setBounds(r);
+        }
+      }
+      if (p.getBool(_kMax) == true) await windowManager.maximize();
+    } catch (_) {}
+  }
+
+  void _scheduleSave() {
+    if (inMini) return;
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(milliseconds: 800), () async {
+      if (inMini) return;
+      if (await windowManager.isMaximized() || await windowManager.isFullScreen()) return;
+      final r = await windowManager.getBounds();
+      (await SharedPreferences.getInstance())
+          .setString(_kBounds, [r.left, r.top, r.width, r.height].map((v) => v.round()).join(','));
+    });
+  }
+
+  Future<void> _saveMaximized(bool v) async {
+    if (inMini) return;
+    (await SharedPreferences.getInstance()).setBool(_kMax, v);
+  }
+
+  @override
+  void onWindowResized() => _scheduleSave();
+
+  @override
+  void onWindowMoved() => _scheduleSave();
+
+  @override
+  void onWindowMaximize() => _saveMaximized(true);
+
+  @override
+  void onWindowUnmaximize() => _saveMaximized(false);
 
   // ---------------- mini player ----------------
 

@@ -57,6 +57,7 @@ class _Overlay {
   final bool showNext;
   final String? toast;
   final String? failure; // set when no stream could be played
+  final int? catchUp; // earlier unwatched episodes to offer marking
   final int? countdown; // Up Next seconds left
   final bool sleeping; // sleep timer paused playback
   const _Overlay({
@@ -67,6 +68,7 @@ class _Overlay {
     this.failure,
     this.countdown,
     this.sleeping = false,
+    this.catchUp,
   });
 }
 
@@ -154,6 +156,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         _watchdog?.cancel();
         // This stream works: prefer the same release for this show's next episodes.
         if (a.type != 'movie') app.rememberRelease(a.metaId, _current);
+        _maybeCatchUp();
       }
       _onTick();
     }));
@@ -744,7 +747,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
         cur.toast != _toast ||
         cur.failure != _failure ||
         cur.countdown != _countdown ||
-        cur.sleeping != _sleeping) {
+        cur.sleeping != _sleeping ||
+        cur.catchUp != _catchUpCount) {
       _overlay.value = _Overlay(
           skipLabel: label,
           skipTo: skipTo,
@@ -752,7 +756,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
           toast: _toast,
           failure: _failure,
           countdown: _countdown,
-          sleeping: _sleeping);
+          sleeping: _sleeping,
+          catchUp: _catchUpCount);
     }
   }
 
@@ -807,11 +812,130 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
+  // ---------------- catch-up prompt ----------------
+
+  List<Episode> _catchUp = [];
+  int? _catchUpCount;
+  Timer? _catchUpTimer;
+
+  /// Earlier episodes of this show you haven't marked watched?
+  Future<void> _maybeCatchUp() async {
+    final t = app.tracker, meta = a.meta, cur = _currentVideo;
+    if (t == null || meta == null || cur == null || a.type == 'movie') return;
+    if (app.catchupDeclined.contains(a.metaId) || (cur.season ?? 0) == 0) return;
+    try {
+      final watched = await t.watched(a.metaId);
+      final cs = cur.season ?? 1, ce = cur.episode ?? 0;
+      _catchUp = meta.videos.where((v) {
+        final s = v.season ?? 0, e = v.episode ?? 0;
+        final earlier = s < cs || (s == cs && e < ce);
+        return s > 0 && earlier && v.isReleased && !watched.contains(v.id);
+      }).toList();
+    } catch (_) {
+      return;
+    }
+    if (_catchUp.isEmpty || !mounted) return;
+    _catchUpCount = _catchUp.length;
+    _catchUpTimer = Timer(const Duration(seconds: 25), _dismissCatchUp);
+    _onTick();
+  }
+
+  void _dismissCatchUp() {
+    _catchUpTimer?.cancel();
+    _catchUpCount = null;
+    _onTick();
+  }
+
+  Future<void> _markCatchUp() async {
+    final t = app.tracker, meta = a.meta;
+    final eps = [..._catchUp];
+    _dismissCatchUp();
+    if (t == null || meta == null) return;
+    try {
+      for (var i = 0; i < eps.length; i += 8) {
+        await Future.wait(eps.skip(i).take(8).map((v) => t.markWatched(
+              videoId: v.id,
+              type: meta.type,
+              metaId: meta.id,
+              season: v.season,
+              episode: v.episode,
+              title: meta.name,
+              poster: meta.poster,
+            )));
+      }
+      _showToast('Marked ${eps.length} earlier episodes as watched');
+      final last = eps.last;
+      final msgs = await reportWatched(app,
+          metaId: meta.id, type: meta.type, season: last.season, episode: last.episode);
+      if (msgs.isNotEmpty) _showToast(msgs.join('  ·  '));
+    } catch (e) {
+      _showToast('Couldn\'t mark them: $e');
+    }
+  }
+
+  void _playFirstUnwatched() {
+    final first = _catchUp.firstOrNull;
+    _dismissCatchUp();
+    if (first == null) return;
+    final nav = Navigator.of(context);
+    final self = ModalRoute.of(context);
+    if (self != null) nav.popUntil((r) => r == self);
+    nav.pushReplacement(MaterialPageRoute(
+        builder: (_) => StreamsScreen(type: a.type, metaId: a.metaId, videoId: first.id)));
+  }
+
+  Widget _catchUpCard(int count) {
+    final first = _catchUp.firstOrNull;
+    return Card(
+      color: Colors.black.withValues(alpha: 0.85),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+        child: SizedBox(
+          width: 460,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(
+              count == 1
+                  ? '1 earlier episode isn\'t marked as watched.'
+                  : '$count earlier episodes aren\'t marked as watched.',
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, runSpacing: 4, children: [
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black),
+                onPressed: _markCatchUp,
+                child: const Text('Mark them watched'),
+              ),
+              if (first != null)
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(foregroundColor: Colors.white),
+                  onPressed: _playFirstUnwatched,
+                  child: Text('Start at ${episodeLabel(first.season, first.episode)}'),
+                ),
+              TextButton(
+                onPressed: _dismissCatchUp,
+                child: const Text('Not now', style: TextStyle(color: Colors.white70)),
+              ),
+              TextButton(
+                onPressed: () {
+                  app.declineCatchup(a.metaId);
+                  _dismissCatchUp();
+                },
+                child: const Text('Don\'t ask for this show', style: TextStyle(color: Colors.white70)),
+              ),
+            ]),
+          ]),
+        ),
+      ),
+    );
+  }
+
   // ---------------- Up Next ----------------
 
   void _startCountdown() {
     _countdown = 5;
     _countdownTimer?.cancel();
+    _catchUpTimer?.cancel();
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (t) {
       if (!mounted) return t.cancel();
       if (!player.state.playing) return; // paused: wait
@@ -1221,6 +1345,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 ),
               ),
             ),
+          if (o.catchUp != null)
+            Positioned(left: 32, top: 70, child: _catchUpCard(o.catchUp!)),
           if (o.countdown != null && _nextVideo != null)
             Positioned(right: 32, bottom: 96, child: _upNextCard(_nextVideo!, o.countdown!)),
           Positioned(

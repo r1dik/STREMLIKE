@@ -69,6 +69,10 @@ class _CatalogScreenState extends State<CatalogScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final hidden = context.select<AppState, int>((a) => a.hiddenTitles.length);
+    final visible = hidden == 0
+        ? _items
+        : _items.where((i) => !app.hiddenTitles.containsKey(i.id)).toList();
     return Scaffold(
       appBar: AppBar(title: Text(widget.title)),
       body: CustomScrollView(
@@ -81,10 +85,11 @@ class _CatalogScreenState extends State<CatalogScreen> {
                 maxCrossAxisExtent: 170,
                 childAspectRatio: 0.52,
               ),
-              itemCount: _items.length,
+              itemCount: visible.length,
               itemBuilder: (context, i) {
-                final item = _items[i];
+                final item = visible[i];
                 return PosterCard(
+                  metaId: item.id,
                   title: item.name,
                   subtitle: item.releaseInfo,
                   imageUrl: item.poster,

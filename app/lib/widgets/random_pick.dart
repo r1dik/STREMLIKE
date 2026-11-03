@@ -125,6 +125,7 @@ class _RandomPickDialogState extends State<_RandomPickDialog> {
           if (deeper.isNotEmpty) items = [...first, ...deeper];
         }
         for (final i in items) {
+          if (app.hiddenTitles.containsKey(i.id)) continue;
           if (seen.add('${i.type}:${i.id}')) _pool.add(i);
         }
       } catch (_) {}

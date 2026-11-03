@@ -5,6 +5,7 @@ import '../anilist.dart';
 import '../downloads.dart';
 import '../watch_sync.dart';
 import '../models.dart';
+import '../widgets/poster.dart';
 import '../nav.dart';
 import '../settings.dart';
 
@@ -49,6 +50,24 @@ class _DetailsScreenState extends State<DetailsScreen> {
         });
       }
     } catch (_) {}
+  }
+
+  /// The episode the big Play button should start: one you're partway
+  /// through, else the first released episode you haven't watched.
+  (Episode, String)? _continueTarget(MetaDetail meta) {
+    final regular = meta.videos.where((v) => (v.season ?? 0) > 0 && v.isReleased).toList();
+    if (regular.isEmpty) return null;
+    // Most recently touched in-progress episode.
+    final started = regular.where((v) => _fraction(v.id) != null).toList()
+      ..sort((a, b) => '${_progress[b.id]?['updated_at']}'.compareTo('${_progress[a.id]?['updated_at']}'));
+    if (started.isNotEmpty) {
+      final v = started.first;
+      return (v, 'Resume ${episodeLabel(v.season, v.episode)}  ·  ${_left(v.id)}');
+    }
+    final next = regular.where((v) => !_watched.contains(v.id)).firstOrNull;
+    if (next == null) return null; // all watched
+    final anyWatched = regular.any((v) => _watched.contains(v.id));
+    return (next, '${anyWatched ? 'Continue' : 'Start watching'}  ${episodeLabel(next.season, next.episode)}');
   }
 
   /// 0..1 for a started-but-unfinished video, else null.
@@ -361,6 +380,14 @@ class _DetailsScreenState extends State<DetailsScreen> {
                           ),
                           const SizedBox(height: 16),
                           Wrap(spacing: 12, runSpacing: 8, children: [
+                            if (isSeries)
+                              if (_continueTarget(meta) case (final v, final label)?)
+                                FilledButton.icon(
+                                  icon: const Icon(Icons.play_arrow),
+                                  label: Text(label),
+                                  onPressed: () => openStreams(context,
+                                      type: meta.type, metaId: meta.id, videoId: v.id),
+                                ),
                             if (!isSeries)
                               FilledButton.icon(
                                 icon: const Icon(Icons.play_arrow),

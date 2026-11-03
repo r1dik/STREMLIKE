@@ -104,7 +104,7 @@ class _ShellState extends State<Shell> {
   void initState() {
     super.initState();
     final app = context.read<AppState>();
-    if (!app.isConfigured) _index = 5;
+    _index = app.isConfigured ? app.lastTab.clamp(0, 5) : 5;
     _notifier = NewEpisodeNotifier(app, navigatorKey)..start();
     if (Updater.supported && app.autoCheckUpdates) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _checkForUpdate(app));
@@ -179,7 +179,10 @@ class _ShellState extends State<Shell> {
         children: [
           NavigationRail(
             selectedIndex: _index,
-            onDestinationSelected: (i) => setState(() => _index = i),
+            onDestinationSelected: (i) {
+              setState(() => _index = i);
+              context.read<AppState>().saveLastTab(i);
+            },
             labelType: NavigationRailLabelType.all,
             destinations: const [
               NavigationRailDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: Text('Home')),

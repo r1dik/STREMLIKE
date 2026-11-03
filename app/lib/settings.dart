@@ -102,6 +102,7 @@ class AppState extends ChangeNotifier {
   void bumpHistory() {
     historyVersion++;
     notifyListeners();
+    refreshBadges();
   }
 
   Future<void> load() async {
@@ -110,6 +111,7 @@ class AppState extends ChangeNotifier {
     await downloads.load(p.getString(_kDlFolder) ?? '');
     await reloadAddons();
     pullSettings();
+    refreshBadges();
   }
 
   Future<void> _loadPrefs() async {
@@ -124,6 +126,8 @@ class AppState extends ChangeNotifier {
       hiddenTitles = Map<String, String>.from(jsonDecode(p.getString('hiddenTitles') ?? '{}') as Map);
     } catch (_) {}
     catchupDeclined = (p.getStringList('catchupDeclined') ?? []).toSet();
+    lastTab = p.getInt('lastTab') ?? 0;
+    librarySort = p.getString('librarySort') ?? 'added';
     trackerUrl = p.getString(_kTrackerUrl) ?? '';
     trackerToken = p.getString(_kTrackerToken) ?? '';
     addonUrls = List<String>.from(
@@ -550,5 +554,73 @@ class AppState extends ChangeNotifier {
   Future<void> declineCatchup(String metaId) async {
     catchupDeclined.add(metaId);
     await (await SharedPreferences.getInstance()).setStringList('catchupDeclined', catchupDeclined.toList());
+  }
+
+  // ---------------- poster badges & library info ----------------
+
+  Set<String> libraryIds = {};
+  /// metaId -> 0..1 for something you're partway through.
+  Map<String, double> progressByTitle = {};
+  /// Movies you've finished (and shows with any finished episode).
+  Set<String> watchedTitles = {};
+  /// metaId -> when you last watched any of it.
+  Map<String, DateTime> lastWatched = {};
+  bool _badgesLoading = false;
+
+  Future<void> refreshBadges() async {
+    final t = tracker;
+    if (t == null || _badgesLoading) return;
+    _badgesLoading = true;
+    try {
+      final r = await Future.wait([
+        t.library().catchError((_) => <Map<String, dynamic>>[]),
+        t.continueWatchingAll().catchError((_) => <Map<String, dynamic>>[]),
+        t.history().catchError((_) => <Map<String, dynamic>>[]),
+      ]);
+      libraryIds = {for (final e in r[0]) '${e['meta_id']}'};
+      final progress = <String, double>{};
+      final last = <String, DateTime>{};
+      void seen(String id, dynamic when) {
+        final d = DateTime.tryParse('$when');
+        if (d != null && (last[id] == null || d.isAfter(last[id]!))) last[id] = d;
+      }
+
+      for (final p in r[1]) {
+        final id = '${p['meta_id']}';
+        progress.putIfAbsent(id, () => (((p['percent'] as num?) ?? 0) / 100).toDouble());
+        seen(id, p['updated_at']);
+      }
+      final watched = <String>{};
+      for (final h in r[2]) {
+        final id = '${h['meta_id']}';
+        if (h['type'] == 'movie') watched.add(id);
+        seen(id, h['watched_at']);
+      }
+      progressByTitle = progress;
+      watchedTitles = watched;
+      lastWatched = last;
+      badgeVersion++;
+      super.notifyListeners();
+    } finally {
+      _badgesLoading = false;
+    }
+  }
+
+  int badgeVersion = 0;
+
+  // ---------------- remembered UI state ----------------
+
+  int lastTab = 0;
+  String librarySort = 'added';
+
+  Future<void> saveLastTab(int i) async {
+    lastTab = i;
+    (await SharedPreferences.getInstance()).setInt('lastTab', i);
+  }
+
+  Future<void> setLibrarySort(String v) async {
+    librarySort = v;
+    (await SharedPreferences.getInstance()).setString('librarySort', v);
+    super.notifyListeners();
   }
 }

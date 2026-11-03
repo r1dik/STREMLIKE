@@ -182,8 +182,10 @@ class _HomeScreenState extends State<HomeScreen> {
           loading: !snap.hasData && !snap.hasError,
           error: snap.hasError ? 'Couldn\'t load (${m.name})' : null,
           children: [
-            for (final item in snap.data ?? const <MetaPreview>[])
+            for (final item in (snap.data ?? const <MetaPreview>[])
+                .where((i) => !app.hiddenTitles.containsKey(i.id)))
               PosterCard(
+                metaId: item.id,
                 title: item.name,
                 subtitle: item.releaseInfo,
                 imageUrl: item.poster,
@@ -209,6 +211,7 @@ class _HomeScreenState extends State<HomeScreen> {
             children: [
               for (final n in snap.data ?? const <NewEpisode>[])
                 PosterCard(
+                  metaId: n.meta.id,
                   title: n.meta.name,
                   subtitle: '${episodeLabel(n.episode.season, n.episode.episode)} · ${_ago(n.released)}',
                   imageUrl: n.meta.poster,
@@ -253,6 +256,7 @@ class _HomeScreenState extends State<HomeScreen> {
             children: [
               for (final p in snap.data ?? const <Map<String, dynamic>>[])
                 PosterCard(
+                  metaId: '${p['meta_id']}',
                   title: '${p['title'] ?? p['meta_id']}',
                   subtitle: episodeLabel(
                       (p['season'] as num?)?.toInt(), (p['episode'] as num?)?.toInt()),
@@ -295,6 +299,7 @@ class _HomeScreenState extends State<HomeScreen> {
             children: [
               for (final n in snap.data ?? const <_NextUpItem>[])
                 PosterCard(
+                  metaId: n.meta.id,
                   title: n.meta.name,
                   subtitle: '${episodeLabel(n.video.season, n.video.episode)}  ${n.video.title}',
                   imageUrl: n.meta.poster,

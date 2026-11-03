@@ -340,6 +340,54 @@ class _SettingsScreenState extends State<SettingsScreen> {
           onTap: () => Navigator.of(context)
               .push(MaterialPageRoute(builder: (_) => const CustomizeHomeScreen())),
         ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Hidden titles'),
+          subtitle: Text(state.hiddenTitles.isEmpty
+              ? 'Right-click a poster → Not interested to hide it from your rows'
+              : '${state.hiddenTitles.length} hidden from your rows and Surprise me'),
+          trailing: state.hiddenTitles.isEmpty
+              ? null
+              : TextButton(
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (d) => AlertDialog(
+                      title: const Text('Hidden titles'),
+                      content: SizedBox(
+                        width: 420,
+                        height: 400,
+                        child: ListenableBuilder(
+                          listenable: app,
+                          builder: (context, _) => ListView(children: [
+                            for (final e in app.hiddenTitles.entries)
+                              ListTile(
+                                title: Text(e.value),
+                                trailing: TextButton(
+                                  onPressed: () => app.setHidden(e.key, e.value, false),
+                                  child: const Text('Show again'),
+                                ),
+                              ),
+                          ]),
+                        ),
+                      ),
+                      actions: [
+                        TextButton(onPressed: () => Navigator.pop(d), child: const Text('Done')),
+                      ],
+                    ),
+                  ),
+                  child: const Text('Manage'),
+                ),
+        ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Per-show languages'),
+          subtitle: Text(state.showLangs.isEmpty
+              ? 'Change audio or subtitles while watching a show and it\'s remembered for that show'
+              : 'Remembered for ${state.showLangs.length} shows'),
+          trailing: state.showLangs.isEmpty
+              ? null
+              : TextButton(onPressed: () => app.clearShowLangs(), child: const Text('Reset all')),
+        ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Notify me about new episodes'),

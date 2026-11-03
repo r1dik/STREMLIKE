@@ -84,6 +84,10 @@ Future<void> showMediaMenu(BuildContext context, Offset position, MediaRef ref) 
         if (ref.inContinueWatching)
           item('removeCW', Icons.close, 'Remove from Continue Watching'),
       ],
+      if (!ref.inContinueWatching) ...[
+        const PopupMenuDivider(),
+        item('hide', Icons.visibility_off_outlined, 'Not interested'),
+      ],
       if (ref.targetVideo != null) ...[
         const PopupMenuDivider(),
         item('download', Icons.download_outlined, 'Download'),
@@ -146,6 +150,13 @@ Future<void> showMediaMenu(BuildContext context, Offset position, MediaRef ref) 
             ? null
             : meta.videos.where((v) => v.id == ref.targetVideo).firstOrNull;
         toast(await app.download(meta, episode: ep));
+      case 'hide':
+        await app.setHidden(ref.metaId, ref.name, true);
+        messenger.showSnackBar(SnackBar(
+          content: Text('${ref.name} won\'t show in your rows anymore'),
+          action: SnackBarAction(
+              label: 'Undo', onPressed: () => app.setHidden(ref.metaId, ref.name, false)),
+        ));
       case 'removeCW':
         await tracker!.clearProgress(ref.videoId!);
         toast('Removed from Continue Watching');
