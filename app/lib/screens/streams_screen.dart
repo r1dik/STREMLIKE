@@ -85,7 +85,7 @@ class _StreamsScreenState extends State<StreamsScreen> {
 
   void _maybeAutoPlay() {
     if (_pending > 0 || !_metaDone) return;
-    _best = pickBestStream(_ordered.expand((r) => r.streams).toList(), app.pickPrefs,
+    _best = pickBestStream(_ordered.expand((r) => r.streams).toList(), app.pickPrefsFor(widget.metaId),
         prefer: app.releaseFor(widget.metaId));
     if (_autoHandled || _best == null || !app.autoPlayBest || !widget.allowAutoPlay) {
       setState(() {});
@@ -122,7 +122,7 @@ class _StreamsScreenState extends State<StreamsScreen> {
           videoId: widget.videoId,
           meta: _meta,
           stream: s,
-          alternatives: rankStreams(_ordered.expand((r) => r.streams).toList(), app.pickPrefs,
+          alternatives: rankStreams(_ordered.expand((r) => r.streams).toList(), app.pickPrefsFor(widget.metaId),
               prefer: app.releaseFor(widget.metaId)),
         ),
       ),

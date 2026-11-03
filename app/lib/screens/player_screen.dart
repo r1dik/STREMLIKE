@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart' show DragToMoveArea;
 
@@ -56,8 +57,17 @@ class _Overlay {
   final bool showNext;
   final String? toast;
   final String? failure; // set when no stream could be played
-  const _Overlay(
-      {this.skipLabel, this.skipTo, this.showNext = false, this.toast, this.failure});
+  final int? countdown; // Up Next seconds left
+  final bool sleeping; // sleep timer paused playback
+  const _Overlay({
+    this.skipLabel,
+    this.skipTo,
+    this.showNext = false,
+    this.toast,
+    this.failure,
+    this.countdown,
+    this.sleeping = false,
+  });
 }
 
 class PlayerScreen extends StatefulWidget {
@@ -95,6 +105,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
   final Set<String> _autoSkipped = {};
   double? _markedIntroStart;
   bool _goingNext = false;
+  // Up Next / preloading / sleep timer
+  int? _countdown;
+  Timer? _countdownTimer;
+  bool _upNextCancelled = false;
+  Future<List<StreamItem>>? _prefetch;
+  bool _fading = false;
+  bool _sleeping = false;
   bool _aniSynced = false;
   bool _audioPicked = false;
   bool _subsPicked = false;
@@ -199,19 +216,47 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
     Timer? debounce;
     _subs.add(player.stream.volume.listen((v) {
+      if (_fading) return; // sleep timer fade, not your choice
       debounce?.cancel();
       debounce = Timer(const Duration(milliseconds: 400), () => app.saveVolume(v));
     }));
   }
 
+  String get _audioPref => app.audioLangFor(a.metaId);
+  String get _subPref => app.subtitleLangFor(a.metaId);
+
+  static String? _codeOf(String? language, String? title) {
+    for (final l in languages) {
+      if (l.matches(language, title)) return l.code;
+    }
+    return null;
+  }
+
+  /// You changed tracks by hand: use the same languages for the rest of
+  /// this show (also used when picking streams for its next episodes).
+  void _rememberForShow({String? audio, String? subtitle}) {
+    if (a.type == 'movie') return;
+    final name = a.meta?.name ?? a.showName ?? 'this show';
+    if (audio != null && audio != _audioPref) {
+      app.setShowLang(a.metaId, audio: audio);
+      _showToast('${languageByCode(audio)?.name ?? audio} audio will be used for the rest of $name');
+    }
+    if (subtitle != null && subtitle != _subPref) {
+      app.setShowLang(a.metaId, subtitle: subtitle);
+      _showToast(subtitle == 'off'
+          ? 'Subtitles stay off for the rest of $name'
+          : '${languageByCode(subtitle)?.name ?? subtitle} subtitles will be used for the rest of $name');
+    }
+  }
+
   /// mpv picks tracks in these languages by itself as each file loads.
   Future<void> _setLanguageDefaults() async {
-    final audio = languageByCode(app.audioLang);
-    final sub = languageByCode(app.subtitleLang);
+    final audio = languageByCode(_audioPref);
+    final sub = languageByCode(_subPref);
     String list(Language l) => [...l.codes, ...l.names].join(',');
     if (audio != null) await _setMpv('alang', list(audio));
     if (sub != null) await _setMpv('slang', list(sub));
-    if (app.subtitleLang == 'off') await _setMpv('sid', 'no');
+    if (_subPref == 'off') await _setMpv('sid', 'no');
   }
 
   void _openCurrent() {
@@ -516,9 +561,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
       if (current.id != 'auto') _lastSubtitle = current;
       await player.setSubtitleTrack(SubtitleTrack.no());
       _showToast('Subtitles off');
+      _rememberForShow(subtitle: 'off');
       return;
     }
-    final lang = languageByCode(app.subtitleLang);
+    final lang = languageByCode(_subPref);
     final pick = _lastSubtitle ??
         (lang == null
             ? null
@@ -532,6 +578,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
     await player.setSubtitleTrack(pick);
     final name = [pick.language, pick.title].whereType<String>().where((s) => s.isNotEmpty).join(' - ');
     _showToast(name.isEmpty ? 'Subtitles on' : 'Subtitles: $name');
+    final code = _codeOf(pick.language, pick.title);
+    if (code != null && _subPref == 'off') _rememberForShow(subtitle: code);
   }
 
   void _chooseStream() {
@@ -567,7 +615,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
     if (!_audioPicked && audio.isNotEmpty) {
       _audioPicked = true;
-      final lang = languageByCode(app.audioLang);
+      final lang = languageByCode(_audioPref);
       if (lang != null && audio.length > 1) {
         final pick = pickTrack<AudioTrack>(audio, lang,
             language: (t) => t.language, title: (t) => t.title);
@@ -584,10 +632,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     // Wait until the audio is known so subtitles are decided after it.
     if (!_subsPicked && audio.isNotEmpty) {
       _subsPicked = true;
-      if (app.subtitleLang == 'off') {
+      if (_subPref == 'off') {
         player.setSubtitleTrack(SubtitleTrack.no());
       } else {
-        final lang = languageByCode(app.subtitleLang);
+        final lang = languageByCode(_subPref);
         if (lang != null && subs.isNotEmpty) {
           final pick = pickTrack<SubtitleTrack>(subs, lang,
               language: (t) => t.language, title: (t) => t.title, subtitles: true);
@@ -671,13 +719,40 @@ class _PlayerScreenState extends State<PlayerScreen> {
       }
     }
 
+    final next = _nextVideo;
+    if (next != null && _dur > 0) {
+      // Find the next episode's stream during the last few minutes.
+      if (_prefetch == null && _started && _pos > _dur - 180) _prefetch = _fetchNext(next);
+
+      // Up Next: 5-second countdown from the credits (or the last 15 s).
+      final zone = outro != null ? outro.contains(_pos, _dur) : (_pos > _dur - 15 && _dur > 300);
+      final auto = app.autoNextEpisode && !app.sleepTimerOn && !_goingNext;
+      if (zone && auto && !_upNextCancelled && _countdown == null) {
+        _startCountdown();
+      } else if (!zone && _countdown != null) {
+        _stopCountdown(); // you went back before the credits
+      }
+      if (!zone) _upNextCancelled = false;
+      if (_countdown != null) showNext = false;
+    }
+
+    _checkSleepTimer();
+
     final cur = _overlay.value;
     if (cur.skipLabel != label ||
         cur.showNext != showNext ||
         cur.toast != _toast ||
-        cur.failure != _failure) {
+        cur.failure != _failure ||
+        cur.countdown != _countdown ||
+        cur.sleeping != _sleeping) {
       _overlay.value = _Overlay(
-          skipLabel: label, skipTo: skipTo, showNext: showNext, toast: _toast, failure: _failure);
+          skipLabel: label,
+          skipTo: skipTo,
+          showNext: showNext,
+          toast: _toast,
+          failure: _failure,
+          countdown: _countdown,
+          sleeping: _sleeping);
     }
   }
 
@@ -720,9 +795,143 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void _onCompleted() {
     _pos = _dur;
     _saveProgress();
-    if (_nextVideo != null && app.autoNextEpisode) {
+    if (app.sleepAfterEpisode) {
+      app.clearSleepTimer();
+      _sleeping = true;
+      _stopCountdown();
+      _onTick();
+      return;
+    }
+    if (_nextVideo != null && app.autoNextEpisode && !_upNextCancelled && !app.sleepTimerOn) {
       _goNext();
     }
+  }
+
+  // ---------------- Up Next ----------------
+
+  void _startCountdown() {
+    _countdown = 5;
+    _countdownTimer?.cancel();
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) return t.cancel();
+      if (!player.state.playing) return; // paused: wait
+      final left = (_countdown ?? 0) - 1;
+      if (left <= 0) {
+        t.cancel();
+        _goNext();
+      } else {
+        _countdown = left;
+        _onTick();
+      }
+    });
+    _onTick();
+  }
+
+  void _stopCountdown() {
+    _countdownTimer?.cancel();
+    _countdownTimer = null;
+    _countdown = null;
+  }
+
+  void _cancelUpNext() {
+    _upNextCancelled = true;
+    _stopCountdown();
+    _onTick();
+  }
+
+  /// Ranked streams for the next episode (your languages first, then the
+  /// same release as this one). Also warms up the best link so it starts fast.
+  Future<List<StreamItem>> _fetchNext(Episode next) async {
+    try {
+      final results = await Future.wait(app.addons.streams(app.manifests, a.type, next.id));
+      final ranked = rankStreams(results.expand((r) => r.streams).toList(),
+          app.pickPrefsFor(a.metaId),
+          prefer: ReleaseMemory.of(_current));
+      final best = ranked.firstOrNull;
+      if (best?.url != null && best!.url!.startsWith('http')) {
+        final client = http.Client();
+        try {
+          final req = http.Request('GET', Uri.parse(best.url!))
+            ..headers.addAll(best.requestHeaders)
+            ..headers['Range'] = 'bytes=0-0';
+          await client.send(req).timeout(const Duration(seconds: 20));
+        } catch (_) {
+        } finally {
+          client.close(); // only needed the server to get the file ready
+        }
+      }
+      return ranked;
+    } catch (_) {
+      _prefetch = null; // try again next time
+      return [];
+    }
+  }
+
+  // ---------------- sleep timer ----------------
+
+  void _checkSleepTimer() {
+    final at = app.sleepAt;
+    if (at == null || _sleeping) return;
+    final left = at.difference(DateTime.now()).inMilliseconds / 1000;
+    if (left <= 0) {
+      app.clearSleepTimer();
+      player.pause();
+      _restoreVolume();
+      _sleeping = true;
+      _stopCountdown();
+    } else if (left < 15) {
+      // Fade out over the last 15 seconds.
+      _fading = true;
+      player.setVolume(app.volume * (left / 15));
+    }
+  }
+
+  Future<void> _restoreVolume() async {
+    _fading = true;
+    await player.setVolume(app.volume.clamp(0, 100).toDouble());
+    Timer(const Duration(milliseconds: 600), () => _fading = false);
+  }
+
+  Future<void> _showSleepTimer(BuildContext ctx) async {
+    String status() {
+      if (app.sleepAfterEpisode) return 'Stops at the end of this episode';
+      final at = app.sleepAt;
+      if (at == null) return 'Off';
+      final m = at.difference(DateTime.now()).inMinutes + 1;
+      return 'Stops in about $m min';
+    }
+
+    final choice = await showDialog<int>(
+      context: ctx,
+      builder: (d) => SimpleDialog(
+        title: Text('Sleep timer · ${status()}'),
+        children: [
+          for (final (v, label) in [
+            (-1, 'End of this episode'),
+            (15, '15 minutes'),
+            (30, '30 minutes'),
+            (60, '1 hour'),
+            (90, '1 hour 30 minutes'),
+            (0, 'Off'),
+          ])
+            SimpleDialogOption(onPressed: () => Navigator.pop(d, v), child: Text(label)),
+        ],
+      ),
+    );
+    if (choice == null) return;
+    if (choice == 0) {
+      app.clearSleepTimer();
+      if (_fading) _restoreVolume();
+      _showToast('Sleep timer off');
+    } else if (choice == -1) {
+      app.setSleepTimer(endOfEpisode: true);
+      _showToast('Will stop at the end of this episode');
+    } else {
+      app.setSleepTimer(after: Duration(minutes: choice));
+      _showToast('Will stop in $choice minutes');
+    }
+    if (mounted) setState(() {}); // update the moon icon
+    _onTick();
   }
 
   Future<void> _goNext() async {
@@ -732,17 +941,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _showToast('Finding next episode...');
     await _saveProgress();
 
-    StreamItem? match;
-    var alternatives = <StreamItem>[];
-    final group = _current.bingeGroup;
-    if (group != null) {
-      final results = await Future.wait(app.addons.streams(app.manifests, a.type, next.id));
-      // Same ranking as the Streams page: your audio language first, then
-      // the same source/release as this episode, then everything else.
-      alternatives = rankStreams(results.expand((r) => r.streams).toList(), app.pickPrefs,
-          prefer: ReleaseMemory.of(_current));
-      match = alternatives.firstOrNull;
-    }
+    _stopCountdown();
+    // Same ranking as the Streams page: your audio language first, then the
+    // same source/release as this episode. Usually already fetched.
+    final alternatives = await (_prefetch ?? _fetchNext(next));
+    final match = alternatives.firstOrNull;
     if (!mounted) return;
 
     final route = match != null
@@ -753,7 +956,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                       metaId: a.metaId,
                       videoId: next.id,
                       meta: a.meta,
-                      stream: match!,
+                      stream: match,
                       alternatives: alternatives),
                 ))
         : MaterialPageRoute(
@@ -793,6 +996,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 title: Text(_trackName(t.title, t.language, t.id)),
                 onChanged: (_) {
                   player.setAudioTrack(t);
+                  final code = _codeOf(t.language, t.title);
+                  if (code != null) _rememberForShow(audio: code);
                   Navigator.pop(dctx);
                 },
               ),
@@ -805,6 +1010,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
               title: const Text('Off'),
               onChanged: (_) {
                 player.setSubtitleTrack(SubtitleTrack.no());
+                _rememberForShow(subtitle: 'off');
                 Navigator.pop(dctx);
               },
             ),
@@ -815,6 +1021,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 title: Text(_trackName(t.title, t.language, t.id)),
                 onChanged: (_) {
                   player.setSubtitleTrack(t);
+                  final code = _codeOf(t.language, t.title);
+                  if (code != null) _rememberForShow(subtitle: code);
                   Navigator.pop(dctx);
                 },
               ),
@@ -835,6 +1043,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                       onTap: () {
                         player.setSubtitleTrack(
                             SubtitleTrack.uri(s.url, title: s.lang, language: s.lang));
+                        final code = _codeOf(s.lang, s.lang);
+                        if (code != null) _rememberForShow(subtitle: code);
                         Navigator.pop(dctx);
                       },
                     ),
@@ -982,6 +1192,37 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 ),
               ),
             ),
+          if (o.sleeping)
+            Center(
+              child: Card(
+                color: Colors.black87,
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    const Icon(Icons.bedtime, color: Colors.white, size: 40),
+                    const SizedBox(height: 12),
+                    const Text('Sleep timer: paused. Good night!',
+                        style: TextStyle(color: Colors.white, fontSize: 16)),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      onPressed: () {
+                        _sleeping = false;
+                        _restoreVolume();
+                        if (_dur > 0 && _pos >= _dur - 1 && _nextVideo != null) {
+                          _goNext(); // stopped at the end of an episode
+                        } else {
+                          player.play();
+                        }
+                        _onTick();
+                      },
+                      child: const Text('Keep watching'),
+                    ),
+                  ]),
+                ),
+              ),
+            ),
+          if (o.countdown != null && _nextVideo != null)
+            Positioned(right: 32, bottom: 96, child: _upNextCard(_nextVideo!, o.countdown!)),
           Positioned(
             right: 32,
             bottom: 96,
@@ -996,6 +1237,55 @@ class _PlayerScreenState extends State<PlayerScreen> {
           ),
         ]);
       },
+    );
+  }
+
+  Widget _upNextCard(Episode next, int seconds) {
+    return Card(
+      color: Colors.black.withValues(alpha: 0.85),
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
+        width: 420,
+        child: Row(children: [
+          SizedBox(
+            width: 160,
+            height: 96,
+            child: next.thumbnail == null
+                ? Container(color: Colors.white10)
+                : Image.network(next.thumbnail!,
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stack) => Container(color: Colors.white10)),
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Up next · playing in $seconds',
+                    style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                const SizedBox(height: 2),
+                Text('${episodeLabel(next.season, next.episode)}  ${next.title}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 8),
+                Row(children: [
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                        backgroundColor: Colors.white, foregroundColor: Colors.black),
+                    onPressed: _goNext,
+                    child: const Text('Play now'),
+                  ),
+                  const SizedBox(width: 8),
+                  TextButton(
+                    onPressed: _cancelUpNext,
+                    child: const Text('Cancel', style: TextStyle(color: Colors.white)),
+                  ),
+                ]),
+              ]),
+            ),
+          ),
+        ]),
+      ),
     );
   }
 
@@ -1042,6 +1332,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
           MaterialDesktopCustomButton(
             icon: const Icon(Icons.tune),
             onPressed: () => _showPlaybackSettings(ctx),
+          ),
+          MaterialDesktopCustomButton(
+            icon: Icon(app.sleepTimerOn ? Icons.bedtime : Icons.bedtime_outlined),
+            onPressed: () => _showSleepTimer(ctx),
           ),
           MaterialDesktopCustomButton(
             icon: const Icon(Icons.more_time),
@@ -1117,6 +1411,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (_mini) Desktop.instance.exitMini();
     _saveProgress();
     _saveTimer?.cancel();
+    _countdownTimer?.cancel();
     _watchdog?.cancel();
     _stallTimer?.cancel();
     _toastTimer?.cancel();

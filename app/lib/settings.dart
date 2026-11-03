@@ -48,7 +48,7 @@ class AppState extends ChangeNotifier {
     _kAddons, _kAutoSkipIntro, _kAutoNext, _kAudioLang, _kSubLang, _kAutoPlay,
     _kReleases, _kSubSize, _kSubBottom, _kSubBg, _kHomeOrder, _kHomeHidden,
     _kAniToken, _kAniClient, _kAniSync, _kNotifyNew, _kNormalize, _kAvoidDv,
-    _kSkipUncached, 'skipdbShare', 'skipdbKey',
+    _kSkipUncached, 'skipdbShare', 'skipdbKey', 'showLangs', 'hiddenTitles', 'catchupDeclined',
     'recentSearches',
   ];
 
@@ -116,6 +116,14 @@ class AppState extends ChangeNotifier {
     final p = await SharedPreferences.getInstance();
     syncSettings = p.getBool(_kSyncOn) ?? true;
     _recent = p.getStringList('recentSearches') ?? [];
+    try {
+      showLangs = (jsonDecode(p.getString('showLangs') ?? '{}') as Map).map(
+          (k, v) => MapEntry('$k', Map<String, String>.from(v as Map)));
+    } catch (_) {}
+    try {
+      hiddenTitles = Map<String, String>.from(jsonDecode(p.getString('hiddenTitles') ?? '{}') as Map);
+    } catch (_) {}
+    catchupDeclined = (p.getStringList('catchupDeclined') ?? []).toSet();
     trackerUrl = p.getString(_kTrackerUrl) ?? '';
     trackerToken = p.getString(_kTrackerToken) ?? '';
     addonUrls = List<String>.from(
@@ -304,7 +312,7 @@ class AppState extends ChangeNotifier {
   Future<String> download(MetaDetail meta, {Episode? episode}) => downloads.add(
         addons: addons,
         manifests: manifests,
-        prefs: pickPrefs,
+        prefs: pickPrefsFor(meta.id),
         prefer: releaseFor(meta.id),
         type: meta.type,
         meta: meta,
@@ -476,4 +484,71 @@ class AppState extends ChangeNotifier {
   /// For settings saved outside this class (SkipDB): refresh the UI
   /// and sync them to your other devices.
   void settingsChanged() => notifyListeners();
+
+  // ---------------- per-show languages ----------------
+
+  /// metaId -> {'a': audio code, 's': subtitle code or 'off'}, set when you
+  /// change tracks while watching a show.
+  Map<String, Map<String, String>> showLangs = {};
+
+  String audioLangFor(String metaId) => showLangs[metaId]?['a'] ?? audioLang;
+  String subtitleLangFor(String metaId) => showLangs[metaId]?['s'] ?? subtitleLang;
+
+  PickPrefs pickPrefsFor(String metaId) => PickPrefs(
+        maxHeight: maxHeight,
+        avoidDolbyVisionOnly: avoidDvOnly,
+        skipUncached: skipUncached,
+        audioLang: audioLangFor(metaId),
+        subtitleLang: subtitleLangFor(metaId),
+      );
+
+  Future<void> setShowLang(String metaId, {String? audio, String? subtitle}) async {
+    final m = {...?showLangs[metaId]};
+    if (audio != null) m['a'] = audio;
+    if (subtitle != null) m['s'] = subtitle;
+    showLangs[metaId] = m;
+    await (await SharedPreferences.getInstance()).setString('showLangs', jsonEncode(showLangs));
+    notifyListeners();
+  }
+
+  Future<void> clearShowLangs([String? metaId]) async {
+    metaId == null ? showLangs.clear() : showLangs.remove(metaId);
+    await (await SharedPreferences.getInstance()).setString('showLangs', jsonEncode(showLangs));
+    notifyListeners();
+  }
+
+  // ---------------- sleep timer (lasts across episodes) ----------------
+
+  DateTime? sleepAt;
+  bool sleepAfterEpisode = false;
+  bool get sleepTimerOn => sleepAt != null || sleepAfterEpisode;
+
+  void setSleepTimer({Duration? after, bool endOfEpisode = false}) {
+    sleepAt = after == null ? null : DateTime.now().add(after);
+    sleepAfterEpisode = endOfEpisode;
+    super.notifyListeners();
+  }
+
+  void clearSleepTimer() => setSleepTimer();
+
+  // ---------------- not interested ----------------
+
+  /// metaId -> name, hidden from catalogs and Surprise me.
+  Map<String, String> hiddenTitles = {};
+
+  Future<void> setHidden(String metaId, String name, bool hidden) async {
+    hidden ? hiddenTitles[metaId] = name : hiddenTitles.remove(metaId);
+    await (await SharedPreferences.getInstance()).setString('hiddenTitles', jsonEncode(hiddenTitles));
+    notifyListeners();
+  }
+
+  // ---------------- catch-up prompt ----------------
+
+  /// Shows where you said "don't ask" about marking earlier episodes.
+  Set<String> catchupDeclined = {};
+
+  Future<void> declineCatchup(String metaId) async {
+    catchupDeclined.add(metaId);
+    await (await SharedPreferences.getInstance()).setStringList('catchupDeclined', catchupDeclined.toList());
+  }
 }
