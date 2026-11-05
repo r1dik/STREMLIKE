@@ -85,7 +85,7 @@ Say "Waiting for it to come online..." "Yellow"
 $up = $false
 for ($i = 0; $i -lt 30 -and -not $up; $i++) {
     try {
-        $r = Invoke-WebRequest -Uri "http://localhost:8080/health" -UseBasicParsing -TimeoutSec 3
+        $r = Invoke-WebRequest -Uri "http://localhost:8090/health" -UseBasicParsing -TimeoutSec 3
         if ($r.StatusCode -eq 200) { $up = $true }
     } catch { Start-Sleep 2 }
 }
@@ -94,9 +94,11 @@ Say "[ok] Tracker is running" "Green"
 
 # --- 5. Let other devices reach it ---------------------------------------
 if (-not (Get-NetFirewallRule -DisplayName "Media Tracker" -ErrorAction SilentlyContinue)) {
-    New-NetFirewallRule -DisplayName "Media Tracker" -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow | Out-Null
+    New-NetFirewallRule -DisplayName "Media Tracker" -Direction Inbound -Protocol TCP -LocalPort 8090 -Action Allow | Out-Null
+} else {
+    Get-NetFirewallRule -DisplayName "Media Tracker" | Get-NetFirewallPortFilter | Set-NetFirewallPortFilter -LocalPort 8090
 }
-Say "[ok] Firewall allows port 8080" "Green"
+Say "[ok] Firewall allows port 8090" "Green"
 
 # --- 6. Show what the app needs ------------------------------------------
 $addresses = @()
@@ -108,7 +110,7 @@ if (-not $ts) {
 if ($ts) {
     try {
         $tsIp = (& $ts ip -4 2>$null | Select-Object -First 1)
-        if ($tsIp) { $addresses += "http://$($tsIp.Trim()):8080   (Tailscale - works anywhere)" }
+        if ($tsIp) { $addresses += "http://$($tsIp.Trim()):8090   (Tailscale - works anywhere)" }
     } catch {}
 }
 $lan = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
@@ -118,7 +120,7 @@ $lan = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
         $_.InterfaceAlias -notmatch 'vEthernet|WSL|Docker|Tailscale'
     } |
     Select-Object -ExpandProperty IPAddress
-foreach ($ip in $lan) { $addresses += "http://$($ip):8080   (home network only)" }
+foreach ($ip in $lan) { $addresses += "http://$($ip):8090   (home network only)" }
 
 try { Set-Clipboard -Value $token } catch {}
 
@@ -134,7 +136,7 @@ Say "API token (already copied to your clipboard):"
 Say "  $token" "Green"
 Say ""
 Say "It's also saved in the .env file in this folder."
-Say "Test page: http://localhost:8080/docs"
+Say "Test page: http://localhost:8090/docs"
 Say ""
 Say "Tip: in Docker Desktop > Settings > General, turn on"
 Say "'Start Docker Desktop when you sign in' so it survives reboots."

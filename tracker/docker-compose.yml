@@ -7,7 +7,7 @@ services:
     environment:
       DATABASE_URL: postgresql://tracker:${POSTGRES_PASSWORD}@db:5432/tracker
     ports:
-      - "8080:8080"
+      - "8090:8080"
     depends_on:
       db:
         condition: service_healthy
