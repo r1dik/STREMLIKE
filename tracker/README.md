@@ -7,7 +7,7 @@ runs with one `docker compose up`.
 ## Easy setup (Windows + Docker Desktop)
 
 Double-click `setup.bat` and approve the admin prompt. It starts Docker Desktop
-if needed, creates the passwords, builds and starts the tracker, opens port 8080
+if needed, creates the passwords, builds and starts the tracker, opens port 8090
 in the firewall, and shows the server address and API token (also copied to the
 clipboard). Running it again is safe: it keeps the existing passwords.
 
@@ -17,19 +17,19 @@ clipboard). Running it again is safe: it keeps the existing passwords.
 cp .env.example .env
 # put a value from `openssl rand -hex 32` in API_TOKEN and in POSTGRES_PASSWORD
 docker compose up -d --build
-curl http://localhost:8080/health        # {"ok":true}
+curl http://localhost:8090/health        # {"ok":true}
 ```
 
-Interactive API docs: `http://<server>:8080/docs`
+Interactive API docs: `http://<server>:8090/docs`
 
 ### Reaching it from your phone / TV
 
 Use Tailscale: with the server on your tailnet, point the app at
-`http://<server-tailscale-name>:8080`. Don't port-forward 8080 to the internet.
+`http://<server-tailscale-name>:8090`. Don't port-forward 8090 to the internet.
 If you ever need public access, put Caddy in front for HTTPS.
 
-The compose file publishes port 8080 on all interfaces (LAN + tailnet). To limit it
-to the tailnet only, change the port line to `"<server-tailscale-ip>:8080:8080"`.
+The compose file publishes port 8090 on all interfaces (LAN + tailnet). To limit it
+to the tailnet only, change the port line to `"<server-tailscale-ip>:8090:8080"`.
 
 ### Backups
 

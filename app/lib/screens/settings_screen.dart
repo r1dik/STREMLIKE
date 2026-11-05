@@ -153,7 +153,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           controller: _url,
           decoration: const InputDecoration(
             labelText: 'Server address',
-            hintText: 'http://100.x.x.x:8080',
+            hintText: 'http://100.x.x.x:8090',
             border: OutlineInputBorder(),
           ),
         ),

@@ -29,7 +29,7 @@ fine-grained token with read-only *Contents* access to this repo).
 1. **Settings → Addons**: paste the manifest link for each addon. Put
    AIOMetadata first so its details and episode lists are used.
 2. **Settings → Tracker**: enter your server address
-   (e.g. `http://<server-tailscale-ip>:8080`) and API token, then
+   (e.g. `http://<server-tailscale-ip>:8090`) and API token, then
    **Save & test**.
 
 ## Features
