@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, Float, Index, Integer, String, Text
+from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
@@ -10,18 +10,41 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+OWNER_ID = 1  # the server owner: the API_TOKEN in .env logs in as this user
+
+
+class User(Base):
+    """A person with their own login, history, library and settings.
+
+    User 1 is the owner (logs in with API_TOKEN from .env). Everyone else
+    has a token the owner creates for them; only its SHA-256 is stored.
+    """
+
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(64))
+    token_hash: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
+    is_admin: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_seen: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class Progress(Base):
-    """In-progress playback, one row per video (movie or episode).
+    """In-progress playback, one row per person per video.
 
     video_id uses Stremio's format: "tt1234567" for a movie,
     "tt1234567:1:2" for season 1 episode 2 of a series.
     """
 
-    __tablename__ = "progress"
+    __tablename__ = "user_progress"
+    __table_args__ = (UniqueConstraint("user_id", "video_id", name="uq_user_progress_video"),)
 
-    video_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    video_id: Mapped[str] = mapped_column(String(128))
     meta_id: Mapped[str] = mapped_column(String(64), index=True)
-    type: Mapped[str] = mapped_column(String(16))  # "movie" | "series"
+    type: Mapped[str] = mapped_column(String(16))
     season: Mapped[int | None] = mapped_column(Integer, nullable=True)
     episode: Mapped[int | None] = mapped_column(Integer, nullable=True)
     position: Mapped[float] = mapped_column(Float)  # seconds
@@ -32,11 +55,14 @@ class Progress(Base):
 
 
 class LibraryItem(Base):
-    """Titles saved to the library (movies or whole series)."""
+    """Titles a person saved to their library (movies or whole series)."""
 
-    __tablename__ = "library"
+    __tablename__ = "user_library"
+    __table_args__ = (UniqueConstraint("user_id", "meta_id", name="uq_user_library_meta"),)
 
-    meta_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    meta_id: Mapped[str] = mapped_column(String(64))
     type: Mapped[str] = mapped_column(String(16))
     title: Mapped[str | None] = mapped_column(String(512), nullable=True)
     poster: Mapped[str | None] = mapped_column(String(1024), nullable=True)
@@ -44,7 +70,7 @@ class LibraryItem(Base):
 
 
 class SkipSegment(Base):
-    """Intro/outro times you marked yourself in the player.
+    """Intro/outro times marked in the player. Shared by everyone.
 
     season=None means "every episode of this title"; a season number applies
     to that season. Used when the online skip databases have nothing.
@@ -62,11 +88,14 @@ class SkipSegment(Base):
 
 
 class SyncedSettings(Base):
-    """App settings shared between your devices (one JSON blob per name)."""
+    """A person's app settings, shared between their devices."""
 
-    __tablename__ = "settings"
+    __tablename__ = "user_settings"
+    __table_args__ = (UniqueConstraint("user_id", "name", name="uq_user_settings_name"),)
 
-    name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(64))
     data: Mapped[str] = mapped_column(Text)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -74,10 +103,11 @@ class SyncedSettings(Base):
 class HistoryItem(Base):
     """Finished plays. A video watched twice gets two rows."""
 
-    __tablename__ = "history"
-    __table_args__ = (Index("ix_history_meta_watched", "meta_id", "watched_at"),)
+    __tablename__ = "user_history"
+    __table_args__ = (Index("ix_user_history_user_meta_watched", "user_id", "meta_id", "watched_at"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     video_id: Mapped[str] = mapped_column(String(128), index=True)
     meta_id: Mapped[str] = mapped_column(String(64))
     type: Mapped[str] = mapped_column(String(16))

@@ -37,6 +37,13 @@ to the tailnet only, change the port line to `"<server-tailscale-ip>:8080:8080"`
 docker exec media-tracker-db pg_dump -U tracker tracker > tracker-backup.sql
 ```
 
+## Profiles
+
+Everyone has their own history, Continue Watching, library and settings. Skip
+times you mark are shared. The token in `.env` (`API_TOKEN`) is the **owner**;
+the owner creates logins for friends from the app (Settings → People). Data
+recorded before profiles existed is moved to the owner automatically.
+
 ## Auth
 
 Every endpoint except `/health` needs:
@@ -77,6 +84,11 @@ explicitly alongside `video_id`.
 | `DELETE` | `/skips/{id}` | Remove a saved skip. |
 | `GET` / `PUT` | `/settings/{name}` | App settings shared between your devices. Body for PUT: `{"data": {...}}`. |
 | `GET` | `/library?type=movie\|series` | Saved titles. |
+| `GET` / `PATCH` | `/me` | Who this login is; rename yourself. |
+| `GET` | `/users` | Everyone with a login (owner only). |
+| `POST` | `/users` | Create a login for a friend: `{"name": "Sam"}`. Returns their token once (owner only). |
+| `POST` | `/users/{id}/token` | New token for someone; the old one stops working (owner only). |
+| `PATCH` / `DELETE` | `/users/{id}` | Rename, or remove someone and all their data (owner only). |
 | `PUT` | `/library/{meta_id}` | Add to library. Body: `{"type", "title", "poster"}`. |
 | `DELETE` | `/library/{meta_id}` | Remove from library. |
 

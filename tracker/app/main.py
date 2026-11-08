@@ -1,17 +1,20 @@
+import hashlib
 import json
 import os
 import secrets
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, inspect, select, text
 from sqlalchemy.orm import Session
 
-from .db import Base, engine, get_db
-from .models import HistoryItem, LibraryItem, Progress, SkipSegment, SyncedSettings, utcnow
+from .db import Base, SessionLocal, engine, get_db
+from .models import (OWNER_ID, HistoryItem, LibraryItem, Progress, SkipSegment, SyncedSettings, User,
+                     utcnow)
 
 API_TOKEN = os.environ.get("API_TOKEN", "")
 # Fraction of the runtime after which a play counts as finished (credits etc.)
@@ -23,22 +26,83 @@ if len(API_TOKEN) < 16 or API_TOKEN.startswith("change"):
     raise RuntimeError("Set API_TOKEN to a long random value (e.g. `openssl rand -hex 32`).")
 
 
+# ---------- startup: create tables, owner, and move pre-profiles data ----------
+
+# Tables from before profiles existed, and the columns copied into the new ones.
+_LEGACY = {
+    "progress": ("user_progress", "video_id, meta_id, type, season, episode, position, duration, title, poster, updated_at"),
+    "library": ("user_library", "meta_id, type, title, poster, added_at"),
+    "history": ("user_history", "video_id, meta_id, type, season, episode, title, poster, watched_at"),
+    "settings": ("user_settings", "name, data, updated_at"),
+}
+
+
+def setup_database() -> None:
+    Base.metadata.create_all(engine)
+    with SessionLocal() as db:
+        if db.get(User, OWNER_ID) is None:
+            db.add(User(id=OWNER_ID, name="Owner", is_admin=True))
+            db.commit()
+            if engine.dialect.name == "postgresql":
+                db.execute(text("SELECT setval(pg_get_serial_sequence('users', 'id'), (SELECT MAX(id) FROM users))"))
+                db.commit()
+    # Everything recorded before profiles belongs to the owner. Old tables are
+    # renamed afterwards (kept as a backup) so this only ever runs once.
+    tables = set(inspect(engine).get_table_names())
+    with engine.begin() as conn:
+        for old, (new, cols) in _LEGACY.items():
+            if old not in tables:
+                continue
+            conn.execute(text(f"INSERT INTO {new} (user_id, {cols}) SELECT {OWNER_ID}, {cols} FROM {old}"))
+            conn.execute(text(f"ALTER TABLE {old} RENAME TO legacy_{old}"))
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    Base.metadata.create_all(engine)
+    setup_database()
     yield
 
 
-app = FastAPI(title="Media Tracker", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="Media Tracker", version="2.0.0", lifespan=lifespan)
 bearer = HTTPBearer(auto_error=False)
 
 
-def require_token(creds: HTTPAuthorizationCredentials | None = Security(bearer)) -> None:
-    if creds is None or not secrets.compare_digest(creds.credentials, API_TOKEN):
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def current_user(
+    creds: HTTPAuthorizationCredentials | None = Security(bearer),
+    db: Session = Depends(get_db),
+) -> User:
+    """Who's calling: the owner (API_TOKEN) or a person the owner invited."""
+    if creds is None:
         raise HTTPException(status_code=401, detail="Invalid or missing token")
+    token = creds.credentials
+    if secrets.compare_digest(token, API_TOKEN):
+        user = db.get(User, OWNER_ID)
+    else:
+        user = db.scalars(select(User).where(User.token_hash == hash_token(token))).first()
+    if user is None:
+        raise HTTPException(status_code=401, detail="Invalid or missing token")
+    now = utcnow()
+    last = user.last_seen
+    if last is not None and last.tzinfo is None:
+        last = last.replace(tzinfo=now.tzinfo)
+    if last is None or now - last > timedelta(minutes=5):
+        user.last_seen = now
+        db.commit()
+    return user
 
 
-Auth = Depends(require_token)
+def admin_user(user: User = Depends(current_user)) -> User:
+    if not user.is_admin:
+        raise HTTPException(status_code=403, detail="Only the server owner can do this")
+    return user
+
+
+CurrentUser = Annotated[User, Depends(current_user)]
+AdminUser = Annotated[User, Depends(admin_user)]
 # "movie", "series", or whatever type an addon uses (e.g. "anime")
 MediaType = Annotated[str, StringConstraints(min_length=1, max_length=16, pattern=r"^[a-z0-9_-]+$")]
 
@@ -117,15 +181,22 @@ def history_out(h: HistoryItem) -> dict:
     }
 
 
-def record_watched(db: Session, ref: VideoRef) -> HistoryItem:
+def record_watched(db: Session, uid: int, ref: VideoRef) -> HistoryItem:
     meta_id, season, episode = ref.resolved()
     item = HistoryItem(
-        video_id=ref.video_id, meta_id=meta_id, type=ref.type,
+        user_id=uid, video_id=ref.video_id, meta_id=meta_id, type=ref.type,
         season=season, episode=episode, title=ref.title, poster=ref.poster,
     )
     db.add(item)
-    db.execute(delete(Progress).where(Progress.video_id == ref.video_id))
+    db.execute(delete(Progress).where(Progress.user_id == uid, Progress.video_id == ref.video_id))
+    db.flush()
     return item
+
+
+def find_progress(db: Session, uid: int, video_id: str) -> Progress | None:
+    return db.scalars(
+        select(Progress).where(Progress.user_id == uid, Progress.video_id == video_id)
+    ).first()
 
 
 # ---------- routes ----------
@@ -135,58 +206,58 @@ def health():
     return {"ok": True}
 
 
-@app.put("/progress", dependencies=[Auth])
-def save_progress(body: ProgressIn, db: Session = Depends(get_db)):
+@app.put("/progress")
+def save_progress(body: ProgressIn, user: CurrentUser, db: Session = Depends(get_db)):
     """Call every ~15s while playing and on pause/stop.
 
     Past WATCHED_THRESHOLD the play is moved to history automatically.
     """
     if body.position / body.duration >= WATCHED_THRESHOLD:
-        item = record_watched(db, body)
+        item = record_watched(db, user.id, body)
         db.commit()
         return {"status": "watched", "history": history_out(item)}
 
     meta_id, season, episode = body.resolved()
-    p = db.get(Progress, body.video_id) or Progress(video_id=body.video_id)
+    p = find_progress(db, user.id, body.video_id) or Progress(user_id=user.id, video_id=body.video_id)
     p.meta_id, p.type, p.season, p.episode = meta_id, body.type, season, episode
     p.position, p.duration, p.updated_at = body.position, body.duration, utcnow()
     p.title = body.title or p.title
     p.poster = body.poster or p.poster
-    db.merge(p)
+    db.add(p)
     db.commit()
     return {"status": "saved", "progress": progress_out(p)}
 
 
-@app.get("/progress", dependencies=[Auth])
-def list_progress(meta_id: str, db: Session = Depends(get_db)):
+@app.get("/progress")
+def list_progress(meta_id: str, user: CurrentUser, db: Session = Depends(get_db)):
     """Every in-progress video for one title (for episode progress bars)."""
-    rows = db.scalars(select(Progress).where(Progress.meta_id == meta_id)).all()
+    rows = db.scalars(select(Progress).where(Progress.user_id == user.id, Progress.meta_id == meta_id)).all()
     return [progress_out(p) for p in rows]
 
 
-@app.get("/progress/{video_id}", dependencies=[Auth])
-def get_progress(video_id: str, db: Session = Depends(get_db)):
+@app.get("/progress/{video_id}")
+def get_progress(video_id: str, user: CurrentUser, db: Session = Depends(get_db)):
     """Resume position for one video (404 if none)."""
-    p = db.get(Progress, video_id)
+    p = find_progress(db, user.id, video_id)
     if not p:
         raise HTTPException(404, "No progress for this video")
     return progress_out(p)
 
 
-@app.delete("/progress/{video_id}", dependencies=[Auth])
-def clear_progress(video_id: str, db: Session = Depends(get_db)):
+@app.delete("/progress/{video_id}")
+def clear_progress(video_id: str, user: CurrentUser, db: Session = Depends(get_db)):
     """Remove an item from Continue Watching without marking it watched."""
-    db.execute(delete(Progress).where(Progress.video_id == video_id))
+    db.execute(delete(Progress).where(Progress.user_id == user.id, Progress.video_id == video_id))
     db.commit()
     return {"status": "deleted"}
 
 
-@app.get("/continue-watching", dependencies=[Auth])
-def continue_watching(limit: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)):
+@app.get("/continue-watching")
+def continue_watching(user: CurrentUser, limit: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)):
     """In-progress items, newest first, one entry per movie/series."""
     rows = db.scalars(
         select(Progress)
-        .where(Progress.position >= MIN_RESUME_SECONDS)
+        .where(Progress.user_id == user.id, Progress.position >= MIN_RESUME_SECONDS)
         .order_by(Progress.updated_at.desc())
     ).all()
     seen, out = set(), []
@@ -200,52 +271,55 @@ def continue_watching(limit: int = Query(20, ge=1, le=100), db: Session = Depend
     return out
 
 
-@app.post("/history", dependencies=[Auth])
-def mark_watched(body: VideoRef, db: Session = Depends(get_db)):
+@app.post("/history")
+def mark_watched(body: VideoRef, user: CurrentUser, db: Session = Depends(get_db)):
     """Manually mark a movie or episode as watched."""
-    item = record_watched(db, body)
+    item = record_watched(db, user.id, body)
     db.commit()
     return history_out(item)
 
 
-@app.get("/history", dependencies=[Auth])
+@app.get("/history")
 def get_history(
+    user: CurrentUser,
     meta_id: str | None = None,
     limit: int = Query(50, ge=1, le=500),
     db: Session = Depends(get_db),
 ):
-    q = select(HistoryItem).order_by(HistoryItem.watched_at.desc()).limit(limit)
+    q = select(HistoryItem).where(HistoryItem.user_id == user.id).order_by(HistoryItem.watched_at.desc()).limit(limit)
     if meta_id:
         q = q.where(HistoryItem.meta_id == meta_id)
     return [history_out(h) for h in db.scalars(q)]
 
 
-@app.delete("/history/{history_id}", dependencies=[Auth])
-def delete_history(history_id: int, db: Session = Depends(get_db)):
-    db.execute(delete(HistoryItem).where(HistoryItem.id == history_id))
+@app.delete("/history/{history_id}")
+def delete_history(history_id: int, user: CurrentUser, db: Session = Depends(get_db)):
+    db.execute(delete(HistoryItem).where(HistoryItem.user_id == user.id, HistoryItem.id == history_id))
     db.commit()
     return {"status": "deleted"}
 
 
-@app.delete("/watched/{video_id}", dependencies=[Auth])
-def mark_unwatched(video_id: str, db: Session = Depends(get_db)):
+@app.delete("/watched/{video_id}")
+def mark_unwatched(video_id: str, user: CurrentUser, db: Session = Depends(get_db)):
     """Remove every history entry for a video (the 'mark unwatched' button)."""
-    db.execute(delete(HistoryItem).where(HistoryItem.video_id == video_id))
+    db.execute(delete(HistoryItem).where(HistoryItem.user_id == user.id, HistoryItem.video_id == video_id))
     db.commit()
     return {"status": "deleted"}
 
 
-@app.get("/watched/{meta_id}", dependencies=[Auth])
-def watched_videos(meta_id: str, db: Session = Depends(get_db)):
+@app.get("/watched/{meta_id}")
+def watched_videos(meta_id: str, user: CurrentUser, db: Session = Depends(get_db)):
     """Video ids watched for a title — use for episode checkmarks."""
     ids = db.scalars(
-        select(HistoryItem.video_id).where(HistoryItem.meta_id == meta_id).distinct()
+        select(HistoryItem.video_id)
+        .where(HistoryItem.user_id == user.id, HistoryItem.meta_id == meta_id)
+        .distinct()
     ).all()
     return {"meta_id": meta_id, "watched": sorted(ids)}
 
 
-@app.get("/next-up", dependencies=[Auth])
-def next_up(limit: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)):
+@app.get("/next-up")
+def next_up(user: CurrentUser, limit: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)):
     """Series you're working through, newest activity first.
 
     Returns the furthest episode finished for each series. The app looks up
@@ -254,7 +328,7 @@ def next_up(limit: int = Query(20, ge=1, le=100), db: Session = Depends(get_db))
     """
     last_activity = (
         select(HistoryItem.meta_id, func.max(HistoryItem.watched_at).label("last_at"))
-        .where(HistoryItem.type != "movie")
+        .where(HistoryItem.user_id == user.id, HistoryItem.type != "movie")
         .group_by(HistoryItem.meta_id)
         .order_by(func.max(HistoryItem.watched_at).desc())
         .limit(limit)
@@ -267,7 +341,8 @@ def next_up(limit: int = Query(20, ge=1, le=100), db: Session = Depends(get_db))
     for meta_id, last_at in rows:
         furthest = db.scalars(
             select(HistoryItem)
-            .where(HistoryItem.meta_id == meta_id, HistoryItem.season.is_not(None))
+            .where(HistoryItem.user_id == user.id, HistoryItem.meta_id == meta_id,
+                   HistoryItem.season.is_not(None))
             .order_by(HistoryItem.season.desc(), HistoryItem.episode.desc())
             .limit(1)
         ).first()
@@ -296,8 +371,8 @@ def skip_out(s: SkipSegment) -> dict:
     return {"id": s.id, "meta_id": s.meta_id, "season": s.season, "kind": s.kind, "start": s.start, "end": s.end}
 
 
-@app.get("/skips/{meta_id}", dependencies=[Auth])
-def get_skips(meta_id: str, season: int | None = None, db: Session = Depends(get_db)):
+@app.get("/skips/{meta_id}")
+def get_skips(meta_id: str, user: CurrentUser, season: int | None = None, db: Session = Depends(get_db)):
     """Your saved intro/outro times for a title.
 
     With ?season=N, a season-specific entry wins over a whole-title one.
@@ -313,8 +388,8 @@ def get_skips(meta_id: str, season: int | None = None, db: Session = Depends(get
     return {k: skip_out(v) for k, v in best.items()}
 
 
-@app.put("/skips/{meta_id}", dependencies=[Auth])
-def save_skip(meta_id: str, body: SkipIn, db: Session = Depends(get_db)):
+@app.put("/skips/{meta_id}")
+def save_skip(meta_id: str, body: SkipIn, user: CurrentUser, db: Session = Depends(get_db)):
     """Save (or replace) an intro/outro for a title or one season of it."""
     if body.end is not None and body.end <= body.start:
         raise HTTPException(422, "end must be after start")
@@ -332,8 +407,8 @@ def save_skip(meta_id: str, body: SkipIn, db: Session = Depends(get_db)):
     return skip_out(s)
 
 
-@app.delete("/skips/{skip_id}", dependencies=[Auth])
-def delete_skip(skip_id: int, db: Session = Depends(get_db)):
+@app.delete("/skips/{skip_id}")
+def delete_skip(skip_id: int, user: CurrentUser, db: Session = Depends(get_db)):
     db.execute(delete(SkipSegment).where(SkipSegment.id == skip_id))
     db.commit()
     return {"status": "deleted"}
@@ -343,30 +418,36 @@ class SettingsIn(BaseModel):
     data: dict
 
 
-@app.get("/settings/{name}", dependencies=[Auth])
-def get_settings(name: str, db: Session = Depends(get_db)):
+def find_settings(db: Session, uid: int, name: str) -> SyncedSettings | None:
+    return db.scalars(
+        select(SyncedSettings).where(SyncedSettings.user_id == uid, SyncedSettings.name == name)
+    ).first()
+
+
+@app.get("/settings/{name}")
+def get_settings(name: str, user: CurrentUser, db: Session = Depends(get_db)):
     """Settings saved by one of your devices (404 if none yet)."""
-    row = db.get(SyncedSettings, name)
+    row = find_settings(db, user.id, name)
     if not row:
         raise HTTPException(404, "No settings saved yet")
     return {"data": json.loads(row.data), "updated_at": row.updated_at}
 
 
-@app.put("/settings/{name}", dependencies=[Auth])
-def put_settings(name: str, body: SettingsIn, db: Session = Depends(get_db)):
+@app.put("/settings/{name}")
+def put_settings(name: str, body: SettingsIn, user: CurrentUser, db: Session = Depends(get_db)):
     raw = json.dumps(body.data)
     if len(raw) > 2_000_000:
         raise HTTPException(413, "Settings too large")
-    row = db.get(SyncedSettings, name) or SyncedSettings(name=name)
+    row = find_settings(db, user.id, name) or SyncedSettings(user_id=user.id, name=name)
     row.data, row.updated_at = raw, utcnow()
-    db.merge(row)
+    db.add(row)
     db.commit()
     return {"status": "saved", "updated_at": row.updated_at}
 
 
-@app.get("/library", dependencies=[Auth])
-def get_library(type: MediaType | None = None, db: Session = Depends(get_db)):
-    q = select(LibraryItem).order_by(LibraryItem.added_at.desc())
+@app.get("/library")
+def get_library(user: CurrentUser, type: MediaType | None = None, db: Session = Depends(get_db)):
+    q = select(LibraryItem).where(LibraryItem.user_id == user.id).order_by(LibraryItem.added_at.desc())
     if type:
         q = q.where(LibraryItem.type == type)
     return [
@@ -375,17 +456,101 @@ def get_library(type: MediaType | None = None, db: Session = Depends(get_db)):
     ]
 
 
-@app.put("/library/{meta_id}", dependencies=[Auth])
-def add_to_library(meta_id: str, body: LibraryIn, db: Session = Depends(get_db)):
-    item = db.get(LibraryItem, meta_id) or LibraryItem(meta_id=meta_id, added_at=utcnow())
+@app.put("/library/{meta_id}")
+def add_to_library(meta_id: str, body: LibraryIn, user: CurrentUser, db: Session = Depends(get_db)):
+    item = db.scalars(
+        select(LibraryItem).where(LibraryItem.user_id == user.id, LibraryItem.meta_id == meta_id)
+    ).first() or LibraryItem(user_id=user.id, meta_id=meta_id, added_at=utcnow())
     item.type, item.title, item.poster = body.type, body.title, body.poster
-    db.merge(item)
+    db.add(item)
     db.commit()
     return {"status": "saved", "meta_id": meta_id}
 
 
-@app.delete("/library/{meta_id}", dependencies=[Auth])
-def remove_from_library(meta_id: str, db: Session = Depends(get_db)):
-    db.execute(delete(LibraryItem).where(LibraryItem.meta_id == meta_id))
+@app.delete("/library/{meta_id}")
+def remove_from_library(meta_id: str, user: CurrentUser, db: Session = Depends(get_db)):
+    db.execute(delete(LibraryItem).where(LibraryItem.user_id == user.id, LibraryItem.meta_id == meta_id))
+    db.commit()
+    return {"status": "deleted"}
+
+
+# ---------- people: profiles and logins ----------
+
+class UserIn(BaseModel):
+    name: str = Field(..., min_length=1, max_length=64)
+
+
+def user_out(u: User) -> dict:
+    return {
+        "id": u.id,
+        "name": u.name,
+        "is_admin": u.is_admin,
+        "is_owner": u.id == OWNER_ID,
+        "created_at": u.created_at,
+        "last_seen": u.last_seen,
+    }
+
+
+@app.get("/me")
+def me(user: CurrentUser):
+    """Who this login belongs to."""
+    return user_out(user)
+
+
+@app.patch("/me")
+def rename_me(body: UserIn, user: CurrentUser, db: Session = Depends(get_db)):
+    user.name = body.name.strip()
+    db.commit()
+    return user_out(user)
+
+
+@app.get("/users")
+def list_users(_: AdminUser, db: Session = Depends(get_db)):
+    """Everyone with a login (owner only)."""
+    return [user_out(u) for u in db.scalars(select(User).order_by(User.id))]
+
+
+@app.post("/users")
+def create_user(body: UserIn, _: AdminUser, db: Session = Depends(get_db)):
+    """Create a login for someone. The token is only shown this once."""
+    token = secrets.token_hex(24)
+    u = User(name=body.name.strip(), token_hash=hash_token(token))
+    db.add(u)
+    db.commit()
+    return {**user_out(u), "token": token}
+
+
+@app.post("/users/{user_id}/token")
+def reset_token(user_id: int, _: AdminUser, db: Session = Depends(get_db)):
+    """Give someone a new token (their old one stops working)."""
+    if user_id == OWNER_ID:
+        raise HTTPException(400, "The owner's token is API_TOKEN in the server's .env file")
+    u = db.get(User, user_id)
+    if not u:
+        raise HTTPException(404, "No such person")
+    token = secrets.token_hex(24)
+    u.token_hash = hash_token(token)
+    db.commit()
+    return {**user_out(u), "token": token}
+
+
+@app.patch("/users/{user_id}")
+def rename_user(user_id: int, body: UserIn, _: AdminUser, db: Session = Depends(get_db)):
+    u = db.get(User, user_id)
+    if not u:
+        raise HTTPException(404, "No such person")
+    u.name = body.name.strip()
+    db.commit()
+    return user_out(u)
+
+
+@app.delete("/users/{user_id}")
+def delete_user(user_id: int, _: AdminUser, db: Session = Depends(get_db)):
+    """Remove someone's login and all their history, library and settings."""
+    if user_id == OWNER_ID:
+        raise HTTPException(400, "The owner can't be removed")
+    for model in (Progress, LibraryItem, HistoryItem, SyncedSettings):
+        db.execute(delete(model).where(model.user_id == user_id))
+    db.execute(delete(User).where(User.id == user_id))
     db.commit()
     return {"status": "deleted"}
