@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../device.dart';
 import '../settings.dart';
 
 class PosterCard extends StatefulWidget {
@@ -106,7 +107,9 @@ class _PosterCardState extends State<PosterCard> {
                   foregroundDecoration: _focused
                       ? BoxDecoration(
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: theme.colorScheme.primary, width: 3),
+                          border: Border.all(
+                              color: Device.isTv ? Colors.white : theme.colorScheme.primary,
+                              width: Device.isTv ? 4 : 3),
                         )
                       : null,
                   child: ClipRRect(
@@ -119,6 +122,8 @@ class _PosterCardState extends State<PosterCard> {
                         Image.network(
                           imageUrl!,
                           fit: BoxFit.cover,
+                          // Phones and TV sticks have little memory: decode posters small.
+                          cacheWidth: Device.android ? 360 : null,
                           errorBuilder: (context, error, stack) => const SizedBox(),
                         ),
                       if (imageUrl == null || imageUrl!.isEmpty)

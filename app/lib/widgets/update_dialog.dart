@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/material.dart';
 
 import '../updater.dart';
@@ -33,6 +35,8 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       await widget.updater.install(widget.info, onProgress: (p) {
         if (mounted) setState(() => _progress = p);
       });
+      // Android shows its own "Install update?" screen from here.
+      if (Platform.isAndroid && mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -55,7 +59,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('Build ${widget.info.build} is ready (you have build $kBuildNumber). '
-                'The app will close, update and reopen by itself.'),
+                '${Platform.isAndroid ? 'Android will ask you to confirm installing it.' : 'The app will close, update and reopen by itself.'}'),
             if (busy) ...[
               const SizedBox(height: 16),
               LinearProgressIndicator(value: _progress == 0 ? null : _progress),

@@ -18,7 +18,9 @@ import '../skip_service.dart';
 import '../stream_finder.dart';
 import '../stream_picker.dart';
 import '../watch_sync.dart';
+import '../device.dart';
 import '../widgets/stream_info_panel.dart';
+import '../widgets/tv_player_controls.dart';
 import '../widgets/poster.dart';
 import 'streams_screen.dart';
 
@@ -149,6 +151,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void initState() {
     super.initState();
     app = context.read<AppState>();
+    if (Device.touch) {
+      // Phones: sideways and edge to edge while watching.
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      SystemChrome.setPreferredOrientations(
+          [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+    }
 
     _subs.add(player.stream.position.listen((p) {
       _pos = p.inMilliseconds / 1000.0;
@@ -1500,6 +1508,96 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
   }
 
+  /// Fire TV / Android TV remote.
+  Widget _tvControls(BuildContext ctx) => TvPlayerControls(
+        player: player,
+        title: _title,
+        onSelect: () {
+          final o = _overlay.value;
+          if (o.skipLabel != null && o.skipTo != null) {
+            _seekTo(o.skipTo!);
+            return true;
+          }
+          if ((o.countdown != null || o.showNext) && _nextVideo != null) {
+            _goNext();
+            return true;
+          }
+          return false;
+        },
+        actions: [
+          TvAction('Audio & subtitles', Icons.subtitles_outlined, () => _showTracks(ctx)),
+          if (_nextVideo != null) TvAction('Next episode', Icons.skip_next, _goNext),
+          TvAction('Other stream', Icons.swap_horiz, () {
+            if (_queue.isNotEmpty) {
+              _failover('', manual: true);
+            } else {
+              _chooseStream();
+            }
+          }),
+          TvAction('Stream info', Icons.info_outline, () => showStreamInfo(ctx, player, _current)),
+          TvAction('Playback', Icons.tune, () => _showPlaybackSettings(ctx)),
+          TvAction('Sleep timer', app.sleepTimerOn ? Icons.bedtime : Icons.bedtime_outlined,
+              () => _showSleepTimer(ctx)),
+        ],
+      );
+
+  /// Phone / tablet: touch controls with swipe gestures.
+  MaterialVideoControlsThemeData _mobileTheme(BuildContext ctx) => MaterialVideoControlsThemeData(
+        seekBarPositionColor: Theme.of(ctx).colorScheme.primary,
+        seekBarThumbColor: Theme.of(ctx).colorScheme.primary,
+        // Swipe left side for brightness, right side for volume, double-tap to skip.
+        brightnessGesture: true,
+        volumeGesture: true,
+        seekGesture: true,
+        seekOnDoubleTap: true,
+        automaticallyImplySkipNextButton: false,
+        automaticallyImplySkipPreviousButton: false,
+        topButtonBar: [
+          MaterialCustomButton(
+            icon: const Icon(Icons.arrow_back),
+            onPressed: () => Navigator.of(ctx).maybePop(),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(_title,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white, fontSize: 16)),
+          ),
+          MaterialCustomButton(
+            icon: const Icon(Icons.info_outline),
+            onPressed: () => showStreamInfo(ctx, player, _current),
+          ),
+          MaterialCustomButton(
+            icon: const Icon(Icons.subtitles_outlined),
+            onPressed: () => _showTracks(ctx),
+          ),
+          MaterialCustomButton(
+            icon: const Icon(Icons.tune),
+            onPressed: () => _showPlaybackSettings(ctx),
+          ),
+          MaterialCustomButton(
+            icon: const Icon(Icons.swap_horiz),
+            onPressed: () {
+              if (_queue.isNotEmpty) {
+                _failover('', manual: true);
+              } else {
+                _chooseStream();
+              }
+            },
+          ),
+        ],
+        bottomButtonBar: [
+          const MaterialPositionIndicator(),
+          const Spacer(),
+          MaterialCustomButton(
+            icon: Icon(app.sleepTimerOn ? Icons.bedtime : Icons.bedtime_outlined),
+            onPressed: () => _showSleepTimer(ctx),
+          ),
+          if (_nextVideo != null)
+            MaterialCustomButton(icon: const Icon(Icons.skip_next), onPressed: _goNext),
+        ],
+      );
+
   MaterialDesktopVideoControlsThemeData _desktopTheme(BuildContext ctx) =>
       MaterialDesktopVideoControlsThemeData(
         modifyVolumeOnScroll: false,
@@ -1590,8 +1688,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
             });
           },
           child: Stack(children: [
-            desktop ? MaterialDesktopVideoControls(state) : MaterialVideoControls(state),
-            Positioned.fill(child: _floatingButtons()),
+            if (Device.isTv)
+              Positioned.fill(child: _floatingButtons())
+            else ...[
+              desktop ? MaterialDesktopVideoControls(state) : MaterialVideoControls(state),
+              Positioned.fill(child: _floatingButtons()),
+            ],
+            if (Device.isTv) Positioned.fill(child: _tvControls(context)),
           ]),
         ),
       ),
@@ -1604,12 +1707,22 @@ class _PlayerScreenState extends State<PlayerScreen> {
               fullscreen: _desktopTheme(context),
               child: video,
             )
-          : video,
+          : Device.isTv
+              ? video
+              : MaterialVideoControlsTheme(
+                  normal: _mobileTheme(context),
+                  fullscreen: _mobileTheme(context),
+                  child: video,
+                ),
     );
   }
 
   @override
   void dispose() {
+    if (Device.touch) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      SystemChrome.setPreferredOrientations(const []);
+    }
     if (_mini) Desktop.instance.exitMini();
     _saveProgress();
     _saveTimer?.cancel();

@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+import 'device.dart';
+
 /// Set at build time by the GitHub workflow (--dart-define).
 const int kBuildNumber = int.fromEnvironment('BUILD_NUMBER');
 const String kRepo = String.fromEnvironment('REPO', defaultValue: 'r1dik/STREMLIKE');
@@ -26,7 +28,7 @@ class Updater {
           'Authorization': 'Bearer $githubToken',
       };
 
-  static bool get supported => Platform.isWindows && kBuildNumber > 0;
+  static bool get supported => (Platform.isWindows || Platform.isAndroid) && kBuildNumber > 0;
 
   /// Returns the newer build, or null if this one is current.
   /// Throws with a readable message when GitHub can't be reached.
@@ -47,8 +49,10 @@ class Updater {
     if (build <= kBuildNumber) return null;
     final asset = (j['assets'] as List)
         .cast<Map<String, dynamic>>()
-        // Only the app download, never the server zip.
-        .where((a) => '${a['name']}'.startsWith('StreamPlayer') && '${a['name']}'.endsWith('.zip'))
+        // Only this device's app download, never the server zip.
+        .where((a) =>
+            '${a['name']}'.startsWith('StreamPlayer') &&
+            '${a['name']}'.endsWith(Platform.isAndroid ? '.apk' : '.zip'))
         .firstOrNull;
     if (asset == null) return null;
     return UpdateInfo(build, asset['url'] as String, (asset['size'] as num).toInt());
@@ -57,6 +61,7 @@ class Updater {
   /// Downloads the update, then hands over to a small script that waits for
   /// this app to close, copies the new files in, and starts it again.
   Future<void> install(UpdateInfo info, {void Function(double)? onProgress}) async {
+    if (Platform.isAndroid) return _installAndroid(info, onProgress);
     final client = http.Client();
     try {
       // GitHub answers with a redirect to a signed download link; follow it
@@ -104,6 +109,43 @@ class Updater {
     } finally {
       client.close();
     }
+  }
+
+  /// Android: download the APK and hand it to Android's installer, which
+  /// asks you to confirm. The app restarts as the new version.
+  Future<void> _installAndroid(UpdateInfo info, void Function(double)? onProgress) async {
+    if (!await Device.canInstallApks()) {
+      await Device.openInstallSettings();
+      throw Exception('Turn on "Allow from this source" for Stream Player in the screen that just opened, '
+          'then come back and press Update again.');
+    }
+    final file = File('${Device.cacheDir}${Platform.pathSeparator}update.apk');
+    final client = http.Client();
+    try {
+      final first = http.Request('GET', Uri.parse(info.assetApiUrl))
+        ..followRedirects = false
+        ..headers.addAll({..._headers, 'Accept': 'application/octet-stream'});
+      var res = await client.send(first);
+      if (res.isRedirect || res.statusCode == 302 || res.statusCode == 301) {
+        final loc = res.headers['location'];
+        await res.stream.drain<void>();
+        if (loc == null) throw Exception('Download link missing');
+        res = await client.send(http.Request('GET', Uri.parse(loc)));
+      }
+      if (res.statusCode != 200) throw Exception('Download failed (${res.statusCode})');
+      final sink = file.openWrite();
+      final total = res.contentLength ?? info.size;
+      var got = 0;
+      await for (final chunk in res.stream) {
+        sink.add(chunk);
+        got += chunk.length;
+        if (total > 0) onProgress?.call(got / total);
+      }
+      await sink.close();
+    } finally {
+      client.close();
+    }
+    await Device.installApk(file.path);
   }
 
   static File get _logFile =>

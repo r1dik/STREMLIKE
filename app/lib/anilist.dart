@@ -1,10 +1,10 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 
+import 'device.dart';
 import 'home_rows.dart';
 import 'models.dart';
 import 'nav.dart';
@@ -28,11 +28,7 @@ class AniList {
     return m != null ? Uri.decodeComponent(m.group(1)!) : t;
   }
 
-  static Future<void> openInBrowser(String url) async {
-    if (Platform.isWindows) {
-      await Process.run('rundll32', ['url.dll,FileProtocolHandler', url]);
-    }
-  }
+  static Future<void> openInBrowser(String url) => Device.openUrl(url);
 
   Future<Map<String, dynamic>> _gql(String query, [Map<String, dynamic>? vars]) async {
     final res = await http

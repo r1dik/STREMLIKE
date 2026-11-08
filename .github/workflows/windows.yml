@@ -1,4 +1,4 @@
-name: Build Windows app
+name: Build apps
 
 on:
   push:
@@ -134,14 +134,104 @@ jobs:
           Rename-Item "$out/stream_player.exe" "Stream Player.exe"
           Compress-Archive -Path "$out/*" -DestinationPath "../StreamPlayer-Windows.zip"
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: StreamPlayer-Windows.zip
+          retention-days: 3
+
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    outputs:
+      signed: ${{ steps.key.outputs.signed }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate Android project files
+        run: |
+          flutter create --platforms=android --project-name stream_player --org com.stremlike .
+          rm -rf test
+          cp -r android_overlay/app/. android/app/
+
+      - name: Signing key
+        id: key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::ANDROID_KEYSTORE secret not set: building with a temporary key and not publishing the APK."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up the Android build
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: python3 android_overlay/patch_gradle.py
+
+      - name: Get packages
+        run: flutter pub get
+
+      - name: Build APK (with retries for flaky downloads)
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          for i in 1 2 3; do
+            flutter build apk --release --target-platform android-arm,android-arm64 \
+              --build-name 0.1.${{ github.run_number }} --build-number ${{ github.run_number }} \
+              --dart-define=BUILD_NUMBER=${{ github.run_number }} --dart-define=REPO=${{ github.repository }} && break
+            if [ $i -eq 3 ]; then exit 1; fi
+            echo "Build failed, retrying in 30s ($i)"; sleep 30
+          done
+          cp build/app/outputs/flutter-apk/app-release.apk ../StreamPlayer-Android.apk
+          ls -la ../StreamPlayer-Android.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: StreamPlayer-Android.apk
+          retention-days: 3
+
+  publish:
+    needs: [build, android]
+    if: ${{ always() && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
       - name: Publish as the "latest" release
-        working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
+          SIGNED: ${{ needs.android.outputs.signed }}
+          ANDROID_OK: ${{ needs.android.result }}
         run: |
-          gh release delete latest --yes --cleanup-tag 2>$null
-          $global:LASTEXITCODE = 0
-          gh release create latest StreamPlayer-Windows.zip `
-            --title "Stream Player build ${{ github.run_number }}" `
-            --notes "Built from commit ${{ github.sha }}. Download StreamPlayer-Windows.zip (the app updates itself after the first install). Server packages (tracker, AIOStreams) are in the 'server' release." `
+          files="dist/StreamPlayer-Windows.zip"
+          note="Windows: StreamPlayer-Windows.zip."
+          if [ "$ANDROID_OK" = "success" ] && [ "$SIGNED" = "true" ] && [ -f dist/StreamPlayer-Android.apk ]; then
+            files="$files dist/StreamPlayer-Android.apk"
+            note="$note Android phone and Fire TV: StreamPlayer-Android.apk."
+          fi
+          gh release delete latest --yes --cleanup-tag -R ${{ github.repository }} || true
+          gh release create latest $files -R ${{ github.repository }} \
+            --title "Stream Player build ${{ github.run_number }}" \
+            --notes "Built from commit ${{ github.sha }}. $note The apps update themselves after the first install. Server packages (tracker, AIOStreams) are in the 'server' release." \
             --target ${{ github.sha }} --prerelease

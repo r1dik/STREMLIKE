@@ -11,6 +11,7 @@ import 'screens/library_screen.dart';
 import 'screens/search_screen.dart';
 import 'screens/settings_screen.dart';
 import 'desktop.dart';
+import 'device.dart';
 import 'nav.dart';
 import 'new_episodes.dart';
 import 'profiles.dart';
@@ -36,6 +37,7 @@ Future<void> main(List<String> args) async {
         ),
       );
   MediaKit.ensureInitialized();
+  await Device.init();
   await Desktop.instance.init(args);
   final state = AppState();
   await state.load();
@@ -72,14 +74,21 @@ class StreamPlayerApp extends StatelessWidget {
         onPointerDown: (e) {
           if (e.buttons & kBackMouseButton != 0) navigatorKey.currentState?.maybePop();
         },
-        child: CallbackShortcuts(
-          bindings: {
-            const SingleActivator(LogicalKeyboardKey.escape): () =>
-                navigatorKey.currentState?.maybePop(),
-            const SingleActivator(LogicalKeyboardKey.goBack): () =>
-                navigatorKey.currentState?.maybePop(),
+        child: Shortcuts(
+          // TV remotes: the OK / centre button works like Enter.
+          shortcuts: const {
+            SingleActivator(LogicalKeyboardKey.select): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.gameButtonA): ActivateIntent(),
           },
-          child: child!,
+          child: CallbackShortcuts(
+            bindings: {
+              const SingleActivator(LogicalKeyboardKey.escape): () =>
+                  navigatorKey.currentState?.maybePop(),
+              const SingleActivator(LogicalKeyboardKey.goBack): () =>
+                  navigatorKey.currentState?.maybePop(),
+            },
+            child: child!,
+          ),
         ),
       ),
       home: const Shell(),
@@ -120,7 +129,7 @@ class _ShellState extends State<Shell> {
     }
   }
 
-  Widget _profileButton(AppState app) {
+  Widget _profileButton(AppState app, {bool compact = false}) {
     final p = app.activeProfile;
     if (p == null) return const SizedBox(height: 8);
     return Padding(
@@ -149,7 +158,9 @@ class _ShellState extends State<Shell> {
           const PopupMenuDivider(),
           const PopupMenuItem<Object>(value: 'manage', child: Text('Manage profiles…')),
         ],
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
+        child: compact
+            ? CircleAvatar(radius: 16, child: Text(p.initial, style: const TextStyle(fontSize: 13)))
+            : Column(mainAxisSize: MainAxisSize.min, children: [
           CircleAvatar(radius: 18, child: Text(p.initial)),
           const SizedBox(height: 4),
           SizedBox(
@@ -225,15 +236,56 @@ class _ShellState extends State<Shell> {
       });
     }
     final pages = const [HomeScreen(), SearchScreen(), LibraryScreen(), CalendarScreen(), DownloadsScreen(), SettingsScreen()];
+    void select(int i) {
+      setState(() => _index = i);
+      context.read<AppState>().saveLastTab(i);
+    }
+
+    final body = IndexedStack(index: _index, children: [
+      // Arrow keys only move between things on the page you can see.
+      for (var i = 0; i < pages.length; i++) ExcludeFocus(excluding: i != _index, child: pages[i]),
+    ]);
+
+    if (Device.touch) {
+      // Phone: tabs along the bottom, profile button in the corner.
+      return PopScope(
+        canPop: _index == 0,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) select(0);
+        },
+        child: Scaffold(
+          body: SafeArea(
+            bottom: false,
+            child: Stack(children: [
+              body,
+              if (app.activeProfile != null && app.profiles.length > 1 && _index == 0)
+                Positioned(top: 4, right: 4, child: _profileButton(app, compact: true)),
+            ]),
+          ),
+          bottomNavigationBar: NavigationBar(
+            selectedIndex: _index,
+            onDestinationSelected: select,
+            labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
+            height: 64,
+            destinations: const [
+              NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
+              NavigationDestination(icon: Icon(Icons.search), label: 'Search'),
+              NavigationDestination(icon: Icon(Icons.video_library_outlined), selectedIcon: Icon(Icons.video_library), label: 'Library'),
+              NavigationDestination(icon: Icon(Icons.calendar_month_outlined), selectedIcon: Icon(Icons.calendar_month), label: 'Calendar'),
+              NavigationDestination(icon: Icon(Icons.download_outlined), selectedIcon: Icon(Icons.download), label: 'Downloads'),
+              NavigationDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: 'Settings'),
+            ],
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       body: Row(
         children: [
           NavigationRail(
             selectedIndex: _index,
-            onDestinationSelected: (i) {
-              setState(() => _index = i);
-              context.read<AppState>().saveLastTab(i);
-            },
+            onDestinationSelected: select,
             labelType: NavigationRailLabelType.all,
             leading: _profileButton(app),
             destinations: const [
@@ -246,13 +298,8 @@ class _ShellState extends State<Shell> {
             ],
           ),
           const VerticalDivider(width: 1),
-          Expanded(
-            child: IndexedStack(index: _index, children: [
-              // Arrow keys only move between things on the page you can see.
-              for (var i = 0; i < pages.length; i++)
-                ExcludeFocus(excluding: i != _index, child: pages[i]),
-            ]),
-          ),
+          // On a TV, start with something selected so the remote works at once.
+          Expanded(child: Device.isTv ? FocusScope(autofocus: true, child: body) : body),
         ],
       ),
     );

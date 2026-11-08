@@ -4,21 +4,80 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:webview_flutter/webview_flutter.dart' as wf;
+import 'package:webview_flutter_android/webview_flutter_android.dart' as wfa;
 import 'package:webview_windows/webview_windows.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'anilist.dart' show AniList;
 
-/// Plays YouTube trailers inside the app using Edge WebView2 (built into
-/// Windows 10/11). Nothing is loaded until a trailer is actually played.
+/// A trailer player that's ready to show.
+abstract class TrailerHandle {
+  Widget view();
+  /// 'ready', 'playing', 'ended', 'error:<code>'
+  Stream<String> get messages;
+  /// 'play', 'pause', 'mute', 'unmute'
+  Future<void> send(String command);
+  /// Windows: YouTube's fullscreen button was pressed (true) or left (false).
+  Stream<bool>? get fullscreenChanges;
+  void dispose();
+}
+
+class _WindowsTrailer implements TrailerHandle {
+  final WebviewController c;
+  _WindowsTrailer(this.c);
+  @override
+  Widget view() => Webview(c);
+  @override
+  Stream<String> get messages => c.webMessage.map((m) => '$m');
+  @override
+  Future<void> send(String command) async {
+    try {
+      await c.postWebMessage(jsonEncode(command));
+    } catch (_) {}
+  }
+
+  @override
+  Stream<bool>? get fullscreenChanges => c.containsFullScreenElementChanged.map((f) => f == true);
+  @override
+  void dispose() => c.dispose();
+}
+
+class _AndroidTrailer implements TrailerHandle {
+  final wf.WebViewController c;
+  final StreamController<String> _msgs;
+  _AndroidTrailer(this.c, this._msgs);
+  @override
+  Widget view() => wf.WebViewWidget(controller: c);
+  @override
+  Stream<String> get messages => _msgs.stream;
+  @override
+  Future<void> send(String command) async {
+    try {
+      await c.runJavaScript('window.cmd(${jsonEncode(command)})');
+    } catch (_) {}
+  }
+
+  @override
+  Stream<bool>? get fullscreenChanges => null;
+  @override
+  void dispose() {
+    _msgs.close();
+    c.loadRequest(Uri.parse('about:blank')).catchError((_) {});
+  }
+}
+
+/// Plays YouTube trailers inside the app: Edge WebView2 on Windows, the
+/// system WebView on Android. Nothing is loaded until a trailer is played.
 class TrailerWeb {
   static const _host = 'player.streamplayer.example';
   static Future<bool>? _ready;
 
-  /// True when trailers can play in the app (WebView2 is available).
+  /// True when trailers can play in the app.
   static Future<bool> ensureReady() => _ready ??= _init();
 
   static Future<bool> _init() async {
+    if (Platform.isAndroid) return true;
     if (!Platform.isWindows) return false;
     try {
       if (await WebviewController.getWebViewVersion() == null) return false;
@@ -43,29 +102,48 @@ class TrailerWeb {
   /// louder than most shows.
   static const volume = 20;
 
-  /// A ready controller showing [ytId]. [background]: muted, no controls,
+  /// A ready player showing [ytId]. [background]: muted, no controls,
   /// zoomed to fill.
-  static Future<WebviewController?> create(String ytId, {bool background = false}) async {
+  static Future<TrailerHandle?> create(String ytId, {bool background = false}) async {
     if (!await ensureReady()) return null;
+    final query = '?v=${Uri.encodeComponent(ytId)}&vol=$volume${background ? '&bg=1' : ''}';
+    if (Platform.isAndroid) {
+      final msgs = StreamController<String>.broadcast();
+      final c = wf.WebViewController();
+      try {
+        await c.setJavaScriptMode(wf.JavaScriptMode.unrestricted);
+        await c.setBackgroundColor(Colors.black);
+        await c.addJavaScriptChannel('Host', onMessageReceived: (m) {
+          if (!msgs.isClosed) msgs.add(m.message);
+        });
+        final platform = c.platform;
+        if (platform is wfa.AndroidWebViewController) {
+          await platform.setMediaPlaybackRequiresUserGesture(false);
+        }
+        // No YouTube fullscreen button inside the app on Android.
+        final html = _html.replaceFirst('<script>', '<script>window.__q=${jsonEncode('$query&fs=0')};');
+        await c.loadHtmlString(html, baseUrl: 'https://www.youtube.com');
+        return _AndroidTrailer(c, msgs);
+      } catch (_) {
+        await msgs.close();
+        return null;
+      }
+    }
     final c = WebviewController();
     try {
       await c.initialize();
       await c.setBackgroundColor(Colors.black);
       await c.setPopupWindowPolicy(WebviewPopupWindowPolicy.deny);
       await c.addVirtualHostNameMapping(_host, _folder!, WebviewHostResourceAccessKind.allow);
-      await c.loadUrl('https://$_host/player.html?v=${Uri.encodeComponent(ytId)}&vol=$volume${background ? '&bg=1' : ''}');
-      return c;
+      await c.loadUrl('https://$_host/player.html$query');
+      return _WindowsTrailer(c);
     } catch (_) {
       c.dispose();
       return null;
     }
   }
 
-  static Future<void> send(WebviewController c, String command) async {
-    try {
-      await c.postWebMessage(jsonEncode(command));
-    } catch (_) {}
-  }
+  static Future<void> send(TrailerHandle c, String command) => c.send(command);
 
   // A tiny page hosting YouTube's player. It reports back 'playing',
   // 'ended' and 'error:<code>' and accepts 'play', 'pause', 'mute', 'unmute'.
@@ -79,26 +157,29 @@ body.bg #p{width:100vw;height:56.25vw;min-height:100vh;min-width:177.78vh;left:5
 </style></head>
 <body><div id="p"></div>
 <script>
-var q=new URLSearchParams(location.search), bg=q.get('bg')==='1', v=q.get('v'), player=null;
+var q=new URLSearchParams(window.__q||location.search), bg=q.get('bg')==='1', v=q.get('v'), player=null, nofs=q.get('fs')==='0';
 var vol=parseInt(q.get('vol')||'20',10);
 if(bg) document.body.className='bg';
-function post(m){try{window.chrome.webview.postMessage(m)}catch(e){}}
+function post(m){try{if(window.Host){Host.postMessage(m)}else{window.chrome.webview.postMessage(m)}}catch(e){}}
 var t=document.createElement('script'); t.src='https://www.youtube.com/iframe_api'; document.head.appendChild(t);
 function onYouTubeIframeAPIReady(){
   player=new YT.Player('p',{host:'https://www.youtube-nocookie.com',videoId:v,
     playerVars:{autoplay:1,mute:bg?1:0,controls:bg?0:1,rel:0,playsinline:1,iv_load_policy:3,
-      disablekb:bg?1:0,fs:bg?0:1,origin:location.origin},
+      disablekb:bg?1:0,fs:(bg||nofs)?0:1,origin:location.origin},
     events:{
       onReady:function(e){e.target.setVolume(vol);if(!bg){e.target.unMute();}e.target.playVideo();post('ready');},
       onStateChange:function(e){if(e.data===1)post('playing');if(e.data===0)post('ended');},
       onError:function(e){post('error:'+e.data);}
     }});
 }
-if(window.chrome&&window.chrome.webview){window.chrome.webview.addEventListener('message',function(ev){
-  var d=ev.data; if(typeof d==='string'&&d.charAt(0)==='"'){try{d=JSON.parse(d)}catch(e){}}
+window.cmd=function(d){
   if(!player||!player.playVideo)return;
   if(d==='pause')player.pauseVideo(); if(d==='play')player.playVideo();
   if(d==='mute')player.mute(); if(d==='unmute'){player.setVolume(vol);player.unMute();}
+};
+if(window.chrome&&window.chrome.webview){window.chrome.webview.addEventListener('message',function(ev){
+  var d=ev.data; if(typeof d==='string'&&d.charAt(0)==='"'){try{d=JSON.parse(d)}catch(e){}}
+  window.cmd(d);
 });}
 </script></body></html>''';
 }
@@ -130,7 +211,7 @@ class _TrailerDialog extends StatefulWidget {
 }
 
 class _TrailerDialogState extends State<_TrailerDialog> {
-  WebviewController? _c;
+  TrailerHandle? _c;
   StreamSubscription? _msgs, _fs;
   bool _playing = false;
   bool _problem = false;
@@ -148,15 +229,15 @@ class _TrailerDialogState extends State<_TrailerDialog> {
         setState(() => _problem = true);
         return;
       }
-      _msgs = c.webMessage.listen((m) {
-        final s = '$m';
+      _msgs = c.messages.listen((s) {
+        if (!mounted) return;
         if (s == 'playing') setState(() => _playing = true);
         if (s.startsWith('error')) setState(() => _problem = true);
       });
       // YouTube's fullscreen button makes the whole window fullscreen.
-      _fs = c.containsFullScreenElementChanged.listen((full) {
+      _fs = c.fullscreenChanges?.listen((full) {
         try {
-          windowManager.setFullScreen(full == true);
+          windowManager.setFullScreen(full);
         } catch (_) {}
       });
       _timeout = Timer(const Duration(seconds: 12), () {
@@ -172,9 +253,11 @@ class _TrailerDialogState extends State<_TrailerDialog> {
     _msgs?.cancel();
     _fs?.cancel();
     _c?.dispose();
-    try {
-      windowManager.setFullScreen(false);
-    } catch (_) {}
+    if (Platform.isWindows) {
+      try {
+        windowManager.setFullScreen(false);
+      } catch (_) {}
+    }
     super.dispose();
   }
 
@@ -221,7 +304,7 @@ class _TrailerDialogState extends State<_TrailerDialog> {
                           ? const Text('This trailer can\'t play here.',
                               style: TextStyle(color: Colors.white70))
                           : const CircularProgressIndicator())
-                  : Focus(autofocus: true, child: Webview(_c!)),
+                  : Focus(autofocus: true, child: _c!.view()),
             ),
           ]),
         ),
@@ -241,7 +324,7 @@ class BackgroundTrailer extends StatefulWidget {
 }
 
 class BackgroundTrailerState extends State<BackgroundTrailer> {
-  WebviewController? _c;
+  TrailerHandle? _c;
   StreamSubscription? _msgs;
   Timer? _start, _timeout;
   bool _visible = false;
@@ -264,8 +347,7 @@ class BackgroundTrailerState extends State<BackgroundTrailer> {
       return;
     }
     if (c == null) return;
-    _msgs = c.webMessage.listen((m) {
-      final s = '$m';
+    _msgs = c.messages.listen((s) {
       if (!mounted) return;
       if (s == 'playing') setState(() => _visible = true);
       if (s == 'ended' || s.startsWith('error')) _finish();
@@ -320,7 +402,7 @@ class BackgroundTrailerState extends State<BackgroundTrailer> {
       child: AnimatedOpacity(
         opacity: _visible ? 1 : 0,
         duration: const Duration(milliseconds: 700),
-        child: Webview(c),
+        child: c.view(),
       ),
     );
   }

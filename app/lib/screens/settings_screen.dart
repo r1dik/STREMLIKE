@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../desktop.dart';
+import '../device.dart';
 import '../downloads.dart';
 import '../languages.dart';
 import 'customize_home_screen.dart';
@@ -302,6 +303,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const Divider(height: 48),
         Text('Downloads', style: theme.textTheme.titleLarge),
         const SizedBox(height: 8),
+        if (Device.android)
+          Text('Downloads are saved in Stream Player\'s own storage on this device and play from the '
+              'Downloads tab. Removing the app removes them too.',
+              style: theme.textTheme.bodyMedium)
+        else ...[
         Row(children: [
           Expanded(
             child: TextField(
@@ -329,6 +335,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const SizedBox(height: 4),
         Text('Leave empty for ${DownloadManager.defaultFolder}. Applies to new downloads.',
             style: theme.textTheme.bodySmall),
+        ],
         if (Desktop.supported) ...[
           const Divider(height: 48),
           Text('Windows', style: theme.textTheme.titleLarge),

@@ -1,0 +1,193 @@
+package com.stremlike.stream_player
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.UiModeManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.provider.Settings
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import java.io.File
+
+/**
+ * The few things the Dart side can't do itself: tell a TV from a phone,
+ * open links, show notifications, and install app updates.
+ */
+class MainActivity : FlutterActivity() {
+    private var channel: MethodChannel? = null
+    private var launchPayload: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        launchPayload = intent?.getStringExtra(EXTRA_PAYLOAD)
+    }
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        val ch = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "streamplayer/device")
+        channel = ch
+        ch.setMethodCallHandler { call, result ->
+            try {
+                when (call.method) {
+                    "info" -> result.success(
+                        mapOf(
+                            "tv" to isTv(),
+                            "files" to filesDir.absolutePath,
+                            "cache" to cacheDir.absolutePath,
+                            "videos" to (getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: filesDir).absolutePath,
+                            "sdk" to Build.VERSION.SDK_INT,
+                            "model" to "${Build.MANUFACTURER} ${Build.MODEL}",
+                        )
+                    )
+                    "openUrl" -> {
+                        val i = Intent(Intent.ACTION_VIEW, Uri.parse(call.argument<String>("url")))
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(i)
+                        result.success(true)
+                    }
+                    "notify" -> {
+                        notify(
+                            call.argument<Int>("id") ?: 1,
+                            call.argument<String>("title") ?: "",
+                            call.argument<String>("body") ?: "",
+                            call.argument<String>("payload"),
+                        )
+                        result.success(true)
+                    }
+                    "askNotifications" -> {
+                        if (Build.VERSION.SDK_INT >= 33 &&
+                            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                            PackageManager.PERMISSION_GRANTED
+                        ) {
+                            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7)
+                        }
+                        result.success(true)
+                    }
+                    "canInstall" -> result.success(
+                        if (Build.VERSION.SDK_INT >= 26) packageManager.canRequestPackageInstalls() else true
+                    )
+                    "openInstallSettings" -> {
+                        if (Build.VERSION.SDK_INT >= 26) {
+                            val i = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+                            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            startActivity(i)
+                        }
+                        result.success(true)
+                    }
+                    "installApk" -> {
+                        installApk(call.argument<String>("path")!!)
+                        result.success(true)
+                    }
+                    "takeLaunchPayload" -> {
+                        result.success(launchPayload)
+                        launchPayload = null
+                    }
+                    else -> result.notImplemented()
+                }
+            } catch (e: Exception) {
+                result.error("failed", e.message, null)
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == ACTION_INSTALL_STATUS) {
+            handleInstallStatus(intent)
+            return
+        }
+        intent.getStringExtra(EXTRA_PAYLOAD)?.let { channel?.invokeMethod("notificationTap", it) }
+    }
+
+    private fun isTv(): Boolean {
+        val ui = getSystemService(Context.UI_MODE_SERVICE) as UiModeManager
+        return ui.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
+            packageManager.hasSystemFeature("amazon.hardware.fire_tv") ||
+            packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+    }
+
+    private fun notify(id: Int, title: String, body: String, payload: String?) {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= 26) {
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "Stream Player", NotificationManager.IMPORTANCE_DEFAULT)
+            )
+        }
+        val open = Intent(this, MainActivity::class.java)
+        open.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        if (payload != null) open.putExtra(EXTRA_PAYLOAD, payload)
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+            (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
+        val pi = PendingIntent.getActivity(this, id, open, flags)
+        val b = if (Build.VERSION.SDK_INT >= 26) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        b.setSmallIcon(applicationInfo.icon)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+        nm.notify(id, b.build())
+    }
+
+    /** Installs an update with Android's package installer (asks to confirm). */
+    private fun installApk(path: String) {
+        val file = File(path)
+        val installer = packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        val sessionId = installer.createSession(params)
+        installer.openSession(sessionId).use { session ->
+            file.inputStream().use { input ->
+                session.openWrite("update.apk", 0, file.length()).use { out ->
+                    input.copyTo(out)
+                    session.fsync(out)
+                }
+            }
+            val status = Intent(this, MainActivity::class.java)
+            status.action = ACTION_INSTALL_STATUS
+            status.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+            val pi = PendingIntent.getActivity(this, sessionId, status, flags)
+            session.commit(pi.intentSender)
+        }
+    }
+
+    private fun handleInstallStatus(intent: Intent) {
+        when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -999)) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                @Suppress("DEPRECATION")
+                val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+                if (confirm != null) {
+                    confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(confirm)
+                }
+            }
+            PackageInstaller.STATUS_SUCCESS -> channel?.invokeMethod("installResult", "installed")
+            else -> {
+                val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "error $status"
+                channel?.invokeMethod("installResult", "failed: $msg")
+            }
+        }
+    }
+
+    companion object {
+        private const val CHANNEL_ID = "main"
+        private const val EXTRA_PAYLOAD = "payload"
+        private const val ACTION_INSTALL_STATUS = "com.stremlike.stream_player.INSTALL_STATUS"
+    }
+}

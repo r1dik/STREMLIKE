@@ -27,6 +27,7 @@ class DownloadsScreen extends StatelessWidget {
             Row(children: [
               Text('Downloads', style: theme.textTheme.headlineMedium),
               const Spacer(),
+              if (Platform.isWindows)
               OutlinedButton.icon(
                 onPressed: () => dl.openFolder(),
                 icon: const Icon(Icons.folder_open),
@@ -156,6 +157,7 @@ class _DownloadTile extends StatelessWidget {
                 tooltip: i.status == DlStatus.failed ? 'Retry' : 'Resume',
                 onPressed: () => dl.resume(i),
                 icon: Icon(i.status == DlStatus.failed ? Icons.refresh : Icons.play_arrow)),
+          if (Platform.isWindows)
           IconButton(
             tooltip: 'Show in folder',
             onPressed: () => dl.openFolder(File(i.filePath).parent.path),

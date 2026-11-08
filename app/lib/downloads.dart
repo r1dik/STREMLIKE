@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:local_notifier/local_notifier.dart';
 
 import 'addon_client.dart';
+import 'device.dart';
 import 'models.dart';
 import 'stream_picker.dart';
 
@@ -101,15 +102,9 @@ class DownloadManager extends ChangeNotifier {
   String folder = '';
   Timer? _notifyThrottle;
 
-  static String get defaultFolder {
-    final home = Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'] ?? '.';
-    return '$home${Platform.pathSeparator}Videos${Platform.pathSeparator}Stream Player';
-  }
+  static String get defaultFolder => Device.videosDir;
 
-  File get _stateFile {
-    final base = Platform.environment['APPDATA'] ?? Platform.environment['HOME'] ?? '.';
-    return File('$base${Platform.pathSeparator}StreamPlayer${Platform.pathSeparator}downloads.json');
-  }
+  File get _stateFile => File('${Device.supportDir}${Platform.pathSeparator}downloads.json');
 
   Future<void> load(String folderSetting) async {
     folder = folderSetting.isEmpty ? defaultFolder : folderSetting;
@@ -302,6 +297,11 @@ class DownloadManager extends ChangeNotifier {
   }
 
   void _notifyDone(DownloadItem i) {
+    if (Platform.isAndroid) {
+      Device.notify(i.videoId.hashCode & 0x7fffffff, 'Download finished',
+          i.episode == null ? i.name : '${i.name} - E${i.episode} ${i.episodeTitle ?? ''}'.trim());
+      return;
+    }
     if (!Platform.isWindows) return;
     try {
       LocalNotification(

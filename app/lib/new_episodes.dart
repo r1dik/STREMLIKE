@@ -6,6 +6,7 @@ import 'package:local_notifier/local_notifier.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'desktop.dart';
+import 'device.dart';
 import 'models.dart';
 import 'screens/streams_screen.dart';
 import 'settings.dart';
@@ -79,11 +80,21 @@ class NewEpisodeNotifier {
   NewEpisodeNotifier(this.app, this.navigator);
 
   Future<void> start() async {
-    if (!Platform.isWindows) return;
-    try {
-      await localNotifier.setup(appName: 'Stream Player', shortcutPolicy: ShortcutPolicy.requireCreate);
+    if (Platform.isAndroid) {
+      // Tapping an alert opens that episode.
+      Device.onNotificationTap = _openPayload;
+      await Device.askNotifications();
+      final launched = await Device.takeLaunchPayload();
+      if (launched != null) Timer(const Duration(milliseconds: 800), () => _openPayload(launched));
       _ready = true;
-    } catch (_) {
+    } else if (Platform.isWindows) {
+      try {
+        await localNotifier.setup(appName: 'Stream Player', shortcutPolicy: ShortcutPolicy.requireCreate);
+        _ready = true;
+      } catch (_) {
+        return;
+      }
+    } else {
       return;
     }
     Timer(const Duration(seconds: 20), check);
@@ -91,6 +102,14 @@ class NewEpisodeNotifier {
   }
 
   void dispose() => _timer?.cancel();
+
+  /// payload: "ep|type|metaId|videoId"
+  void _openPayload(String payload) {
+    final p = payload.split('|');
+    if (p.length != 4 || p[0] != 'ep') return;
+    navigator.currentState?.push(MaterialPageRoute(
+        builder: (_) => StreamsScreen(type: p[1], metaId: p[2], videoId: p[3])));
+  }
 
   Future<void> check() async {
     if (!_ready || !app.notifyNewEpisodes || app.tracker == null) return;
@@ -112,6 +131,23 @@ class NewEpisodeNotifier {
       return;
     }
     if (fresh.isEmpty) return;
+
+    if (Platform.isAndroid) {
+      if (fresh.length > 3) {
+        final names = fresh.map((e) => e.meta.name).toSet().take(4).join(', ');
+        await Device.notify(1000, '${fresh.length} new episodes', '$names${fresh.length > 4 ? '...' : ''}');
+        return;
+      }
+      for (final e in fresh) {
+        await Device.notify(
+          e.episode.id.hashCode & 0x7fffffff,
+          '${e.meta.name} - new episode',
+          '${episodeLabel(e.episode.season, e.episode.episode)}  ${e.episode.title}'.trim(),
+          payload: 'ep|${e.meta.type}|${e.meta.id}|${e.episode.id}',
+        );
+      }
+      return;
+    }
 
     if (fresh.length > 3) {
       final names = fresh.map((e) => e.meta.name).toSet().take(4).join(', ');
