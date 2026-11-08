@@ -49,7 +49,10 @@ Everything Stream Player can do (Windows app + self-hosted tracker).
 
 - A big **Continue / Start watching / Resume** button that picks the right episode
   (the one you're partway through, otherwise the first unwatched one).
-- **Trailer** button (opens on YouTube).
+- **Trailer** button: plays in a popup player inside the app (Esc to close; "Open on YouTube"
+  if a trailer can't be embedded).
+- Optional **background trailers** (Settings → Playback): a muted trailer plays behind the artwork,
+  Netflix-style, with a sound toggle. It pauses when you leave the page.
 - Tabs that load only when opened: **Episodes**, **More like this** (from AIOMetadata, AniList
   for anime, or TMDB) and **Cast** (photos and characters; click an actor to see their page with
   bio and filmography).
