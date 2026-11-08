@@ -107,3 +107,15 @@ def test_addon_proxy_only_for_the_profiles_addons_and_caches(monkeypatch):
     assert "https://meta.example/cfg/manifest.json" in calls
     assert url in calls
     assert not any("search" in u for u in calls)
+
+
+def test_dual_audio_anime_counts_as_english():
+    streams = [
+        s("1080p 🇯🇵", filename="[SubsPlease] Show - 01 (1080p).mkv"),
+        s("1080p 🇯🇵 Dual Audio", filename="[Group] Show - 01 [Dual Audio].mkv"),
+        s("1080p 🇯🇵 Dub", filename="Show.S01E01.1080p.DUB.mkv"),
+    ]
+    order = brain.rank(streams, brain.Prefs(audio="eng"))
+    assert order[0] in (1, 2) and order[-1] == 0
+    # A Spanish dub stays Spanish
+    assert "eng" not in brain.parse_languages(s("1080p 🇪🇸 Dub")).audio

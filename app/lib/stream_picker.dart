@@ -129,9 +129,12 @@ class StreamLanguages {
         RegExp(r'(?<![a-z])multi(?![ ._-]?subs?)(?![a-z])').hasMatch(lower);
 
     // Anime shorthand when nothing more specific is given.
-    if (audio.isEmpty) {
-      if (RegExp(r'dual[ ._-]?audio').hasMatch(lower)) audio.addAll(['eng', 'jpn']);
-      if (RegExp(r'(?<![a-z])(dub|dubbed|english dub)(?![a-z])').hasMatch(lower)) audio.add('eng');
+    // "Dual Audio" anime releases have English + Japanese even when only a
+    // Japanese flag is shown; "Dub" means an English dub.
+    if (RegExp(r'dual[ ._-]?audio').hasMatch(lower)) audio.addAll(['eng', 'jpn']);
+    if (RegExp(r'(?<![a-z])(dub|dubs|dubbed|english dub)(?![a-z])').hasMatch(lower) &&
+        !audio.any((x) => x != 'eng' && x != 'jpn')) {
+      audio.add('eng');
     }
     if (subs.isEmpty && RegExp(r'(?<![a-z])(sub|subbed)(?![a-z])').hasMatch(lower)) subs.add('eng');
 

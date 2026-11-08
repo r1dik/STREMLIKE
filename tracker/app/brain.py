@@ -169,11 +169,12 @@ def parse_languages(s: dict) -> StreamLanguages:
         re.search(r"multi[ ._-]?audio", lower) is not None
         or re.search(r"(?<![a-z])multi(?![ ._-]?subs?)(?![a-z])", lower) is not None
     )
-    if not audio:
-        if re.search(r"dual[ ._-]?audio", lower):
-            audio.update(["eng", "jpn"])
-        if re.search(r"(?<![a-z])(dub|dubbed|english dub)(?![a-z])", lower):
-            audio.add("eng")
+    # "Dual Audio" anime releases have English + Japanese even when only a
+    # Japanese flag is shown; "Dub" means an English dub.
+    if re.search(r"dual[ ._-]?audio", lower):
+        audio.update(["eng", "jpn"])
+    if re.search(r"(?<![a-z])(dub|dubs|dubbed|english dub)(?![a-z])", lower) and not (audio - {"eng", "jpn"}):
+        audio.add("eng")
     if not subs and re.search(r"(?<![a-z])(sub|subbed)(?![a-z])", lower):
         subs.add("eng")
     return StreamLanguages(audio, multi_audio, subs, multi_subs)
