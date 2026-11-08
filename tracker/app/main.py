@@ -222,7 +222,7 @@ def find_progress(db: Session, uid: int, video_id: str) -> Progress | None:
 
 @app.get("/health")
 def health():
-    return {"ok": True, "features": ["profiles", "brain", "addon-proxy"]}
+    return {"ok": True, "features": ["profiles", "brain", "addon-proxy", "remote"]}
 
 
 @app.put("/progress")
@@ -485,6 +485,76 @@ async def brain_addon(
         return await brain.fetch_json(url)
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"Addon error: {e}") from e
+
+
+# ---------- Play on TV: phones send commands, TVs/PCs pick them up ----------
+#
+# Kept in memory: which devices have the app open right now and what each
+# is playing. Devices check in every few seconds; nothing here needs saving.
+
+class RemoteHello(BaseModel):
+    device_id: str = Field(min_length=4, max_length=64)
+    name: str = Field(min_length=1, max_length=64)
+    kind: Literal["tv", "phone", "pc"] = "pc"
+    receives: bool = True  # shows up as somewhere to play
+    state: dict | None = None  # what it's playing: title, playing, position, duration
+
+
+class RemoteCommand(BaseModel):
+    action: Literal["play", "pause", "resume", "toggle", "seek", "stop", "next", "skip"]
+    type: str | None = Field(default=None, max_length=16)
+    meta_id: str | None = Field(default=None, max_length=128)
+    video_id: str | None = Field(default=None, max_length=256)
+    seconds: float | None = None  # seek: jump by this many seconds
+    title: str | None = Field(default=None, max_length=256)
+
+
+_devices: dict[str, dict] = {}
+_queues: dict[str, list[dict]] = {}
+DEVICE_TTL = 20  # seconds without checking in = gone
+
+
+@app.post("/remote/hello")
+def remote_hello(body: RemoteHello, user: CurrentUser):
+    """A device checking in. Returns the commands waiting for it."""
+    now = utcnow()
+    _devices[body.device_id] = {
+        "device_id": body.device_id,
+        "name": body.name,
+        "kind": body.kind,
+        "receives": body.receives,
+        "profile_id": user.id,
+        "profile": user.name,
+        "state": body.state or {},
+        "seen": now,
+    }
+    return {"commands": _queues.pop(body.device_id, [])}
+
+
+@app.get("/remote/devices")
+def remote_devices(_: CurrentUser, exclude: str | None = None):
+    """Devices with the app open that can play things."""
+    now = utcnow()
+    for k in [k for k, d in _devices.items() if (now - d["seen"]).total_seconds() > DEVICE_TTL]:
+        _devices.pop(k, None)
+        _queues.pop(k, None)
+    return [
+        {k: v for k, v in d.items() if k != "seen"}
+        for d in sorted(_devices.values(), key=lambda d: d["name"].lower())
+        if d["receives"] and d["device_id"] != exclude
+    ]
+
+
+@app.post("/remote/devices/{device_id}/command")
+def remote_command(device_id: str, body: RemoteCommand, user: CurrentUser):
+    if device_id not in _devices:
+        raise HTTPException(status_code=404, detail="That device isn't online")
+    cmd = body.model_dump(exclude_none=True)
+    cmd["profile_id"] = user.id  # play it as whoever sent it
+    q = _queues.setdefault(device_id, [])
+    q.append(cmd)
+    del q[:-20]
+    return {"queued": len(q)}
 
 
 @app.get("/settings/{name}")

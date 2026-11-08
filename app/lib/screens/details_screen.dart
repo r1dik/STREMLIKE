@@ -11,6 +11,8 @@ import 'person_screen.dart';
 import 'collection_screen.dart';
 import '../nav.dart';
 import '../trailer.dart';
+import '../device.dart';
+import '../remote.dart';
 import '../settings.dart';
 
 class DetailsScreen extends StatefulWidget {
@@ -597,6 +599,15 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
                                 onPressed: () => openStreams(context,
                                     type: meta.type, metaId: meta.id, videoId: meta.id),
                               ),
+                            // Send it to the TV (or another PC) with the app open.
+                            if (context.watch<AppState>().trackerFeatures.contains('remote') && !Device.isTv)
+                              if ((isSeries ? _continueTarget(meta)?.$1.id : meta.id) case final vid?)
+                                OutlinedButton.icon(
+                                  icon: const Icon(Icons.cast),
+                                  label: const Text('Play on TV'),
+                                  onPressed: () => playOnAnotherDevice(context,
+                                      type: meta.type, metaId: meta.id, videoId: vid, title: meta.name),
+                                ),
                             OutlinedButton.icon(
                               icon: Icon(_inLibrary ? Icons.bookmark : Icons.bookmark_add_outlined),
                               label: Text(_inLibrary ? 'In library' : 'Add to library'),

@@ -75,3 +75,25 @@ def test_data_from_before_profiles_moves_to_the_owner():
         assert sum(i["meta_id"] == "tt5555555" for i in c.get("/library", headers=OWNER).json()) == 1
         assert c.get("/watched/tt4444444", headers=OWNER).json()["watched"] == ["tt4444444"]
         assert c.get("/settings/old", headers=OWNER).json()["data"] == {"a": 1}
+
+
+def test_play_on_tv_commands():
+    with TestClient(app) as c:
+        tv = {"device_id": "tv-123", "name": "Living room", "kind": "tv"}
+        phone = {"device_id": "ph-456", "name": "Phone", "kind": "phone", "receives": False}
+        assert c.post("/remote/hello", headers=OWNER, json=tv).json() == {"commands": []}
+        c.post("/remote/hello", headers=OWNER, json=phone)
+        devs = c.get("/remote/devices", headers=OWNER, params={"exclude": "ph-456"}).json()
+        assert [d["name"] for d in devs] == ["Living room"]
+
+        r = c.post("/remote/devices/tv-123/command", headers=OWNER,
+                   json={"action": "play", "type": "series", "meta_id": "tt1", "video_id": "tt1:1:1"})
+        assert r.status_code == 200
+        c.post("/remote/devices/tv-123/command", headers=OWNER, json={"action": "seek", "seconds": -10})
+        got = c.post("/remote/hello", headers=OWNER,
+                     json={**tv, "state": {"title": "Show", "playing": True}}).json()["commands"]
+        assert [g["action"] for g in got] == ["play", "seek"] and got[0]["profile_id"] == 1
+        # Picked up once only
+        assert c.post("/remote/hello", headers=OWNER, json=tv).json()["commands"] == []
+        assert c.get("/remote/devices", headers=OWNER).json()[0]["state"]["title"] == "Show"
+        assert c.post("/remote/devices/nope/command", headers=OWNER, json={"action": "pause"}).status_code == 404

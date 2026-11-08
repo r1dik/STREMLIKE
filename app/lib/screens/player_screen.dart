@@ -19,6 +19,7 @@ import '../stream_finder.dart';
 import '../stream_picker.dart';
 import '../watch_sync.dart';
 import '../device.dart';
+import '../remote.dart';
 import '../widgets/stream_info_panel.dart';
 import '../widgets/tv_player_controls.dart';
 import '../widgets/poster.dart';
@@ -83,7 +84,7 @@ class PlayerScreen extends StatefulWidget {
   State<PlayerScreen> createState() => _PlayerScreenState();
 }
 
-class _PlayerScreenState extends State<PlayerScreen> {
+class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   late final AppState app;
   late final Player player = Player();
   late final VideoController controller = VideoController(player);
@@ -151,6 +152,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void initState() {
     super.initState();
     app = context.read<AppState>();
+    RemoteTarget.current = this;
     if (Device.touch) {
       // Phones: sideways and edge to edge while watching.
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
@@ -1717,8 +1719,42 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
   }
 
+  // ---- controlled from a phone ("Play on TV") ----
+
+  @override
+  Map<String, dynamic> remoteState() => {
+        'title': _title,
+        'playing': player.state.playing,
+        'position': _pos,
+        'duration': _dur,
+      };
+
+  @override
+  void remoteCommand(Map<String, dynamic> cmd) {
+    if (!mounted) return;
+    switch (cmd['action']) {
+      case 'pause':
+        player.pause();
+      case 'resume':
+        player.play();
+      case 'toggle':
+        player.playOrPause();
+      case 'seek':
+        final by = (cmd['seconds'] as num?)?.toDouble() ?? 0;
+        _seekTo((_pos + by).clamp(0, _dur > 0 ? _dur - 1 : double.infinity).toDouble());
+      case 'skip':
+        final o = _overlay.value;
+        if (o.skipLabel != null && o.skipTo != null) _seekTo(o.skipTo!);
+      case 'next':
+        if (_nextVideo != null) _goNext();
+      case 'stop':
+        Navigator.of(context).maybePop();
+    }
+  }
+
   @override
   void dispose() {
+    if (RemoteTarget.current == this) RemoteTarget.current = null;
     if (Device.touch) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       SystemChrome.setPreferredOrientations(const []);

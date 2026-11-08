@@ -185,6 +185,37 @@ class TrackerClient {
     return j is Map<String, dynamic> ? j : null;
   }
 
+  // ---------------- Play on TV ----------------
+
+  /// Check in; returns commands waiting for this device.
+  Future<List<Map<String, dynamic>>> remoteHello({
+    required String deviceId,
+    required String name,
+    required String kind,
+    required bool receives,
+    Map<String, dynamic>? state,
+  }) async {
+    final r = await _post('/remote/hello', {
+      'device_id': deviceId,
+      'name': name,
+      'kind': kind,
+      'receives': receives,
+      if (state != null) 'state': state,
+    });
+    final list = r is Map ? r['commands'] : null;
+    return [for (final c in (list as List? ?? const [])) Map<String, dynamic>.from(c as Map)];
+  }
+
+  Future<List<Map<String, dynamic>>> remoteDevices({String? exclude}) async {
+    final r = await _get('/remote/devices', {if (exclude != null) 'exclude': exclude});
+    return [for (final d in (r as List? ?? const [])) Map<String, dynamic>.from(d as Map)];
+  }
+
+  Future<void> remoteCommand(String deviceId, Map<String, dynamic> cmd) async {
+    final r = await _post('/remote/devices/${Uri.encodeComponent(deviceId)}/command', cmd);
+    if (r == null) throw Exception('That device isn\'t online any more');
+  }
+
   // ---------------- profiles ----------------
 
   Future<Map<String, dynamic>> me() async {

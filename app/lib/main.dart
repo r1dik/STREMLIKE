@@ -15,6 +15,7 @@ import 'device.dart';
 import 'nav.dart';
 import 'new_episodes.dart';
 import 'profiles.dart';
+import 'remote.dart';
 import 'settings.dart';
 import 'updater.dart';
 import 'widgets/people_settings.dart';
@@ -106,10 +107,12 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> {
   int _index = 0;
   NewEpisodeNotifier? _notifier;
+  RemoteReceiver? _remote;
 
   @override
   void dispose() {
     _notifier?.dispose();
+    _remote?.dispose();
     super.dispose();
   }
 
@@ -119,6 +122,7 @@ class _ShellState extends State<Shell> {
     final app = context.read<AppState>();
     _index = app.isConfigured ? app.lastTab.clamp(0, 5) : 5;
     _notifier = NewEpisodeNotifier(app, navigatorKey)..start();
+    _remote = RemoteReceiver(app, navigatorKey)..start();
     if (Updater.supported && app.autoCheckUpdates) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _checkForUpdate(app));
     }
