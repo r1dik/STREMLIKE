@@ -49,6 +49,12 @@ Everything Stream Player can do (Windows app + self-hosted tracker).
 
 - A big **Continue / Start watching / Resume** button that picks the right episode
   (the one you're partway through, otherwise the first unwatched one).
+- **Trailer** button (opens on YouTube).
+- Tabs that load only when opened: **Episodes**, **More like this** (from AIOMetadata, AniList
+  for anime, or TMDB) and **Cast** (photos and characters; click an actor to see their page with
+  bio and filmography).
+- **Movie collections**: a single line like "Part 2 of 4 · The Matrix Collection · 1 of 4 watched"
+  opens the whole franchise in release order with your progress (needs a TMDB key in Settings).
 - Season tabs and episodes with thumbnails, descriptions and air dates.
 - Progress bars and "X min left" on started episodes; **Resume** on started movies.
 - Watched checkmarks and add to library.
