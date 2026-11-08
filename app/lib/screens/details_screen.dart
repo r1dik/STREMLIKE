@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 import '../downloads.dart';
 import '../widgets/media_menu.dart';
 import '../extras.dart';
-import '../anilist.dart';
 import '../watch_sync.dart';
 import '../models.dart';
 import '../widgets/poster.dart';
