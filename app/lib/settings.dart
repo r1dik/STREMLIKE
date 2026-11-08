@@ -756,6 +756,15 @@ class AppState extends ChangeNotifier {
     if (!copyThisDevice) {
       await applyRemoteSettings(const {}, null, true);
       await setAddons([]);
+    } else {
+      // Addons and options are copied; personal logins never are.
+      final data = await exportSettings()
+        ..remove(_kAniToken)
+        ..remove(_kAniClient)
+        ..remove(_kAniSync)
+        ..remove('skipdbKey')
+        ..remove('skipdbShare');
+      await applyRemoteSettings(data, null, true);
     }
     await pushSettings(force: true);
     super.notifyListeners();
