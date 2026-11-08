@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import json
 import os
@@ -58,10 +59,36 @@ def setup_database() -> None:
             conn.execute(text(f"ALTER TABLE {old} RENAME TO legacy_{old}"))
 
 
+def _all_addon_lists() -> list[list[str]]:
+    with SessionLocal() as db:
+        rows = db.scalars(select(SyncedSettings).where(SyncedSettings.name == "app")).all()
+        out = []
+        for r in rows:
+            try:
+                out.append(brain.profile_setup(json.loads(r.data), None, 1080)[0])
+            except Exception:  # noqa: BLE001
+                continue
+        return out
+
+
+async def _warm_loop() -> None:
+    """Keep every profile's home rows fresh so Home opens instantly."""
+    await asyncio.sleep(5)
+    while True:
+        try:
+            await brain.warm(await asyncio.to_thread(_all_addon_lists))
+        except Exception:  # noqa: BLE001
+            pass
+        await asyncio.sleep(15 * 60)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     setup_database()
+    task = asyncio.create_task(_warm_loop()) if os.environ.get("BRAIN_WARM", "1") != "0" else None
     yield
+    if task:
+        task.cancel()
 
 
 app = FastAPI(title="Media Tracker", version="2.1.0", lifespan=lifespan)
@@ -195,7 +222,7 @@ def find_progress(db: Session, uid: int, video_id: str) -> Progress | None:
 
 @app.get("/health")
 def health():
-    return {"ok": True, "features": ["profiles", "brain"]}
+    return {"ok": True, "features": ["profiles", "brain", "addon-proxy"]}
 
 
 @app.put("/progress")
@@ -439,6 +466,25 @@ async def brain_streams(
     if prefer_binge or prefer_group:
         prefer = {"b": prefer_binge, "g": prefer_group, "h": prefer_height}
     return await brain.find_streams(settings, type, id, meta_id, max_height, prefer)
+
+
+@app.get("/brain/addon")
+async def brain_addon(
+    user: CurrentUser,
+    url: Annotated[str, Query(min_length=8, max_length=4096)],
+    db: Session = Depends(get_db),
+):
+    """Fetch an addon URL (manifest, catalog, meta, subtitles) for the app,
+    cached on the server. Only addons in this profile's list are allowed."""
+    row = find_settings(db, user.id, "app")
+    settings = json.loads(row.data) if row else {}
+    addons = brain.profile_setup(settings if isinstance(settings, dict) else {}, None, 1080)[0]
+    if not brain.allowed(url, addons):
+        raise HTTPException(status_code=403, detail="That addon isn't in this profile's list")
+    try:
+        return await brain.fetch_json(url)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"Addon error: {e}") from e
 
 
 @app.get("/settings/{name}")

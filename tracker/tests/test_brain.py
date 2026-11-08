@@ -70,3 +70,40 @@ def test_streams_endpoint_uses_the_profiles_addons(monkeypatch):
         r2 = c.get("/brain/streams", headers={**AUTH, "X-Profile": str(p["id"])},
                    params={"type": "movie", "id": "tt123"}).json()
         assert r2["addons"] == [] and r2["ranked"] == []
+
+
+def test_addon_proxy_only_for_the_profiles_addons_and_caches(monkeypatch):
+    calls = []
+
+    def handler(req: httpx.Request):
+        calls.append(str(req.url))
+        if req.url.path.endswith("manifest.json"):
+            return httpx.Response(200, json={"id": "m", "name": "Meta", "resources": ["catalog", "meta"],
+                                             "types": ["movie"], "catalogs": [
+                                                 {"type": "movie", "id": "top"},
+                                                 {"type": "movie", "id": "search", "extra": [{"name": "search", "isRequired": True}]}]})
+        return httpx.Response(200, json={"metas": [{"id": "tt1", "type": "movie", "name": "A"}]})
+
+    monkeypatch.setattr(brain, "_client", httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    brain._cache.clear()
+    brain._manifests.clear()
+    with TestClient(app) as c:
+        c.put("/settings/app", headers=AUTH, json={"data": {"addonUrls": json.dumps(["https://meta.example/cfg"])}})
+        url = "https://meta.example/cfg/catalog/movie/top.json"
+        r = c.get("/brain/addon", headers=AUTH, params={"url": url})
+        assert r.status_code == 200 and r.json()["metas"][0]["id"] == "tt1"
+        c.get("/brain/addon", headers=AUTH, params={"url": url})
+        assert calls.count(url) == 1  # second time from the cache
+
+        # Not one of this profile's addons: refused
+        assert c.get("/brain/addon", headers=AUTH, params={"url": "https://evil.example/x.json"}).status_code == 403
+        assert c.get("/brain/addon", headers=AUTH,
+                     params={"url": "https://meta.example/cfgother/manifest.json"}).status_code == 403
+
+    # Background refresh fetches manifests and home catalogs (not search)
+    import asyncio
+    calls.clear()
+    asyncio.run(brain.warm([["https://meta.example/cfg"]]))
+    assert "https://meta.example/cfg/manifest.json" in calls
+    assert url in calls
+    assert not any("search" in u for u in calls)

@@ -364,3 +364,93 @@ async def find_streams(settings: dict, type_: str, video_id: str, meta_id: str |
         "ranked": [list(flat[i]) for i in order],
         "prefs": {"audio": prefs.audio, "subs": prefs.subs, "max_height": prefs.max_height},
     }
+
+
+# ---------------------------------------------------------------- addon proxy
+#
+# Devices send their addon requests through the server. Answers are cached
+# (shared by everyone; addon links already contain their own config) and
+# home-screen catalogs are refreshed in the background, so Home opens fast.
+
+_cache: dict[str, tuple[float, Any]] = {}
+CACHE_MAX = 3000
+
+
+def _ttl(url: str) -> int:
+    if url.endswith("/manifest.json"):
+        return 600
+    if "/catalog/" in url:
+        return 60 * 60 if "search=" in url else 20 * 60
+    if "/meta/" in url:
+        return 6 * 60 * 60
+    if "/subtitles/" in url:
+        return 60 * 60
+    return 0  # streams: always fresh (debrid links expire)
+
+
+def allowed(url: str, addon_urls: list[str]) -> bool:
+    """Only proxy addons in this profile's own list (not an open proxy)."""
+    for a in addon_urls:
+        base = normalize_url(a)[: -len("/manifest.json")]
+        if url == base + "/manifest.json" or url.startswith(base + "/"):
+            return True
+    return False
+
+
+async def fetch_json(url: str, fresh: bool = False) -> Any:
+    now = time.monotonic()
+    ttl = _ttl(url)
+    hit = _cache.get(url)
+    if hit and not fresh and ttl and now - hit[0] < ttl:
+        return hit[1]
+    r = await client().get(url)
+    if r.status_code != 200:
+        raise httpx.HTTPStatusError(f"HTTP {r.status_code}", request=r.request, response=r)
+    data = r.json()
+    if ttl:
+        if len(_cache) >= CACHE_MAX:
+            for k in sorted(_cache, key=lambda k: _cache[k][0])[: CACHE_MAX // 5]:
+                _cache.pop(k, None)
+        _cache[url] = (now, data)
+        if url.endswith("/manifest.json"):
+            _manifests[url] = (now, data)
+    return data
+
+
+def home_catalog_urls(m: dict, base: str) -> list[str]:
+    """Catalogs that show on Home: those that don't need a search/genre."""
+    urls = []
+    for c in m.get("catalogs") or []:
+        extra = c.get("extra") or []
+        if any(e.get("isRequired") for e in extra if isinstance(e, dict)) or c.get("extraRequired"):
+            continue
+        cid = quote(str(c.get("id", "")), safe="!~*'()")
+        urls.append(f"{base}/catalog/{c.get('type')}/{cid}.json")
+    return urls
+
+
+async def warm(addon_lists: list[list[str]]) -> int:
+    """Refresh manifests and home catalogs for every profile's addons."""
+    urls = {normalize_url(u) for lst in addon_lists for u in lst}
+    sem = asyncio.Semaphore(6)
+    done = 0
+
+    async def one(u: str, fresh: bool) -> Any:
+        nonlocal done
+        async with sem:
+            try:
+                data = await fetch_json(u, fresh=fresh)
+                done += 1
+                return data
+            except Exception:  # noqa: BLE001 - an addon being down is normal
+                return None
+
+    manifests = await asyncio.gather(*(one(u, True) for u in urls))
+    catalogs = [
+        cu
+        for u, m in zip(urls, manifests)
+        if isinstance(m, dict)
+        for cu in home_catalog_urls(m, u[: -len("/manifest.json")])
+    ]
+    await asyncio.gather(*(one(c, True) for c in catalogs))
+    return done
