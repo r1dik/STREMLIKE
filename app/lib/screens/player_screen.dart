@@ -155,6 +155,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       if (!_started && _pos > 1 && _dur >= 60) {
         _started = true;
         _watchdog?.cancel();
+        _errorGrace?.cancel();
         // This stream works: prefer the same release for this show's next episodes.
         if (a.type != 'movie') app.rememberRelease(a.metaId, _current);
         _maybeCatchUp();
@@ -174,7 +175,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _stallTimer?.cancel();
       if (b) {
         _stallTimer = Timer(Duration(seconds: _started ? 45 : 30),
-            () => _failover('it stopped loading'));
+            () => _failover(_lastError == null || _started
+                ? 'it stopped loading'
+                : 'it stopped loading: ${_lastError!.length > 90 ? '${_lastError!.substring(0, 90)}…' : _lastError}'));
       }
     }));
     _subs.add(player.stream.playing.listen((p) {
@@ -190,11 +193,24 @@ class _PlayerScreenState extends State<PlayerScreen> {
       }
     }));
     _subs.add(player.stream.error.listen((e) {
+      final msg = '$e'.trim();
+      _lastError = msg;
       if (_started) {
-        _showToast('Playback error: $e');
-      } else {
-        _failover('the server returned an error');
+        _showToast('Playback error: $msg');
+        return;
       }
+      // mpv also reports errors for side things (a subtitle that didn't
+      // load, a cover image...). Once the video has opened (we know its
+      // length) those don't matter; real failures are caught by the
+      // loading watchdog. Before that, give it a moment to recover.
+      if (_dur > 0) return;
+      _errorGrace ??= Timer(const Duration(seconds: 5), () {
+        _errorGrace = null;
+        if (!_started && _dur <= 0) {
+          final short = msg.length > 90 ? '${msg.substring(0, 90)}…' : msg;
+          _failover(short.isEmpty ? 'the server returned an error' : 'error: $short');
+        }
+      });
     }));
     _subs.add(player.stream.tracks.listen(_applyLanguagePrefs));
 
@@ -274,9 +290,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   /// Move on to the next stream in line, keeping your place.
+  /// Last error mpv reported (shown when a stream is given up on).
+  String? _lastError;
+  Timer? _errorGrace;
+
   void _failover(String reason, {bool manual = false}) {
     if (!mounted || _failure != null) return;
+    _errorGrace?.cancel();
+    _errorGrace = null;
+    _lastError = null;
     _watchdog?.cancel();
+    _errorGrace?.cancel();
     _stallTimer?.cancel();
     if (_queue.isEmpty) {
       _failure = manual
@@ -1544,6 +1568,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _saveTimer?.cancel();
     _countdownTimer?.cancel();
     _watchdog?.cancel();
+    _errorGrace?.cancel();
     _stallTimer?.cancel();
     _toastTimer?.cancel();
     for (final s in _subs) {
