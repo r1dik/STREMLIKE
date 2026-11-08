@@ -130,6 +130,7 @@ Everything Stream Player can do (Windows app + self-hosted tracker).
 | J / I | Back / forward 10 seconds |
 | ↑ / ↓ or mouse wheel | Volume |
 | C | Subtitles on / off |
+| I | Stream info |
 | Z / X | Subtitle timing earlier / later |
 | [ / ] | Slower / faster |
 | F or double-click | Fullscreen |
