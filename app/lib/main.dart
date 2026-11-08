@@ -11,6 +11,7 @@ import 'screens/library_screen.dart';
 import 'screens/search_screen.dart';
 import 'screens/settings_screen.dart';
 import 'desktop.dart';
+import 'nav.dart';
 import 'new_episodes.dart';
 import 'settings.dart';
 import 'updater.dart';
@@ -51,6 +52,7 @@ class StreamPlayerApp extends StatelessWidget {
       title: 'Stream Player',
       debugShowCheckedModeBanner: false,
       navigatorKey: navigatorKey,
+      navigatorObservers: [routeObserver],
       // Let rows be dragged with the mouse, not just touch/trackpad.
       scrollBehavior: const MaterialScrollBehavior().copyWith(
         dragDevices: {PointerDeviceKind.touch, PointerDeviceKind.mouse, PointerDeviceKind.trackpad, PointerDeviceKind.stylus},

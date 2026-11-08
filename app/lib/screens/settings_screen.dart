@@ -207,6 +207,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
           onChanged: app.setAutoNextEpisode,
         ),
         SwitchListTile(
+          title: const Text('Background trailers on title pages'),
+          subtitle: const Text('Netflix-style: a muted trailer plays behind the artwork (uses more data)'),
+          value: state.bgTrailers,
+          onChanged: app.setBgTrailers,
+        ),
+        SwitchListTile(
           title: const Text('Even out loud scenes'),
           subtitle: const Text('Turns down sudden loud moments and lifts quiet dialogue'),
           value: state.normalizeAudio,

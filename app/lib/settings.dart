@@ -48,7 +48,7 @@ class AppState extends ChangeNotifier {
     _kAddons, _kAutoSkipIntro, _kAutoNext, _kAudioLang, _kSubLang, _kAutoPlay,
     _kReleases, _kSubSize, _kSubBottom, _kSubBg, _kHomeOrder, _kHomeHidden,
     _kAniToken, _kAniClient, _kAniSync, _kNotifyNew, _kNormalize, _kAvoidDv,
-    _kSkipUncached, 'skipdbShare', 'skipdbKey', 'tmdbKey', 'showLangs', 'hiddenTitles', 'catchupDeclined',
+    _kSkipUncached, 'skipdbShare', 'skipdbKey', 'tmdbKey', 'bgTrailers', 'showLangs', 'hiddenTitles', 'catchupDeclined',
     'recentSearches',
   ];
 
@@ -128,6 +128,7 @@ class AppState extends ChangeNotifier {
     catchupDeclined = (p.getStringList('catchupDeclined') ?? []).toSet();
     lastTab = p.getInt('lastTab') ?? 0;
     tmdbKey = p.getString('tmdbKey') ?? '';
+    bgTrailers = p.getBool('bgTrailers') ?? false;
     librarySort = p.getString('librarySort') ?? 'added';
     trackerUrl = p.getString(_kTrackerUrl) ?? '';
     trackerToken = p.getString(_kTrackerToken) ?? '';
@@ -632,6 +633,15 @@ class AppState extends ChangeNotifier {
   Future<void> setTmdbKey(String v) async {
     tmdbKey = v.trim();
     (await SharedPreferences.getInstance()).setString('tmdbKey', tmdbKey);
+    notifyListeners();
+  }
+
+  /// Netflix-style muted trailers behind title pages (off by default).
+  bool bgTrailers = false;
+
+  Future<void> setBgTrailers(bool v) async {
+    bgTrailers = v;
+    (await SharedPreferences.getInstance()).setBool('bgTrailers', v);
     notifyListeners();
   }
 }

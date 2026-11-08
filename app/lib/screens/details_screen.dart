@@ -11,6 +11,7 @@ import '../widgets/poster.dart';
 import 'person_screen.dart';
 import 'collection_screen.dart';
 import '../nav.dart';
+import '../trailer.dart';
 import '../settings.dart';
 
 class DetailsScreen extends StatefulWidget {
@@ -22,7 +23,29 @@ class DetailsScreen extends StatefulWidget {
   State<DetailsScreen> createState() => _DetailsScreenState();
 }
 
-class _DetailsScreenState extends State<DetailsScreen> {
+class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
+  final _bgTrailer = GlobalKey<BackgroundTrailerState>();
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route != null) routeObserver.subscribe(this, route);
+  }
+
+  @override
+  void dispose() {
+    routeObserver.unsubscribe(this);
+    super.dispose();
+  }
+
+  // Pause the background trailer while another page or popup covers this one.
+  @override
+  void didPushNext() => _bgTrailer.currentState?.pause();
+
+  @override
+  void didPopNext() => _bgTrailer.currentState?.resume();
+
   late final AppState app;
   late Future<MetaDetail?> _meta;
   String _tab = 'Episodes';
@@ -448,6 +471,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
   Widget _content(MetaDetail meta) {
     final theme = Theme.of(context);
     final isSeries = meta.videos.isNotEmpty && meta.type != 'movie';
+    final bgTrailer = app.bgTrailers && meta.trailers.isNotEmpty;
     final tabs = [
       if (isSeries) 'Episodes',
       'More like this',
@@ -479,19 +503,46 @@ class _DetailsScreenState extends State<DetailsScreen> {
                       fit: BoxFit.cover,
                       errorBuilder: (context, error, stack) => const SizedBox()),
                 ),
+              if (bgTrailer)
+                SizedBox(
+                  height: 420,
+                  width: double.infinity,
+                  child: BackgroundTrailer(key: _bgTrailer, ytId: meta.trailers.first),
+                ),
               Container(
                 height: 420,
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
+                    // Lighter at the top when a trailer can show through.
+                    stops: bgTrailer ? const [0.0, 0.55, 1.0] : const [0.0, 0.0, 1.0],
                     colors: [
-                      theme.scaffoldBackgroundColor.withValues(alpha: 0.2),
+                      theme.scaffoldBackgroundColor.withValues(alpha: bgTrailer ? 0.0 : 0.2),
+                      theme.scaffoldBackgroundColor.withValues(alpha: bgTrailer ? 0.35 : 0.2),
                       theme.scaffoldBackgroundColor,
                     ],
                   ),
                 ),
               ),
+              if (bgTrailer)
+                Positioned(
+                  top: 72,
+                  right: 24,
+                  child: StatefulBuilder(
+                    builder: (context, setLocal) => IconButton(
+                      tooltip: 'Sound on/off',
+                      style: IconButton.styleFrom(backgroundColor: Colors.black45),
+                      icon: Icon(_bgTrailer.currentState?.muted == false
+                          ? Icons.volume_up
+                          : Icons.volume_off),
+                      onPressed: () {
+                        _bgTrailer.currentState?.toggleMute();
+                        setLocal(() {});
+                      },
+                    ),
+                  ),
+                ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(32, 120, 32, 0),
                 child: Row(
@@ -526,8 +577,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
                               OutlinedButton.icon(
                                 icon: const Icon(Icons.smart_display_outlined),
                                 label: const Text('Trailer'),
-                                onPressed: () => AniList.openInBrowser(
-                                    'https://www.youtube.com/watch?v=${meta.trailers.first}'),
+                                onPressed: () => showTrailer(context, meta.trailers.first, meta.name),
                               ),
                             if (isSeries)
                               if (_continueTarget(meta) case (final v, final label)?)
