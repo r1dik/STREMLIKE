@@ -51,7 +51,7 @@ class AppState extends ChangeNotifier {
     _kReleases, _kSubSize, _kSubBottom, _kSubBg, _kHomeOrder, _kHomeHidden,
     _kAniToken, _kAniClient, _kAniSync, _kNotifyNew, _kNormalize, _kAvoidDv,
     _kSkipUncached, 'skipdbShare', 'skipdbKey', 'tmdbKey', 'bgTrailers', 'showLangs', 'hiddenTitles', 'catchupDeclined',
-    'recentSearches',
+    'recentSearches', 'subsOnlyForeign',
   ];
 
   String trackerUrl = '';
@@ -68,6 +68,8 @@ class AppState extends ChangeNotifier {
   bool autoPlayBest = true;
   double volume = 70; // 0..100, remembered between videos
   bool normalizeAudio = false;
+  /// Subtitles only when the audio isn't in your language.
+  bool subsOnlyForeign = true;
   Map<String, ReleaseMemory> releases = {};
   double subFontSize = 32; // at 1080p; scales with the window
   double subBottom = 24; // distance from the bottom edge
@@ -167,6 +169,7 @@ class AppState extends ChangeNotifier {
     autoPlayBest = p.getBool(_kAutoPlay) ?? true;
     volume = p.getDouble(_kVolume) ?? 70;
     normalizeAudio = p.getBool(_kNormalize) ?? false;
+    subsOnlyForeign = p.getBool('subsOnlyForeign') ?? true;
     homeOrder = p.getStringList(_kHomeOrder) ?? [];
     homeHidden = (p.getStringList(_kHomeHidden) ?? []).toSet();
     anilistToken = p.getString(_kAniToken) ?? '';
@@ -256,6 +259,12 @@ class AppState extends ChangeNotifier {
   Future<void> setAudioLang(String v) async {
     audioLang = v;
     (await SharedPreferences.getInstance()).setString(_kAudioLang, v);
+    notifyListeners();
+  }
+
+  Future<void> setSubsOnlyForeign(bool v) async {
+    subsOnlyForeign = v;
+    (await SharedPreferences.getInstance()).setBool('subsOnlyForeign', v);
     notifyListeners();
   }
 

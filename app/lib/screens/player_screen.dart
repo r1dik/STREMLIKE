@@ -660,18 +660,58 @@ class _PlayerScreenState extends State<PlayerScreen> {
     // Wait until the audio is known so subtitles are decided after it.
     if (!_subsPicked && audio.isNotEmpty) {
       _subsPicked = true;
-      if (_subPref == 'off') {
+      _decideSubs(subs, _audioIsMine(audio));
+    }
+  }
+
+  /// Is the audio that's playing in your preferred language?
+  bool _audioIsMine(List<AudioTrack> audio, [AudioTrack? playing]) {
+    final mine = languageByCode(_audioPref);
+    if (mine == null) return false;
+    final t = playing ??
+        (_pickedAudioId != null ? audio.where((x) => x.id == _pickedAudioId).firstOrNull : null) ??
+        (audio.length == 1 ? audio.first : null);
+    if (t != null && _codeOf(t.language, t.title) != null) return mine.matches(t.language, t.title);
+    // Track isn't labelled: go by what the stream says it has.
+    final said = StreamLanguages.parse(_current).audio;
+    return said.isNotEmpty && said.every((c) => c.split('-').first == mine.code.split('-').first);
+  }
+
+  static bool _isSigns(String? title) {
+    final t = (title ?? '').toLowerCase();
+    return t.contains('sign') || t.contains('song') || t.contains('forced');
+  }
+
+  void _decideSubs(List<SubtitleTrack> subs, bool audioIsMine) {
+    final perShow = app.showLangs[a.metaId]?['s'];
+    if (_subPref == 'off') {
+      player.setSubtitleTrack(SubtitleTrack.no());
+      _pickedSubId = 'no';
+      return;
+    }
+    // Audio in your language: no subtitles, except signs/songs (on-screen
+    // text in dubbed anime). Unless you turned subtitles on for this show.
+    if (app.subsOnlyForeign && audioIsMine && perShow == null) {
+      final mine = languageByCode(_audioPref);
+      final signs = mine == null
+          ? null
+          : subs.where((t) => mine.matches(t.language, t.title) && _isSigns(t.title)).firstOrNull;
+      if (signs != null) {
+        if (signs.id != _pickedSubId) player.setSubtitleTrack(signs);
+        _pickedSubId = signs.id;
+      } else if (_pickedSubId != 'no') {
         player.setSubtitleTrack(SubtitleTrack.no());
-      } else {
-        final lang = languageByCode(_subPref);
-        if (lang != null && subs.isNotEmpty) {
-          final pick = pickTrack<SubtitleTrack>(subs, lang,
-              language: (t) => t.language, title: (t) => t.title, subtitles: true);
-          if (pick != null && pick.id != _pickedSubId) {
-            player.setSubtitleTrack(pick);
-            _pickedSubId = pick.id;
-          }
-        }
+        _pickedSubId = 'no';
+      }
+      return;
+    }
+    final lang = languageByCode(_subPref);
+    if (lang != null && subs.isNotEmpty) {
+      final pick = pickTrack<SubtitleTrack>(subs, lang,
+          language: (t) => t.language, title: (t) => t.title, subtitles: true);
+      if (pick != null && pick.id != _pickedSubId) {
+        player.setSubtitleTrack(pick);
+        _pickedSubId = pick.id;
       }
     }
   }
@@ -1144,8 +1184,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 title: Text(_trackName(t.title, t.language, t.id)),
                 onChanged: (_) {
                   player.setAudioTrack(t);
+                  _pickedAudioId = t.id;
                   final code = _codeOf(t.language, t.title);
                   if (code != null) _rememberForShow(audio: code);
+                  // Switched to/from your language: subtitles follow.
+                  if (app.subsOnlyForeign) {
+                    final all = player.state.tracks;
+                    _decideSubs(all.subtitle.where((x) => x.id != 'auto' && x.id != 'no').toList(),
+                        _audioIsMine(const [], t));
+                  }
                   Navigator.pop(dctx);
                 },
               ),

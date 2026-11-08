@@ -290,6 +290,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
         ),
+        SwitchListTile(
+          title: const Text('Only show subtitles when the audio isn\'t my language'),
+          subtitle: Text(state.audioLang.isEmpty
+              ? 'Pick a preferred audio language above to use this'
+              : 'Subtitles turn off when the audio is in your language (keeping "Signs & Songs" '
+                  'if there are any), and come on for other languages'),
+          value: state.subsOnlyForeign,
+          onChanged: app.setSubsOnlyForeign,
+        ),
         const Divider(height: 48),
         Text('Downloads', style: theme.textTheme.titleLarge),
         const SizedBox(height: 8),

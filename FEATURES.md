@@ -99,6 +99,7 @@ Everything Stream Player can do (Windows app + self-hosted tracker).
 - Your server does the addon work (Settings → Let my server do the work): finds and picks streams with each profile's settings, and serves Home rows, search, title pages and subtitles from its cache (Home rows refreshed in the background every 15 minutes); the app falls back to asking addons itself if the server can't be reached
 
 ## Player
+- Subtitles only when the audio isn't your language (on by default): English audio means subtitles off, keeping "Signs & Songs" if the video has them; other audio languages turn your subtitles on, and switching audio tracks updates it
 - Stream info button (or I): resolution, codec, HDR/Dolby Vision, bit depth, frame rate, bitrate, hardware decoding, dropped frames, audio format and channels, subtitle track, file size, buffer and download speed
 
 - Resumes where you stopped. Progress saves every 15 seconds; 90% watched counts
