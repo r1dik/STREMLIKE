@@ -7,7 +7,7 @@ runs with one `docker compose up`.
 ## Easy setup (Windows + Docker Desktop)
 
 Double-click `setup.bat` and approve the admin prompt. It starts Docker Desktop
-if needed, creates the passwords, builds and starts the tracker, opens port 8080
+if needed, creates the passwords, builds and starts the tracker, opens the port (8080, or 8090 if something else already uses 8080; saved as `TRACKER_PORT` in `.env`)
 in the firewall, and shows the server address and API token (also copied to the
 clipboard). Running it again is safe: it keeps the existing passwords.
 

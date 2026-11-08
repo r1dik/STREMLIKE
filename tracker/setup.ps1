@@ -73,6 +73,32 @@ if ($token -and $token.Length -ge 16) {
     Say "[ok] Created passwords" "Green"
 }
 
+# --- 3b. Pick the port (kept in .env so updates never change it) ---------
+$port = $null
+$line = Select-String -Path $envPath -Pattern '^TRACKER_PORT=(\d+)' | Select-Object -First 1
+if ($line) { $port = [int]$line.Matches[0].Groups[1].Value }
+if (-not $port) {
+    # Keep whatever port the tracker already runs on...
+    $ErrorActionPreference = "Continue"
+    $current = (docker port media-tracker 8080 2>$null | Select-Object -First 1)
+    $ErrorActionPreference = "Stop"
+    if ($current -match ':(\d+)\s*$') { $port = [int]$Matches[1] }
+}
+if (-not $port) {
+    # ...otherwise 8080, or 8090 if something else (like AMP) already uses 8080.
+    $port = 8080
+    foreach ($try in 8080, 8090, 8091, 8092) {
+        if (-not (Get-NetTCPConnection -LocalPort $try -State Listen -ErrorAction SilentlyContinue)) { $port = $try; break }
+    }
+}
+if (-not $line) {
+    $text = [IO.File]::ReadAllText($envPath)
+    if ($text.Length -gt 0 -and -not $text.EndsWith("`n")) { $text += "`n" }
+    $text += "TRACKER_PORT=$port`n"
+    [IO.File]::WriteAllText($envPath, $text, (New-Object Text.UTF8Encoding($false)))
+}
+Say "[ok] Using port $port (change TRACKER_PORT in .env if you need another)" "Green"
+
 # --- 4. Build and start --------------------------------------------------
 Say "Building and starting the tracker (first time takes a few minutes)..." "Yellow"
 $ErrorActionPreference = "Continue"   # docker prints progress on stderr; don't treat it as failure
@@ -85,7 +111,7 @@ Say "Waiting for it to come online..." "Yellow"
 $up = $false
 for ($i = 0; $i -lt 30 -and -not $up; $i++) {
     try {
-        $r = Invoke-WebRequest -Uri "http://localhost:8080/health" -UseBasicParsing -TimeoutSec 3
+        $r = Invoke-WebRequest -Uri "http://localhost:$port/health" -UseBasicParsing -TimeoutSec 3
         if ($r.StatusCode -eq 200) { $up = $true }
     } catch { Start-Sleep 2 }
 }
@@ -93,10 +119,12 @@ if (-not $up) { Fail "The tracker didn't respond. Take a screenshot of this wind
 Say "[ok] Tracker is running" "Green"
 
 # --- 5. Let other devices reach it ---------------------------------------
-if (-not (Get-NetFirewallRule -DisplayName "Media Tracker" -ErrorAction SilentlyContinue)) {
-    New-NetFirewallRule -DisplayName "Media Tracker" -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow | Out-Null
+if (Get-NetFirewallRule -DisplayName "Media Tracker" -ErrorAction SilentlyContinue) {
+    Set-NetFirewallRule -DisplayName "Media Tracker" -LocalPort $port
+} else {
+    New-NetFirewallRule -DisplayName "Media Tracker" -Direction Inbound -Protocol TCP -LocalPort $port -Action Allow | Out-Null
 }
-Say "[ok] Firewall allows port 8080" "Green"
+Say "[ok] Firewall allows port $port" "Green"
 
 # --- 6. Show what the app needs ------------------------------------------
 $addresses = @()
@@ -108,7 +136,7 @@ if (-not $ts) {
 if ($ts) {
     try {
         $tsIp = (& $ts ip -4 2>$null | Select-Object -First 1)
-        if ($tsIp) { $addresses += "http://$($tsIp.Trim()):8080   (Tailscale - works anywhere)" }
+        if ($tsIp) { $addresses += "http://$($tsIp.Trim()):$port   (Tailscale - works anywhere)" }
     } catch {}
 }
 $lan = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
@@ -118,7 +146,7 @@ $lan = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
         $_.InterfaceAlias -notmatch 'vEthernet|WSL|Docker|Tailscale'
     } |
     Select-Object -ExpandProperty IPAddress
-foreach ($ip in $lan) { $addresses += "http://$($ip):8080   (home network only)" }
+foreach ($ip in $lan) { $addresses += "http://$($ip):$port   (home network only)" }
 
 try { Set-Clipboard -Value $token } catch {}
 
@@ -134,7 +162,7 @@ Say "API token (already copied to your clipboard):"
 Say "  $token" "Green"
 Say ""
 Say "It's also saved in the .env file in this folder."
-Say "Test page: http://localhost:8080/docs"
+Say "Test page: http://localhost:$port/docs"
 Say ""
 Say "Tip: in Docker Desktop > Settings > General, turn on"
 Say "'Start Docker Desktop when you sign in' so it survives reboots."
