@@ -55,6 +55,7 @@ class _PersonScreenState extends State<PersonScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final narrow = MediaQuery.sizeOf(context).width < 600;
     final theme = Theme.of(context);
     final p = _person;
     final name = p?.name.isNotEmpty == true ? p!.name : (widget.preview?.name ?? '');
@@ -78,13 +79,13 @@ class _PersonScreenState extends State<PersonScreen> {
       body: CustomScrollView(slivers: [
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(32, 16, 32, 8),
+            padding: EdgeInsets.fromLTRB(narrow ? 16 : 32, 16, narrow ? 16 : 32, 8),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               ClipRRect(
                 borderRadius: BorderRadius.circular(10),
                 child: SizedBox(
-                  width: 160,
-                  height: 220,
+                  width: narrow ? 100 : 160,
+                  height: narrow ? 140 : 220,
                   child: photo == null
                       ? Container(
                           color: theme.colorScheme.surfaceContainerHighest,

@@ -474,7 +474,9 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
     final isSeries = meta.videos.isNotEmpty && meta.type != 'movie';
     final bgTrailer = app.bgTrailers && meta.trailers.isNotEmpty;
     // A taller header when a trailer plays behind it, so there's more to see.
-    final headerH = bgTrailer ? 600.0 : 420.0;
+    // Phones: smaller artwork and padding so everything fits.
+    final narrow = MediaQuery.sizeOf(context).width < 600;
+    final headerH = bgTrailer ? (narrow ? 420.0 : 600.0) : (narrow ? 300.0 : 420.0);
     final tabs = [
       if (isSeries) 'Episodes',
       'More like this',
@@ -547,7 +549,8 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
                   ),
                 ),
               Padding(
-                padding: EdgeInsets.fromLTRB(32, bgTrailer ? 300 : 120, 32, 0),
+                padding: EdgeInsets.fromLTRB(narrow ? 16 : 32,
+                    bgTrailer ? (narrow ? 200 : 300) : (narrow ? 90 : 120), narrow ? 16 : 32, 0),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
@@ -555,15 +558,16 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
                       ClipRRect(
                         borderRadius: BorderRadius.circular(10),
                         child: Image.network(meta.poster!,
-                            width: 180,
+                            width: narrow ? 110 : 180,
                             errorBuilder: (context, error, stack) => const SizedBox()),
                       ),
-                    const SizedBox(width: 28),
+                    SizedBox(width: narrow ? 16 : 28),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(meta.name, style: theme.textTheme.displaySmall),
+                          Text(meta.name,
+                              style: narrow ? theme.textTheme.headlineSmall : theme.textTheme.displaySmall),
                           const SizedBox(height: 8),
                           Text(
                             [
@@ -712,6 +716,7 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
 
   Widget _episodeTile(MetaDetail meta, Episode v) {
     final theme = Theme.of(context);
+    final narrow = MediaQuery.sizeOf(context).width < 600;
     final watched = _watched.contains(v.id);
     final released = v.isReleased;
     return InkWell(
@@ -719,15 +724,15 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
           ? () => openStreams(context, type: meta.type, metaId: meta.id, videoId: v.id)
           : null,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 8),
+        padding: EdgeInsets.symmetric(horizontal: narrow ? 12 : 28, vertical: 8),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(6),
               child: SizedBox(
-                width: 200,
-                height: 112,
+                width: narrow ? 128 : 200,
+                height: narrow ? 72 : 112,
                 child: Stack(fit: StackFit.expand, children: [
                   Container(color: theme.colorScheme.surfaceContainerHighest),
                   if (v.thumbnail != null)

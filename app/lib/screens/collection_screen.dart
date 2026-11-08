@@ -29,7 +29,7 @@ class CollectionScreen extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
                 SizedBox(
-                  width: 260,
+                  width: MediaQuery.sizeOf(context).width < 600 ? 140 : 260,
                   child: LinearProgressIndicator(
                     value: c.parts.isEmpty ? 0 : done / c.parts.length,
                     minHeight: 6,
