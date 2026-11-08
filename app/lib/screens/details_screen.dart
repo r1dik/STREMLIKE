@@ -148,7 +148,10 @@ class _DetailsScreenState extends State<DetailsScreen> {
         itemCount: meta.cast.length,
         itemBuilder: (context, i) {
           final c = meta.cast[i];
-          return InkWell(
+          return MouseRegion(
+            // Start loading the actor as soon as you point at them.
+            onEnter: c.personId == null ? null : (_) => prefetchPerson(app, c.personId!),
+            child: InkWell(
             borderRadius: BorderRadius.circular(12),
             onTap: c.personId == null
                 ? null
@@ -177,6 +180,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
                       style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
               ]),
             ),
+          ),
           );
         },
       ),

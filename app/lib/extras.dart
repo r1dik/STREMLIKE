@@ -149,36 +149,64 @@ class Person {
   Person(this.name, this.photo, this.bio, this.born, this.birthPlace, this.credits, this.creditDates);
 }
 
-/// An actor's page: from your addons (AIOMetadata serves these), else TMDB.
-Future<Person?> personFor(AppState app, String personId) async {
-  final raw = await app.addons.rawMeta(app.manifests, 'person', personId);
-  if (raw != null) {
-    final credits = <MetaPreview>[], dates = <String>[];
-    for (final c in ((raw['credits'] as List?) ?? const []).whereType<Map<String, dynamic>>()) {
-      if (c['id'] == null || c['type'] == null) continue;
-      credits.add(MetaPreview.fromJson(c));
-      dates.add('${c['released'] ?? c['releaseInfo'] ?? ''}');
-    }
-    return Person('${raw['name'] ?? ''}', raw['poster'] as String?, raw['description'] as String?,
-        raw['birthday'] as String?, raw['birthPlace'] as String?, credits, dates);
-  }
+// Cached per actor, so opening someone twice (or after hovering) is instant.
+final Map<String, Future<Person?>> _addonPeople = {};
+final Map<String, Future<Person?>> _tmdbPeople = {};
 
+/// Starts loading an actor in the background (e.g. when you hover them).
+void prefetchPerson(AppState app, String personId) {
+  addonPerson(app, personId);
+  tmdbPerson(app, personId);
+}
+
+/// From your addons (AIOMetadata serves these). Can be slow: the addon builds
+/// the whole filmography first.
+Future<Person?> addonPerson(AppState app, String personId) =>
+    _addonPeople.putIfAbsent(personId, () async {
+      try {
+        final raw = await app.addons.rawMeta(app.manifests, 'person', personId);
+        if (raw == null) return null;
+        final credits = <MetaPreview>[], dates = <String>[];
+        for (final c in ((raw['credits'] as List?) ?? const []).whereType<Map<String, dynamic>>()) {
+          if (c['id'] == null || c['type'] == null) continue;
+          credits.add(MetaPreview.fromJson(c));
+          dates.add('${c['released'] ?? c['releaseInfo'] ?? ''}');
+        }
+        return Person('${raw['name'] ?? ''}', raw['poster'] as String?, raw['description'] as String?,
+            raw['birthday'] as String?, raw['birthPlace'] as String?, credits, dates);
+      } catch (_) {
+        _addonPeople.remove(personId); // allow a retry later
+        return null;
+      }
+    });
+
+/// From TMDB (fast), when you've added a TMDB key. Null otherwise.
+Future<Person?> tmdbPerson(AppState app, String personId) {
   final tm = RegExp(r'^tmdb:(\d+)$').firstMatch(personId);
-  if (tm == null || app.tmdbKey.isEmpty) return null;
-  final j = await Tmdb(app.tmdbKey).get('/person/${tm.group(1)}', {'append_to_response': 'combined_credits'});
-  final cast = ((j['combined_credits']?['cast'] as List?) ?? const []).cast<Map>().toList()
-    ..sort((a, b) => ((b['vote_count'] ?? 0) as num).compareTo((a['vote_count'] ?? 0) as num));
-  final seen = <String>{};
-  final credits = <MetaPreview>[], dates = <String>[];
-  for (final c in cast) {
-    final movie = c['media_type'] == 'movie';
-    final id = 'tmdb:${c['id']}';
-    if (!seen.add('${c['media_type']}$id')) continue;
-    final date = '${c['release_date'] ?? c['first_air_date'] ?? ''}';
-    credits.add(MetaPreview(id, movie ? 'movie' : 'series', '${c['title'] ?? c['name']}',
-        Tmdb.img(c['poster_path'] as String?), date.split('-').first));
-    dates.add(date);
-  }
-  return Person('${j['name']}', Tmdb.img(j['profile_path'] as String?, 'w300'), j['biography'] as String?,
-      j['birthday'] as String?, j['place_of_birth'] as String?, credits, dates);
+  if (tm == null || app.tmdbKey.isEmpty) return Future.value(null);
+  return _tmdbPeople.putIfAbsent(personId, () async {
+    try {
+      final j = await Tmdb(app.tmdbKey)
+          .get('/person/${tm.group(1)}', {'append_to_response': 'combined_credits'});
+      final cast = ((j['combined_credits']?['cast'] as List?) ?? const []).cast<Map>().toList()
+        ..sort((a, b) => ((b['vote_count'] ?? 0) as num).compareTo((a['vote_count'] ?? 0) as num));
+      final seen = <String>{};
+      final credits = <MetaPreview>[], dates = <String>[];
+      for (final c in cast) {
+        final movie = c['media_type'] == 'movie';
+        final id = 'tmdb:${c['id']}';
+        if (!seen.add('${c['media_type']}$id')) continue;
+        final date = '${c['release_date'] ?? c['first_air_date'] ?? ''}';
+        credits.add(MetaPreview(id, movie ? 'movie' : 'series', '${c['title'] ?? c['name']}',
+            Tmdb.img(c['poster_path'] as String?), date.split('-').first));
+        dates.add(date);
+      }
+      return Person('${j['name']}', Tmdb.img(j['profile_path'] as String?, 'w300'),
+          j['biography'] as String?, j['birthday'] as String?, j['place_of_birth'] as String?,
+          credits, dates);
+    } catch (_) {
+      _tmdbPeople.remove(personId);
+      return null;
+    }
+  });
 }
