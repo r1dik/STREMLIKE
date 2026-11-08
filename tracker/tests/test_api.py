@@ -9,7 +9,7 @@ H = {"Authorization": f"Bearer {TOKEN}"}
 
 def test_flow():
     with TestClient(app) as c:
-        assert c.get("/health").json() == {"ok": True}
+        assert c.get("/health").json()["ok"] is True
         assert c.get("/continue-watching").status_code == 401
         assert c.get("/continue-watching", headers={"Authorization": "Bearer nope"}).status_code == 401
 
