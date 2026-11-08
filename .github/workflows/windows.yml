@@ -41,6 +41,40 @@ jobs:
       - name: Check code
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
+      # The video engine downloads two archives from GitHub while building.
+      # Keep a saved copy and retry, so a brief GitHub hiccup can't fail a build.
+      - name: Restore video engine files
+        uses: actions/cache@v4
+        with:
+          path: app/build/windows/x64/*.7z
+          key: media-kit-natives-20241021-angle-v1.0.1
+
+      - name: Fetch video engine files (with retries)
+        run: |
+          $dir = "build/windows/x64"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $files = @(
+            @{ name = "ANGLE.7z"; md5 = "e866f13e8d552348058afaafe869b1ed";
+               url = "https://github.com/alexmercerind/flutter-windows-ANGLE-OpenGL-ES/releases/download/v1.0.1/ANGLE.7z" },
+            @{ name = "mpv-dev-x86_64-20241021-git-0f78584.7z"; md5 = "6ecf18e85b093c3f7edb16f3ee6603f3";
+               url = "https://github.com/media-kit/libmpv-win32-video-cmake/releases/download/20241021/mpv-dev-x86_64-20241021-git-0f78584.7z" }
+          )
+          foreach ($f in $files) {
+            $path = Join-Path $dir $f.name
+            for ($i = 1; $i -le 8; $i++) {
+              if ((Test-Path $path) -and ((Get-FileHash $path -Algorithm MD5).Hash.ToLower() -eq $f.md5)) {
+                Write-Host "$($f.name): ok"; break
+              }
+              Write-Host "$($f.name): downloading (try $i)"
+              try { Invoke-WebRequest -Uri $f.url -OutFile $path -TimeoutSec 300 } catch { Write-Host $_ }
+              if (-not ((Test-Path $path) -and ((Get-FileHash $path -Algorithm MD5).Hash.ToLower() -eq $f.md5))) {
+                Remove-Item $path -ErrorAction SilentlyContinue
+                Start-Sleep -Seconds (20 * $i)
+              }
+            }
+          }
+          $global:LASTEXITCODE = 0
+
       - name: Build
         run: flutter build windows --release --build-name 0.1.${{ github.run_number }} --build-number ${{ github.run_number }} --dart-define=BUILD_NUMBER=${{ github.run_number }} --dart-define=REPO=${{ github.repository }}
 
