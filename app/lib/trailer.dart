@@ -39,6 +39,10 @@ class TrailerWeb {
 
   static String? _folder;
 
+  /// Trailers start at this volume (YouTube's 0-100); full volume is far
+  /// louder than most shows.
+  static const volume = 20;
+
   /// A ready controller showing [ytId]. [background]: muted, no controls,
   /// zoomed to fill.
   static Future<WebviewController?> create(String ytId, {bool background = false}) async {
@@ -49,7 +53,7 @@ class TrailerWeb {
       await c.setBackgroundColor(Colors.black);
       await c.setPopupWindowPolicy(WebviewPopupWindowPolicy.deny);
       await c.addVirtualHostNameMapping(_host, _folder!, WebviewHostResourceAccessKind.allow);
-      await c.loadUrl('https://$_host/player.html?v=${Uri.encodeComponent(ytId)}${background ? '&bg=1' : ''}');
+      await c.loadUrl('https://$_host/player.html?v=${Uri.encodeComponent(ytId)}&vol=$volume${background ? '&bg=1' : ''}');
       return c;
     } catch (_) {
       c.dispose();
@@ -76,6 +80,7 @@ body.bg #p{width:100vw;height:56.25vw;min-height:100vh;min-width:177.78vh;left:5
 <body><div id="p"></div>
 <script>
 var q=new URLSearchParams(location.search), bg=q.get('bg')==='1', v=q.get('v'), player=null;
+var vol=parseInt(q.get('vol')||'20',10);
 if(bg) document.body.className='bg';
 function post(m){try{window.chrome.webview.postMessage(m)}catch(e){}}
 var t=document.createElement('script'); t.src='https://www.youtube.com/iframe_api'; document.head.appendChild(t);
@@ -84,7 +89,7 @@ function onYouTubeIframeAPIReady(){
     playerVars:{autoplay:1,mute:bg?1:0,controls:bg?0:1,rel:0,playsinline:1,iv_load_policy:3,
       disablekb:bg?1:0,fs:bg?0:1,origin:location.origin},
     events:{
-      onReady:function(e){if(!bg){e.target.unMute();e.target.setVolume(100);}e.target.playVideo();post('ready');},
+      onReady:function(e){e.target.setVolume(vol);if(!bg){e.target.unMute();}e.target.playVideo();post('ready');},
       onStateChange:function(e){if(e.data===1)post('playing');if(e.data===0)post('ended');},
       onError:function(e){post('error:'+e.data);}
     }});
@@ -93,7 +98,7 @@ if(window.chrome&&window.chrome.webview){window.chrome.webview.addEventListener(
   var d=ev.data; if(typeof d==='string'&&d.charAt(0)==='"'){try{d=JSON.parse(d)}catch(e){}}
   if(!player||!player.playVideo)return;
   if(d==='pause')player.pauseVideo(); if(d==='play')player.playVideo();
-  if(d==='mute')player.mute(); if(d==='unmute'){player.unMute();player.setVolume(100);}
+  if(d==='mute')player.mute(); if(d==='unmute'){player.setVolume(vol);player.unMute();}
 });}
 </script></body></html>''';
 }

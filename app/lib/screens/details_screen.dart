@@ -471,6 +471,8 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
     final theme = Theme.of(context);
     final isSeries = meta.videos.isNotEmpty && meta.type != 'movie';
     final bgTrailer = app.bgTrailers && meta.trailers.isNotEmpty;
+    // A taller header when a trailer plays behind it, so there's more to see.
+    final headerH = bgTrailer ? 600.0 : 420.0;
     final tabs = [
       if (isSeries) 'Episodes',
       'More like this',
@@ -496,7 +498,7 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
             children: [
               if (meta.background != null)
                 SizedBox(
-                  height: 420,
+                  height: headerH,
                   width: double.infinity,
                   child: Image.network(meta.background!,
                       fit: BoxFit.cover,
@@ -504,12 +506,12 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
                 ),
               if (bgTrailer)
                 SizedBox(
-                  height: 420,
+                  height: headerH,
                   width: double.infinity,
                   child: BackgroundTrailer(key: _bgTrailer, ytId: meta.trailers.first),
                 ),
               Container(
-                height: 420,
+                height: headerH,
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
@@ -543,7 +545,7 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
                   ),
                 ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(32, 120, 32, 0),
+                padding: EdgeInsets.fromLTRB(32, bgTrailer ? 300 : 120, 32, 0),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
