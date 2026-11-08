@@ -95,7 +95,11 @@ class AppState extends ChangeNotifier {
   Map<String, dynamic>? pendingRemoteSettings;
   String syncStatus = '';
 
-  final AddonClient addons = AddonClient();
+  late final AddonClient addons = AddonClient()
+    ..viaServer = (url) async {
+      if (!usingServerBrain || !trackerFeatures.contains('addon-proxy')) return null;
+      return tracker?.addonViaServer(url);
+    };
   final DownloadManager downloads = DownloadManager();
   List<Manifest> manifests = [];
   Map<String, String> addonErrors = {};
@@ -129,6 +133,7 @@ class AppState extends ChangeNotifier {
     final p = await SharedPreferences.getInstance();
     syncSettings = p.getBool(_kSyncOn) ?? true;
     serverBrain = p.getBool('serverBrain') ?? true;
+    trackerFeatures = p.getStringList('trackerFeatures') ?? const [];
     profileId = p.getInt('profileId') ?? 1;
     try {
       profiles = (jsonDecode(p.getString('profileList') ?? '[]') as List)
@@ -711,6 +716,7 @@ class AppState extends ChangeNotifier {
     if (t == null) return;
     try {
       trackerFeatures = await t.features();
+      (await SharedPreferences.getInstance()).setStringList('trackerFeatures', trackerFeatures);
     } catch (_) {}
     List<Map<String, dynamic>> list;
     try {

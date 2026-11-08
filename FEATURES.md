@@ -96,7 +96,7 @@ Everything Stream Player can do (Windows app + self-hosted tracker).
   the next one is tried automatically, keeping your place.
 - Switch-stream button in the player, and a **Choose a stream** card if every stream fails.
 
-- Your server can find and pick streams for every device (Settings → Let my server find and pick streams), using each profile's settings; the app falls back to doing it itself if the server can't be reached
+- Your server does the addon work (Settings → Let my server do the work): finds and picks streams with each profile's settings, and serves Home rows, search, title pages and subtitles from its cache (Home rows refreshed in the background every 15 minutes); the app falls back to asking addons itself if the server can't be reached
 
 ## Player
 - Stream info button (or I): resolution, codec, HDR/Dolby Vision, bit depth, frame rate, bitrate, hardware decoding, dropped frames, audio format and channels, subtitle track, file size, buffer and download speed

@@ -243,13 +243,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
         SwitchListTile(
-          title: const Text('Let my server find and pick streams'),
+          title: const Text('Let my server do the work'),
           subtitle: Text(!state.trackerFeatures.contains('brain')
               ? 'Update your tracker (server release) to use this'
               : !state.syncSettings
                   ? 'Needs "Sync settings between my devices" on'
-                  : 'Same picks on every device, using this profile\'s settings. Falls back to this '
-                      'device if the server can\'t be reached.'),
+                  : 'Your server talks to your addons: same picks on every device, and Home, search and '
+                      'title pages load from its cache. Falls back to this device if the server can\'t be reached.'),
           value: state.serverBrain,
           onChanged: app.setServerBrain,
         ),

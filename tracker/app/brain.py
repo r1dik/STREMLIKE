@@ -382,7 +382,7 @@ def _ttl(url: str) -> int:
     if "/catalog/" in url:
         return 60 * 60 if "search=" in url else 20 * 60
     if "/meta/" in url:
-        return 6 * 60 * 60
+        return 60 * 60  # new episodes show up within the hour
     if "/subtitles/" in url:
         return 60 * 60
     return 0  # streams: always fresh (debrid links expire)

@@ -54,6 +54,10 @@ The app can let the server ask your addons for streams and pick the best one
 settings, so every device gets the same picks; the device only sends how tall its
 screen is. Video still plays straight from your debrid, not through the server.
 
+The app also sends Home rows, search, title pages and subtitles through the
+server, which caches them and refreshes every profile's Home rows every 15 minutes
+(set `BRAIN_WARM=0` in `.env` to turn the refresh off).
+
 ## Auth
 
 Every endpoint except `/health` needs:
@@ -95,6 +99,7 @@ explicitly alongside `video_id`.
 | `GET` / `PUT` | `/settings/{name}` | App settings shared between your devices. Body for PUT: `{"data": {...}}`. |
 | `GET` | `/library?type=movie\|series` | Saved titles. |
 | `GET` | `/brain/streams?type=&id=&meta_id=&max_height=` | Ask this profile's addons for streams and rank them with its languages, quality rules and last release. Returns `addons` (per addon) and `ranked` (`[addon, stream]` pairs, best first). |
+| `GET` | `/brain/addon?url=` | Fetch one of this profile's addon URLs (manifest, catalog, meta, subtitles) through the server's cache. |
 | `GET` / `PATCH` | `/me` | The current profile; rename it. |
 | `GET` | `/users` | All profiles. |
 | `POST` | `/users` | Add a profile: `{"name": "Sam"}`. |

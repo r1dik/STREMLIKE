@@ -33,7 +33,20 @@ class AddonClient {
     return u;
   }
 
+  /// When set (and returning non-null), addon requests go through your
+  /// server, which caches them. Falls back to asking the addon directly.
+  Future<Map<String, dynamic>?> Function(String url)? viaServer;
+
   Future<Map<String, dynamic>> _getJson(String url) async {
+    final proxy = viaServer;
+    if (proxy != null && !url.contains('/stream/')) {
+      try {
+        final r = await proxy(url);
+        if (r != null) return r;
+      } catch (_) {
+        // server down or addon not synced yet: ask the addon directly
+      }
+    }
     final res = await _http.get(Uri.parse(url)).timeout(_timeout);
     if (res.statusCode != 200) {
       throw Exception('HTTP ${res.statusCode}');

@@ -175,6 +175,16 @@ class TrackerClient {
     return Map<String, dynamic>.from(j);
   }
 
+  /// An addon URL fetched (and cached) by the server.
+  Future<Map<String, dynamic>?> addonViaServer(String url) async {
+    final r = await _http
+        .get(_u('/brain/addon', {'url': url}), headers: _headers)
+        .timeout(const Duration(seconds: 30));
+    if (r.statusCode != 200) return null;
+    final j = jsonDecode(utf8.decode(r.bodyBytes));
+    return j is Map<String, dynamic> ? j : null;
+  }
+
   // ---------------- profiles ----------------
 
   Future<Map<String, dynamic>> me() async {
