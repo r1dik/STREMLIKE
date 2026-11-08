@@ -68,8 +68,8 @@ class AddonClient {
   }
 
   Future<List<MetaPreview>> catalog(Manifest m, CatalogDecl c,
-      {String? search, int skip = 0, String? genre}) async {
-    final extra = <String, String>{};
+      {String? search, int skip = 0, String? genre, Map<String, String>? more}) async {
+    final extra = <String, String>{...?more};
     if (search != null) extra['search'] = search;
     if (genre != null) extra['genre'] = genre;
     if (skip > 0) extra['skip'] = '$skip';
@@ -91,6 +91,17 @@ class AddonClient {
       } catch (_) {
         // try the next addon
       }
+    }
+    return null;
+  }
+
+  /// The raw meta object (for types like `person` with their own fields).
+  Future<Map<String, dynamic>?> rawMeta(List<Manifest> addons, String type, String id) async {
+    for (final m in addons.where((m) => m.supports('meta', type, id))) {
+      try {
+        final j = await _getJson(_resourceUrl(m, 'meta', type, id));
+        if (j['meta'] is Map<String, dynamic>) return j['meta'] as Map<String, dynamic>;
+      } catch (_) {}
     }
     return null;
   }

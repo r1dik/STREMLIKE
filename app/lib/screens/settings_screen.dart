@@ -9,6 +9,7 @@ import '../settings.dart';
 import '../tracker_client.dart';
 import '../updater.dart';
 import '../widgets/anilist_settings.dart';
+import '../widgets/tmdb_settings.dart';
 import '../widgets/skip_share_settings.dart';
 import '../widgets/update_dialog.dart';
 
@@ -398,6 +399,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         const Divider(height: 48),
         const AniListSettings(),
+        const Divider(height: 48),
+        const TmdbSettings(),
         const Divider(height: 48),
         const SkipShareSettings(),
         const Divider(height: 48),

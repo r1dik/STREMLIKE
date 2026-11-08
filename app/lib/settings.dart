@@ -48,7 +48,7 @@ class AppState extends ChangeNotifier {
     _kAddons, _kAutoSkipIntro, _kAutoNext, _kAudioLang, _kSubLang, _kAutoPlay,
     _kReleases, _kSubSize, _kSubBottom, _kSubBg, _kHomeOrder, _kHomeHidden,
     _kAniToken, _kAniClient, _kAniSync, _kNotifyNew, _kNormalize, _kAvoidDv,
-    _kSkipUncached, 'skipdbShare', 'skipdbKey', 'showLangs', 'hiddenTitles', 'catchupDeclined',
+    _kSkipUncached, 'skipdbShare', 'skipdbKey', 'tmdbKey', 'showLangs', 'hiddenTitles', 'catchupDeclined',
     'recentSearches',
   ];
 
@@ -127,6 +127,7 @@ class AppState extends ChangeNotifier {
     } catch (_) {}
     catchupDeclined = (p.getStringList('catchupDeclined') ?? []).toSet();
     lastTab = p.getInt('lastTab') ?? 0;
+    tmdbKey = p.getString('tmdbKey') ?? '';
     librarySort = p.getString('librarySort') ?? 'added';
     trackerUrl = p.getString(_kTrackerUrl) ?? '';
     trackerToken = p.getString(_kTrackerToken) ?? '';
@@ -622,5 +623,15 @@ class AppState extends ChangeNotifier {
     librarySort = v;
     (await SharedPreferences.getInstance()).setString('librarySort', v);
     super.notifyListeners();
+  }
+
+  // ---------------- TMDB (optional) ----------------
+
+  String tmdbKey = '';
+
+  Future<void> setTmdbKey(String v) async {
+    tmdbKey = v.trim();
+    (await SharedPreferences.getInstance()).setString('tmdbKey', tmdbKey);
+    notifyListeners();
   }
 }

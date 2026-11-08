@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 
 import 'home_rows.dart';
+import 'models.dart';
 import 'nav.dart';
 import 'settings.dart';
 import 'widgets/poster.dart';
@@ -125,6 +126,27 @@ mutation ($id: Int, $p: Int, $s: MediaListStatus) {
   SaveMediaListEntry(mediaId: $id, progress: $p, status: $s) { id }
 }''', {'id': mediaId, 'p': episode, 's': done ? 'COMPLETED' : 'CURRENT'});
     return done ? 'AniList: ${e.title} completed' : 'AniList: ${e.title} → episode $episode';
+  }
+
+  /// AniList's "recommended" shows for an anime, as posters that open via
+  /// your addons (mal:/anilist: ids).
+  Future<List<MetaPreview>> recommendations(int mediaId) async {
+    final d = await _gql(r'''
+query ($id: Int) { Media(id: $id) { recommendations(sort: RATING_DESC, perPage: 20) { nodes {
+  mediaRecommendation { id idMal format title { english romaji } coverImage { large } seasonYear }
+} } } }''', {'id': mediaId});
+    final nodes = (d['Media']?['recommendations']?['nodes'] as List?) ?? const [];
+    final out = <MetaPreview>[];
+    for (final n in nodes) {
+      final m = (n as Map)['mediaRecommendation'] as Map?;
+      if (m == null) continue;
+      final t = m['title'] as Map? ?? const {};
+      final id = m['idMal'] != null ? 'mal:${m['idMal']}' : 'anilist:${m['id']}';
+      out.add(MetaPreview(id, m['format'] == 'MOVIE' ? 'movie' : 'series',
+          '${t['english'] ?? t['romaji']}', (m['coverImage'] as Map?)?['large'] as String?,
+          m['seasonYear']?.toString()));
+    }
+    return out;
   }
 
   // ---------------- matching your addon's ids to AniList ----------------

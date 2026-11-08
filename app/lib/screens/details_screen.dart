@@ -2,9 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../downloads.dart';
+import '../widgets/media_menu.dart';
+import '../extras.dart';
+import '../anilist.dart';
 import '../watch_sync.dart';
 import '../models.dart';
 import '../widgets/poster.dart';
+import 'person_screen.dart';
+import 'collection_screen.dart';
 import '../nav.dart';
 import '../settings.dart';
 
@@ -20,6 +25,9 @@ class DetailsScreen extends StatefulWidget {
 class _DetailsScreenState extends State<DetailsScreen> {
   late final AppState app;
   late Future<MetaDetail?> _meta;
+  String _tab = 'Episodes';
+  Future<List<MetaPreview>>? _similar; // loaded the first time you open the tab
+  Future<MovieCollection?>? _collection;
   Set<String> _watched = {};
   Map<String, Map<String, dynamic>> _progress = {};
   bool _inLibrary = false;
@@ -49,6 +57,130 @@ class _DetailsScreenState extends State<DetailsScreen> {
         });
       }
     } catch (_) {}
+  }
+
+  // ---------------- collection, similar, cast ----------------
+
+  /// One quiet line for movies in a franchise; nothing otherwise.
+  Widget _collectionLine(MetaDetail meta) {
+    _collection ??= movieCollectionFor(app, meta).catchError((_) => null);
+    return FutureBuilder<MovieCollection?>(
+      future: _collection,
+      builder: (context, snap) {
+        final c = snap.data;
+        if (c == null || c.parts.length < 2) return const SizedBox();
+        final theme = Theme.of(context);
+        final watched = context.select<AppState, Set<String>>((a) => a.watchedTitles);
+        final done = c.parts.where((p) => watched.contains(p.id)).length;
+        final index = c.parts.indexWhere((p) => p.id == meta.id || p.id == 'tmdb:${meta.ids['tmdb']}');
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(24, 4, 24, 0),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              icon: const Icon(Icons.collections_bookmark_outlined, size: 18),
+              label: Text(
+                '${index >= 0 ? 'Part ${index + 1} of ${c.parts.length} · ' : ''}${c.name}'
+                '  ·  $done of ${c.parts.length} watched  ›',
+                style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.primary),
+              ),
+              onPressed: () => Navigator.of(context)
+                  .push(MaterialPageRoute(builder: (_) => CollectionScreen(collection: c))),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _similarSliver(MetaDetail meta) {
+    return FutureBuilder<List<MetaPreview>>(
+      future: _similar,
+      builder: (context, snap) {
+        if (snap.connectionState != ConnectionState.done) {
+          return const SliverToBoxAdapter(
+              child: Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())));
+        }
+        final list = (snap.data ?? const <MetaPreview>[])
+            .where((m) => !app.hiddenTitles.containsKey(m.id))
+            .toList();
+        if (list.isEmpty) {
+          return SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.all(32),
+              child: Text(app.tmdbKey.isEmpty
+                  ? 'No suggestions from your addons. Adding a TMDB key in Settings can fill these in.'
+                  : 'No suggestions for this one.'),
+            ),
+          );
+        }
+        return SliverPadding(
+          padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
+          sliver: SliverGrid.builder(
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 160, childAspectRatio: 0.52),
+            itemCount: list.length,
+            itemBuilder: (context, i) {
+              final item = list[i];
+              return PosterCard(
+                metaId: item.id,
+                title: item.name,
+                subtitle: item.releaseInfo,
+                imageUrl: item.poster,
+                onTap: () => openDetails(context, item.type, item.id),
+                onMenu: (pos) => showMediaMenu(context, pos,
+                    MediaRef(type: item.type, metaId: item.id, name: item.name, poster: item.poster)),
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _castSliver(MetaDetail meta) {
+    final theme = Theme.of(context);
+    return SliverPadding(
+      padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+      sliver: SliverGrid.builder(
+        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: 130, childAspectRatio: 0.62),
+        itemCount: meta.cast.length,
+        itemBuilder: (context, i) {
+          final c = meta.cast[i];
+          return InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: c.personId == null
+                ? null
+                : () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => PersonScreen(personId: c.personId!, preview: c))),
+            child: Padding(
+              padding: const EdgeInsets.all(6),
+              child: Column(children: [
+                CircleAvatar(
+                  radius: 46,
+                  backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                  foregroundImage: c.photo == null ? null : NetworkImage(c.photo!),
+                  child: Text(c.name.isEmpty ? '?' : c.name[0], style: theme.textTheme.headlineSmall),
+                ),
+                const SizedBox(height: 8),
+                Text(c.name,
+                    maxLines: 2,
+                    textAlign: TextAlign.center,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                if (c.character != null && c.character!.isNotEmpty)
+                  Text(c.character!,
+                      maxLines: 2,
+                      textAlign: TextAlign.center,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+              ]),
+            ),
+          );
+        },
+      ),
+    );
   }
 
   /// The episode the big Play button should start: one you're partway
@@ -312,6 +444,13 @@ class _DetailsScreenState extends State<DetailsScreen> {
   Widget _content(MetaDetail meta) {
     final theme = Theme.of(context);
     final isSeries = meta.videos.isNotEmpty && meta.type != 'movie';
+    final tabs = [
+      if (isSeries) 'Episodes',
+      'More like this',
+      if (meta.cast.isNotEmpty) 'Cast',
+    ];
+    final tab = tabs.contains(_tab) ? _tab : tabs.first;
+    if (tab == 'More like this') _similar ??= similarTitles(app, meta);
     final seasons = meta.seasons;
     if (isSeries && (_season == null || !seasons.contains(_season))) {
       _season = seasons.firstWhere(
@@ -379,6 +518,13 @@ class _DetailsScreenState extends State<DetailsScreen> {
                           ),
                           const SizedBox(height: 16),
                           Wrap(spacing: 12, runSpacing: 8, children: [
+                            if (meta.trailers.isNotEmpty)
+                              OutlinedButton.icon(
+                                icon: const Icon(Icons.smart_display_outlined),
+                                label: const Text('Trailer'),
+                                onPressed: () => AniList.openInBrowser(
+                                    'https://www.youtube.com/watch?v=${meta.trailers.first}'),
+                              ),
                             if (isSeries)
                               if (_continueTarget(meta) case (final v, final label)?)
                                 FilledButton.icon(
@@ -430,7 +576,45 @@ class _DetailsScreenState extends State<DetailsScreen> {
               ),
             ),
           ),
-        if (isSeries)
+        if (meta.type == 'movie') SliverToBoxAdapter(child: _collectionLine(meta)),
+        if (tabs.length > 1)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
+              child: Row(children: [
+                for (final t in tabs)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 4),
+                    child: TextButton(
+                      onPressed: () => setState(() => _tab = t),
+                      style: TextButton.styleFrom(
+                        foregroundColor: t == tab ? theme.colorScheme.primary : theme.colorScheme.onSurfaceVariant,
+                        textStyle: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: t == tab ? FontWeight.w700 : FontWeight.w400),
+                        shape: const RoundedRectangleBorder(),
+                        side: BorderSide.none,
+                      ).copyWith(
+                        // An underline under the open tab.
+                        overlayColor: WidgetStateProperty.all(Colors.white10),
+                      ),
+                      child: Container(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        decoration: BoxDecoration(
+                          border: Border(
+                            bottom: BorderSide(
+                              color: t == tab ? theme.colorScheme.primary : Colors.transparent,
+                              width: 2,
+                            ),
+                          ),
+                        ),
+                        child: Text(t),
+                      ),
+                    ),
+                  ),
+              ]),
+            ),
+          ),
+        if (tab == 'Episodes')
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(28, 16, 28, 8),
@@ -448,11 +632,13 @@ class _DetailsScreenState extends State<DetailsScreen> {
               ]),
             ),
           ),
-        if (isSeries)
+        if (tab == 'Episodes')
           SliverList.builder(
             itemCount: episodes.length,
             itemBuilder: (context, i) => _episodeTile(meta, episodes[i]),
           ),
+        if (tab == 'More like this') _similarSliver(meta),
+        if (tab == 'Cast') _castSliver(meta),
         const SliverToBoxAdapter(child: SizedBox(height: 40)),
       ],
     );

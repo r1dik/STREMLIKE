@@ -159,6 +159,15 @@ class Episode {
   }
 }
 
+class CastMember {
+  final String name;
+  final String? character;
+  final String? photo;
+  /// e.g. "tmdb:17419", for opening their page. Null when unknown.
+  final String? personId;
+  CastMember(this.name, this.character, this.photo, this.personId);
+}
+
 class MetaDetail {
   final String id;
   final String type;
@@ -172,6 +181,11 @@ class MetaDetail {
   final String? runtime;
   final List<String> genres;
   final List<Episode> videos;
+  /// YouTube video ids of trailers.
+  final List<String> trailers;
+  final List<CastMember> cast;
+  /// Other ids for this title, e.g. {'imdb': 'tt0133093', 'tmdb': '603'}.
+  final Map<String, String> ids;
 
   MetaDetail({
     required this.id,
@@ -186,6 +200,9 @@ class MetaDetail {
     this.runtime,
     this.genres = const [],
     this.videos = const [],
+    this.trailers = const [],
+    this.cast = const [],
+    this.ids = const {},
   });
 
   factory MetaDetail.fromJson(Map<String, dynamic> m) {
@@ -197,7 +214,57 @@ class MetaDetail {
         final s = (a.season ?? 0).compareTo(b.season ?? 0);
         return s != 0 ? s : (a.episode ?? 0).compareTo(b.episode ?? 0);
       });
+    // Trailers: Stremio's `trailerStreams` / `trailers`.
+    final trailers = <String>[];
+    for (final t in (m['trailerStreams'] as List? ?? const [])) {
+      final yt = t is Map ? t['ytId'] : null;
+      if (yt is String && yt.isNotEmpty && !trailers.contains(yt)) trailers.add(yt);
+    }
+    for (final t in (m['trailers'] as List? ?? const [])) {
+      if (t is! Map || (t['type'] != null && t['type'] != 'Trailer')) continue;
+      final yt = t['source'];
+      if (yt is String && yt.isNotEmpty && !trailers.contains(yt)) trailers.add(yt);
+    }
+
+    // Cast: AIOMetadata's app_extras.cast, or the newer `people` list.
+    final cast = <CastMember>[];
+    final extras = m['app_extras'];
+    if (extras is Map && extras['cast'] is List) {
+      for (final c in extras['cast'] as List) {
+        if (c is! Map || c['name'] == null) continue;
+        final pid = c['tmdbId'] != null
+            ? 'tmdb:${c['tmdbId']}'
+            : c['tvdbId'] != null
+                ? 'tvdb:${c['tvdbId']}'
+                : c['id']?.toString();
+        cast.add(CastMember('${c['name']}', c['character']?.toString(), c['photo'] as String?, pid));
+      }
+    }
+    if (cast.isEmpty && m['people'] is List) {
+      for (final c in m['people'] as List) {
+        if (c is! Map || c['name'] == null || (c['role'] != null && c['role'] != 'actor')) continue;
+        cast.add(CastMember('${c['name']}', c['character']?.toString(), c['photo'] as String?,
+            c['id']?.toString()));
+      }
+    }
+
+    final ids = <String, String>{};
+    if (m['ids'] is Map) {
+      (m['ids'] as Map).forEach((k, v) {
+        if (v != null) ids['$k'] = '$v';
+      });
+    }
+    final id = '${m['id']}';
+    if (id.startsWith('tt')) ids.putIfAbsent('imdb', () => id.split(':').first);
+    if (m['imdb_id'] is String) ids.putIfAbsent('imdb', () => m['imdb_id'] as String);
+    final prefixed = RegExp(r'^(tmdb|tvdb|mal|anilist|kitsu):(\d+)').firstMatch(id);
+    if (prefixed != null) ids.putIfAbsent(prefixed.group(1)!, () => prefixed.group(2)!);
+    if (m['moviedb_id'] != null) ids.putIfAbsent('tmdb', () => '${m['moviedb_id']}');
+
     return MetaDetail(
+      trailers: trailers,
+      cast: cast,
+      ids: ids,
       id: '${m['id']}',
       type: '${m['type']}',
       name: (m['name'] as String?) ?? '',
