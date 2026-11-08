@@ -243,6 +243,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
         SwitchListTile(
+          title: const Text('Let my server find and pick streams'),
+          subtitle: Text(!state.trackerFeatures.contains('brain')
+              ? 'Update your tracker (server release) to use this'
+              : !state.syncSettings
+                  ? 'Needs "Sync settings between my devices" on'
+                  : 'Same picks on every device, using this profile\'s settings. Falls back to this '
+                      'device if the server can\'t be reached.'),
+          value: state.serverBrain,
+          onChanged: app.setServerBrain,
+        ),
+        SwitchListTile(
           title: const Text('Avoid Dolby Vision-only streams'),
           subtitle: const Text('They show wrong colours on most PC screens; DV + HDR is fine'),
           value: state.avoidDvOnly,

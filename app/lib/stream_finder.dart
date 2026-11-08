@@ -1,0 +1,84 @@
+import 'addon_client.dart';
+import 'models.dart';
+import 'settings.dart';
+import 'stream_picker.dart';
+
+/// Streams for one video: per addon (in your Settings order) and ranked
+/// best first.
+class FoundStreams {
+  final List<AddonStreams> byAddon;
+  final List<StreamItem> ranked;
+  /// Picked by your server rather than this device.
+  final bool fromServer;
+  FoundStreams(this.byAddon, this.ranked, this.fromServer);
+}
+
+/// Finds and ranks streams. Uses your server when it can (same picks on
+/// every device), and this device's addons when the server can't be reached.
+Future<FoundStreams> findStreams(AppState app,
+    {required String type, required String videoId, required String metaId, ReleaseMemory? prefer}) async {
+  if (app.usingServerBrain) {
+    try {
+      return await _fromServer(app, type, videoId, metaId, prefer);
+    } catch (_) {
+      // fall through to this device
+    }
+  }
+  final results = await Future.wait(app.addons.streams(app.manifests, type, videoId));
+  final ordered = sortByAddonOrder(app, results);
+  final ranked = rankStreams(ordered.expand((r) => r.streams).toList(), app.pickPrefsFor(metaId),
+      prefer: prefer ?? app.releaseFor(metaId));
+  return FoundStreams(ordered, ranked, false);
+}
+
+/// Results in the order your addons are listed in Settings.
+List<AddonStreams> sortByAddonOrder(AppState app, List<AddonStreams> results) {
+  int rank(AddonStreams r) {
+    final i = app.manifests.indexWhere((m) => m.transportUrl == r.addon.transportUrl);
+    return i < 0 ? 999 : i;
+  }
+
+  return [...results]..sort((a, b) => rank(a).compareTo(rank(b)));
+}
+
+Future<FoundStreams> _fromServer(
+    AppState app, String type, String videoId, String metaId, ReleaseMemory? prefer) async {
+  // Make sure the server has your latest languages and choices first.
+  await app.pushSettings();
+  final j = await app.tracker!.brainStreams(
+    type,
+    videoId,
+    metaId: metaId,
+    maxHeight: app.pickPrefs.effectiveMaxHeight,
+    preferBinge: prefer?.bingeGroup,
+    preferGroup: prefer?.group,
+    preferHeight: prefer?.height,
+  );
+  final groups = <AddonStreams>[];
+  for (final g in (j['addons'] as List? ?? const [])) {
+    final m = g as Map;
+    final name = '${m['addon'] ?? 'Addon'}';
+    final manifest = app.manifests.where((x) => x.name == name).firstOrNull ??
+        Manifest(
+          transportUrl: 'server:$name',
+          id: name,
+          name: name,
+          types: const [],
+          idPrefixes: null,
+          resources: const [],
+          catalogs: const [],
+        );
+    final streams = [
+      for (final s in (m['streams'] as List? ?? const []))
+        if (s is Map) StreamItem.fromJson(name, Map<String, dynamic>.from(s)),
+    ];
+    groups.add(AddonStreams(manifest, streams, m['error'] as String?));
+  }
+  final ranked = <StreamItem>[];
+  for (final p in (j['ranked'] as List? ?? const [])) {
+    final pair = p as List;
+    final gi = (pair[0] as num).toInt(), si = (pair[1] as num).toInt();
+    if (gi < groups.length && si < groups[gi].streams.length) ranked.add(groups[gi].streams[si]);
+  }
+  return FoundStreams(groups, ranked, true);
+}

@@ -176,6 +176,8 @@ class DownloadManager extends ChangeNotifier {
     required String type,
     required MetaDetail meta,
     Episode? episode,
+    /// Ranked streams from elsewhere (your server); otherwise asks the addons here.
+    Future<List<StreamItem>> Function()? find,
   }) async {
     final videoId = episode?.id ?? meta.id;
     final existing = find(videoId);
@@ -184,12 +186,16 @@ class DownloadManager extends ChangeNotifier {
     }
     if (existing != null) items.remove(existing);
 
-    final results = await Future.wait(addons.streams(manifests, type, videoId));
-    final ordered = [
-      for (final m in manifests)
-        ...results.where((r) => r.addon.transportUrl == m.transportUrl).expand((r) => r.streams),
-    ];
-    final best = rankStreams(ordered, prefs, prefer: prefer).firstOrNull;
+    StreamItem? best;
+    if (find != null) best = (await find()).firstOrNull;
+    if (best == null) {
+      final results = await Future.wait(addons.streams(manifests, type, videoId));
+      final ordered = [
+        for (final m in manifests)
+          ...results.where((r) => r.addon.transportUrl == m.transportUrl).expand((r) => r.streams),
+      ];
+      best = rankStreams(ordered, prefs, prefer: prefer).firstOrNull;
+    }
     if (best == null) return 'No downloadable stream found';
 
     var ext = '.mkv';

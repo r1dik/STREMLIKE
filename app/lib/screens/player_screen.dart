@@ -15,6 +15,7 @@ import '../languages.dart';
 import '../models.dart';
 import '../settings.dart';
 import '../skip_service.dart';
+import '../stream_finder.dart';
 import '../stream_picker.dart';
 import '../watch_sync.dart';
 import '../widgets/poster.dart';
@@ -966,10 +967,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// same release as this one). Also warms up the best link so it starts fast.
   Future<List<StreamItem>> _fetchNext(Episode next) async {
     try {
-      final results = await Future.wait(app.addons.streams(app.manifests, a.type, next.id));
-      final ranked = rankStreams(results.expand((r) => r.streams).toList(),
-          app.pickPrefsFor(a.metaId),
-          prefer: ReleaseMemory.of(_current));
+      final ranked = (await findStreams(app,
+              type: a.type, videoId: next.id, metaId: a.metaId, prefer: ReleaseMemory.of(_current)))
+          .ranked;
       final best = ranked.firstOrNull;
       if (best?.url != null && best!.url!.startsWith('http')) {
         final client = http.Client();

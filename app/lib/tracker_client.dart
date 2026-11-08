@@ -147,6 +147,34 @@ class TrackerClient {
     return (r as Map)['updated_at']?.toString();
   }
 
+  /// What this tracker can do, e.g. ['profiles', 'brain'].
+  Future<List<String>> features() async {
+    final r = await _get('/health');
+    return r is Map && r['features'] is List ? [for (final f in r['features'] as List) '$f'] : const [];
+  }
+
+  /// Streams found and ranked by the server with this profile's settings.
+  Future<Map<String, dynamic>> brainStreams(String type, String videoId,
+      {String? metaId, required int maxHeight, String? preferBinge, String? preferGroup, int? preferHeight}) async {
+    final r = await _http
+        .get(
+            _u('/brain/streams', {
+              'type': type,
+              'id': videoId,
+              if (metaId != null) 'meta_id': metaId,
+              'max_height': '$maxHeight',
+              if (preferBinge != null) 'prefer_binge': preferBinge,
+              if (preferGroup != null) 'prefer_group': preferGroup,
+              if (preferHeight != null) 'prefer_height': '$preferHeight',
+            }),
+            headers: _headers)
+        // Addons can take up to 25s each; they're asked in parallel.
+        .timeout(const Duration(seconds: 40));
+    final j = _decode(r);
+    if (j is! Map) throw Exception('Server has no stream finder');
+    return Map<String, dynamic>.from(j);
+  }
+
   // ---------------- profiles ----------------
 
   Future<Map<String, dynamic>> me() async {

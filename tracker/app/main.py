@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, func, inspect, select, text
 from sqlalchemy.orm import Session
 
+from . import brain
 from .db import Base, SessionLocal, engine, get_db
 from .models import (OWNER_ID, HistoryItem, LibraryItem, Progress, SkipSegment, SyncedSettings, User,
                      utcnow)
@@ -63,7 +64,7 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="Media Tracker", version="2.0.0", lifespan=lifespan)
+app = FastAPI(title="Media Tracker", version="2.1.0", lifespan=lifespan)
 bearer = HTTPBearer(auto_error=False)
 
 
@@ -194,7 +195,7 @@ def find_progress(db: Session, uid: int, video_id: str) -> Progress | None:
 
 @app.get("/health")
 def health():
-    return {"ok": True}
+    return {"ok": True, "features": ["profiles", "brain"]}
 
 
 @app.put("/progress")
@@ -413,6 +414,31 @@ def find_settings(db: Session, uid: int, name: str) -> SyncedSettings | None:
     return db.scalars(
         select(SyncedSettings).where(SyncedSettings.user_id == uid, SyncedSettings.name == name)
     ).first()
+
+
+@app.get("/brain/streams")
+async def brain_streams(
+    user: CurrentUser,
+    type: MediaType,
+    id: Annotated[str, Query(min_length=1, max_length=256)],
+    meta_id: Annotated[str | None, Query(max_length=128)] = None,
+    max_height: Annotated[int, Query(ge=240, le=4320)] = 1080,
+    prefer_binge: Annotated[str | None, Query(max_length=256)] = None,
+    prefer_group: Annotated[str | None, Query(max_length=64)] = None,
+    prefer_height: Annotated[int | None, Query()] = None,
+    db: Session = Depends(get_db),
+):
+    """Ask this profile's addons for streams and rank them with its
+    languages, quality rules and the release it used last time. The device
+    only says how tall its screen is."""
+    row = find_settings(db, user.id, "app")
+    settings = json.loads(row.data) if row else {}
+    if not isinstance(settings, dict):
+        settings = {}
+    prefer = None
+    if prefer_binge or prefer_group:
+        prefer = {"b": prefer_binge, "g": prefer_group, "h": prefer_height}
+    return await brain.find_streams(settings, type, id, meta_id, max_height, prefer)
 
 
 @app.get("/settings/{name}")

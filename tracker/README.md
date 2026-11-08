@@ -47,6 +47,13 @@ is the main one; data recorded before profiles existed is moved there.
 Pick a profile by sending `X-Profile: <id>` with each request (no header =
 profile 1).
 
+## Stream finding
+
+The app can let the server ask your addons for streams and pick the best one
+(Settings → "Let my server find and pick streams"). It uses the profile's synced
+settings, so every device gets the same picks; the device only sends how tall its
+screen is. Video still plays straight from your debrid, not through the server.
+
 ## Auth
 
 Every endpoint except `/health` needs:
@@ -87,6 +94,7 @@ explicitly alongside `video_id`.
 | `DELETE` | `/skips/{id}` | Remove a saved skip. |
 | `GET` / `PUT` | `/settings/{name}` | App settings shared between your devices. Body for PUT: `{"data": {...}}`. |
 | `GET` | `/library?type=movie\|series` | Saved titles. |
+| `GET` | `/brain/streams?type=&id=&meta_id=&max_height=` | Ask this profile's addons for streams and rank them with its languages, quality rules and last release. Returns `addons` (per addon) and `ranked` (`[addon, stream]` pairs, best first). |
 | `GET` / `PATCH` | `/me` | The current profile; rename it. |
 | `GET` | `/users` | All profiles. |
 | `POST` | `/users` | Add a profile: `{"name": "Sam"}`. |

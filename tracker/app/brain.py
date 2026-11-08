@@ -1,0 +1,366 @@
+"""The "brain": finds streams with a profile's addons and ranks them with
+that profile's preferences, so every device (PC, phone, Fire TV) gets the
+same picks without doing the work itself.
+
+The ranking mirrors app/lib/stream_picker.dart.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import time
+from dataclasses import dataclass
+from typing import Any
+from urllib.parse import quote
+
+import httpx
+
+# ---------------------------------------------------------------- languages
+
+# (code, iso codes, names) - same list as app/lib/languages.dart
+LANGUAGES: list[tuple[str, list[str], list[str]]] = [
+    ("eng", ["eng", "en"], ["english"]),
+    ("jpn", ["jpn", "ja", "jp"], ["japanese", "日本語"]),
+    ("spa", ["spa", "es"], ["spanish", "español", "espanol", "castellano"]),
+    ("spa-la", ["es-419", "es-mx", "es-la"], ["latino", "latin american", "latinoamericano"]),
+    ("fre", ["fre", "fra", "fr"], ["french", "français", "francais"]),
+    ("ger", ["ger", "deu", "de"], ["german", "deutsch"]),
+    ("ita", ["ita", "it"], ["italian", "italiano"]),
+    ("por", ["por", "pt"], ["portuguese", "português", "portugues"]),
+    ("por-br", ["pt-br"], ["brazilian", "brasil", "brazil"]),
+    ("rus", ["rus", "ru"], ["russian", "русский"]),
+    ("kor", ["kor", "ko"], ["korean", "한국어"]),
+    ("chi", ["chi", "zho", "zh"], ["chinese", "mandarin", "中文"]),
+    ("hin", ["hin", "hi"], ["hindi"]),
+    ("ara", ["ara", "ar"], ["arabic"]),
+    ("pol", ["pol", "pl"], ["polish", "polski"]),
+    ("dut", ["dut", "nld", "nl"], ["dutch", "nederlands"]),
+    ("tur", ["tur", "tr"], ["turkish", "türkçe"]),
+    ("swe", ["swe", "sv"], ["swedish", "svenska"]),
+    ("tha", ["tha", "th"], ["thai"]),
+    ("vie", ["vie", "vi"], ["vietnamese"]),
+    ("ind", ["ind", "id"], ["indonesian"]),
+]
+
+FLAGS = {
+    "🇬🇧": "eng", "🇺🇸": "eng", "🇯🇵": "jpn", "🇪🇸": "spa", "🇲🇽": "spa-la",
+    "🇫🇷": "fre", "🇩🇪": "ger", "🇮🇹": "ita", "🇵🇹": "por", "🇧🇷": "por-br",
+    "🇷🇺": "rus", "🇰🇷": "kor", "🇨🇳": "chi", "🇹🇼": "chi", "🇮🇳": "hin",
+    "🇸🇦": "ara", "🇵🇱": "pol", "🇳🇱": "dut", "🇹🇷": "tur", "🇸🇪": "swe",
+    "🇹🇭": "tha", "🇻🇳": "vie", "🇮🇩": "ind",
+}
+
+_LATIN = re.compile(r"^[a-z ]+$")
+
+
+def _text_parts(s: dict) -> list[str]:
+    hints = s.get("behaviorHints") or {}
+    return [str(x) for x in (s.get("name"), s.get("title"), s.get("description"), hints.get("filename")) if x]
+
+
+@dataclass
+class StreamInfo:
+    height: int | None
+    hevc: bool
+    av1: bool
+    hdr: bool
+    dolby_vision: bool
+    uncached: bool
+
+    @property
+    def dolby_vision_only(self) -> bool:
+        return self.dolby_vision and not self.hdr
+
+
+def parse_info(s: dict) -> StreamInfo:
+    t = " ".join(_text_parts(s)).lower()
+
+    def has(p: str) -> bool:
+        return re.search(p, t) is not None
+
+    height = None
+    if has(r"2160p|\b4k\b|\buhd\b"):
+        height = 2160
+    elif has(r"1440p|\b2k\b"):
+        height = 1440
+    elif has(r"1080p|\bfhd\b"):
+        height = 1080
+    elif has(r"720p|\bhd\b"):
+        height = 720
+    elif has(r"576p|480p|\bsd\b"):
+        height = 480
+    return StreamInfo(
+        height=height,
+        hevc=has(r"hevc|x265|h\.?265"),
+        av1=has(r"\bav1\b"),
+        hdr=has(r"hdr"),
+        dolby_vision=has(r"\bdv\b|dolby ?vision|\bdovi\b"),
+        uncached="⏳" in t or has(r"uncached|not cached|\[download\]"),
+    )
+
+
+@dataclass
+class StreamLanguages:
+    audio: set[str]
+    multi_audio: bool
+    subs: set[str]
+    multi_subs: bool
+
+    @staticmethod
+    def _same(a: str, b: str) -> bool:
+        return a.split("-")[0] == b.split("-")[0]
+
+    def audio_score(self, pref: str) -> int:
+        """2 = has your language, 1 = not stated / multi, 0 = only others."""
+        if not pref:
+            return 1
+        if any(a == pref or self._same(a, pref) for a in self.audio):
+            return 2
+        if not self.audio or self.multi_audio:
+            return 1
+        return 0
+
+    def sub_score(self, pref: str) -> int:
+        if not pref or pref == "off":
+            return 1
+        if any(self._same(x, pref) for x in self.subs) or self.multi_subs:
+            return 2
+        return 1
+
+
+def parse_languages(s: dict) -> StreamLanguages:
+    raw = " \n ".join(_text_parts(s))
+    lower = raw.lower()
+    audio: set[str] = set()
+    subs: set[str] = set()
+
+    for code, codes, names in LANGUAGES:
+        words = [n for n in names if _LATIN.match(n)] + [c.upper() for c in codes if len(c) == 3]
+        for w in words:
+            is_code = w == w.upper()
+            esc = re.escape(w)
+            if is_code:
+                sub = re.compile(f"(?<![A-Za-z]){esc}[ ._-]?[Ss][Uu][Bb]")
+                word = re.compile(f"(?<![A-Za-z]){esc}(?![A-Za-z])")
+                hay = raw
+            else:
+                sub = re.compile(f"(?<![a-z]){esc}[ ._-]?(sub|subs|subbed|subtitles?)(?![a-z])")
+                word = re.compile(f"(?<![a-z]){esc}(?![a-z])")
+                hay = lower
+            if sub.search(hay):
+                subs.add(code)
+                if len(word.findall(hay)) > len(sub.findall(hay)):
+                    audio.add(code)
+            elif word.search(hay):
+                audio.add(code)
+        for n in names:
+            if not _LATIN.match(n) and n in lower:
+                audio.add(code)
+    for flag, code in FLAGS.items():
+        if flag in raw:
+            audio.add(code)
+    if re.search(r"(?<![a-z])esubs?(?![a-z])", lower):
+        subs.add("eng")
+
+    multi_subs = re.search(r"multi(?:ple)?[ ._-]?sub", lower) is not None
+    multi_audio = (
+        re.search(r"multi[ ._-]?audio", lower) is not None
+        or re.search(r"(?<![a-z])multi(?![ ._-]?subs?)(?![a-z])", lower) is not None
+    )
+    if not audio:
+        if re.search(r"dual[ ._-]?audio", lower):
+            audio.update(["eng", "jpn"])
+        if re.search(r"(?<![a-z])(dub|dubbed|english dub)(?![a-z])", lower):
+            audio.add("eng")
+    if not subs and re.search(r"(?<![a-z])(sub|subbed)(?![a-z])", lower):
+        subs.add("eng")
+    return StreamLanguages(audio, multi_audio, subs, multi_subs)
+
+
+def release_group(s: dict) -> str | None:
+    hints = s.get("behaviorHints") or {}
+    for text in (hints.get("filename"), s.get("title"), s.get("description")):
+        if not text:
+            continue
+        line = str(text).split("\n")[0].strip()
+        m = re.match(r"^\[([^\]]{2,30})\]", line)
+        if m:
+            return m.group(1).strip()
+        m = re.search(r"-([A-Za-z0-9]{2,15})(?:\.(?:mkv|mp4|avi|m4v|webm|ts))?$", line)
+        if m:
+            return m.group(1)
+    return None
+
+
+def affinity(s: dict, memory: dict | None) -> int:
+    """3 = same source (bingeGroup), 2 = same group and quality, 1 = same group."""
+    if not memory:
+        return 0
+    binge = (s.get("behaviorHints") or {}).get("bingeGroup")
+    if memory.get("b") and binge == memory.get("b"):
+        return 3
+    g, want = release_group(s), memory.get("g")
+    if not want or not g or g.lower() != str(want).lower():
+        return 0
+    return 2 if parse_info(s).height == memory.get("h") else 1
+
+
+@dataclass
+class Prefs:
+    max_height: int = 1080
+    avoid_dv_only: bool = True
+    skip_uncached: bool = True
+    audio: str = ""
+    subs: str = ""
+
+
+def rank(streams: list[dict], prefs: Prefs, memory: dict | None = None) -> list[int]:
+    """Indexes of playable streams, best first (same rules as the app)."""
+    keys = []
+    for i, s in enumerate(streams):
+        if not s.get("url"):
+            continue
+        info = parse_info(s)
+        lang = parse_languages(s)
+        audio = lang.audio_score(prefs.audio)
+        if prefs.skip_uncached and info.uncached:
+            group = 9
+        elif audio == 0:
+            group = 5
+        elif prefs.avoid_dv_only and info.dolby_vision_only:
+            group = 2
+        elif info.height is not None and info.height > prefs.max_height:
+            group = 1
+        else:
+            group = 0
+        keys.append(((group, -audio, -affinity(s, memory), -lang.sub_score(prefs.subs), i), i))
+    keys.sort()
+    return [i for _, i in keys]
+
+
+# ---------------------------------------------------------------- settings
+
+
+def _decode(v: Any, default: Any) -> Any:
+    """Settings are stored the way the app keeps them: some values are JSON
+    text inside the JSON."""
+    if v is None:
+        return default
+    if isinstance(v, str) and v[:1] in "[{":
+        try:
+            return json.loads(v)
+        except ValueError:
+            return default
+    return v
+
+
+def profile_setup(settings: dict, meta_id: str | None, max_height: int) -> tuple[list[str], Prefs, dict | None]:
+    addons = [str(u) for u in _decode(settings.get("addonUrls"), []) if u]
+    show = (_decode(settings.get("showLangs"), {}) or {}).get(meta_id or "", {}) or {}
+    releases = _decode(settings.get("releaseMemory"), {}) or {}
+    prefs = Prefs(
+        max_height=max_height,
+        avoid_dv_only=settings.get("avoidDvOnly", True) is not False,
+        skip_uncached=settings.get("skipUncached", True) is not False,
+        audio=str(show.get("a", settings.get("audioLang") or "")),
+        subs=str(show.get("s", settings.get("subtitleLang") or "")),
+    )
+    return addons, prefs, releases.get(meta_id or "") if meta_id else None
+
+
+# ---------------------------------------------------------------- addons
+
+_client: httpx.AsyncClient | None = None
+_manifests: dict[str, tuple[float, dict]] = {}
+MANIFEST_TTL = 600
+
+
+def client() -> httpx.AsyncClient:
+    global _client
+    if _client is None:
+        _client = httpx.AsyncClient(timeout=25, follow_redirects=True, headers={"User-Agent": "MediaTracker"})
+    return _client
+
+
+def normalize_url(u: str) -> str:
+    u = u.strip()
+    if u.startswith("stremio://"):
+        u = "https://" + u[10:]
+    if not u.startswith("http"):
+        u = "https://" + u
+    if not u.endswith("/manifest.json"):
+        u = u.rstrip("/") + "/manifest.json"
+    return u
+
+
+async def manifest(url: str) -> dict:
+    now = time.monotonic()
+    hit = _manifests.get(url)
+    if hit and now - hit[0] < MANIFEST_TTL:
+        return hit[1]
+    r = await client().get(url)
+    r.raise_for_status()
+    m = r.json()
+    _manifests[url] = (now, m)
+    return m
+
+
+def supports(m: dict, resource: str, type_: str, id_: str) -> bool:
+    for r in m.get("resources") or []:
+        name = r if isinstance(r, str) else (r or {}).get("name")
+        if name != resource:
+            continue
+        types = (None if isinstance(r, str) else r.get("types")) or m.get("types") or []
+        prefixes = (None if isinstance(r, str) else r.get("idPrefixes"))
+        if prefixes is None:
+            prefixes = m.get("idPrefixes")
+        if types and type_ not in types:
+            return False
+        if not prefixes:
+            return True
+        return any(id_.startswith(p) for p in prefixes)
+    return False
+
+
+async def _addon_streams(url: str, type_: str, video_id: str) -> dict | None:
+    try:
+        m = await manifest(url)
+    except Exception as e:  # noqa: BLE001 - report any addon failure
+        return {"addon": url, "streams": [], "error": f"Couldn't load addon: {e}"}
+    if not supports(m, "stream", type_, video_id):
+        return None
+    name = m.get("name") or m.get("id") or url
+    base = url[: -len("/manifest.json")]
+    try:
+        r = await client().get(f"{base}/stream/{type_}/{quote(video_id, safe='')}.json")
+        r.raise_for_status()
+        streams = [s for s in (r.json().get("streams") or []) if isinstance(s, dict)]
+        return {"addon": name, "streams": streams, "error": None}
+    except Exception as e:  # noqa: BLE001
+        return {"addon": name, "streams": [], "error": str(e) or type(e).__name__}
+
+
+async def find_streams(settings: dict, type_: str, video_id: str, meta_id: str | None, max_height: int,
+                       prefer: dict | None = None) -> dict:
+    """prefer: {"b", "g", "h"} release to stick to (e.g. the episode playing
+    now), instead of the one saved for the show."""
+    addons, prefs, memory = profile_setup(settings, meta_id, max_height)
+    if prefer:
+        memory = prefer
+    results = await asyncio.gather(*(_addon_streams(normalize_url(u), type_, video_id) for u in addons))
+    groups = [r for r in results if r is not None]
+    flat: list[tuple[int, int]] = []
+    all_streams: list[dict] = []
+    for gi, g in enumerate(groups):
+        for si, s in enumerate(g["streams"]):
+            flat.append((gi, si))
+            all_streams.append(s)
+    order = rank(all_streams, prefs, memory)
+    return {
+        "addons": groups,
+        # [addon index, stream index] pairs, best first
+        "ranked": [list(flat[i]) for i in order],
+        "prefs": {"audio": prefs.audio, "subs": prefs.subs, "max_height": prefs.max_height},
+    }

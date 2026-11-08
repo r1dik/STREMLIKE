@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../addon_client.dart';
 import '../models.dart';
 import '../settings.dart';
+import '../stream_finder.dart';
 import '../stream_picker.dart';
 import '../widgets/poster.dart';
 import 'player_screen.dart';
@@ -37,6 +38,8 @@ class _StreamsScreenState extends State<StreamsScreen> {
   int _pending = 0;
 
   StreamItem? _best;
+  /// Best first; null until every addon has answered.
+  List<StreamItem>? _ranked;
   int? _countdown; // seconds left before auto-play, null when not counting
   Timer? _timer;
   bool _autoHandled = false; // auto-play only once per visit
@@ -53,6 +56,20 @@ class _StreamsScreenState extends State<StreamsScreen> {
       });
       _maybeAutoPlay();
     });
+    if (app.usingServerBrain) {
+      // Your server asks the addons and picks, with your profile's settings.
+      _pending = 1;
+      findStreams(app, type: widget.type, videoId: widget.videoId, metaId: widget.metaId).then((f) {
+        if (!mounted) return;
+        setState(() {
+          _results.addAll(f.byAddon);
+          _ranked = f.ranked;
+          _pending = 0;
+        });
+        _maybeAutoPlay();
+      });
+      return;
+    }
     final futures = app.addons.streams(app.manifests, widget.type, widget.videoId);
     _pending = futures.length;
     for (final f in futures) {
@@ -74,19 +91,13 @@ class _StreamsScreenState extends State<StreamsScreen> {
   }
 
   /// Results in the order your addons are listed in Settings.
-  List<AddonStreams> get _ordered {
-    int rank(AddonStreams r) {
-      final i = app.manifests.indexWhere((m) => m.transportUrl == r.addon.transportUrl);
-      return i < 0 ? 999 : i;
-    }
-
-    return [..._results]..sort((a, b) => rank(a).compareTo(rank(b)));
-  }
+  List<AddonStreams> get _ordered => sortByAddonOrder(app, _results);
 
   void _maybeAutoPlay() {
     if (_pending > 0 || !_metaDone) return;
-    _best = pickBestStream(_ordered.expand((r) => r.streams).toList(), app.pickPrefsFor(widget.metaId),
+    _ranked ??= rankStreams(_ordered.expand((r) => r.streams).toList(), app.pickPrefsFor(widget.metaId),
         prefer: app.releaseFor(widget.metaId));
+    _best = _ranked!.firstOrNull;
     if (_autoHandled || _best == null || !app.autoPlayBest || !widget.allowAutoPlay) {
       setState(() {});
       return;
@@ -122,8 +133,7 @@ class _StreamsScreenState extends State<StreamsScreen> {
           videoId: widget.videoId,
           meta: _meta,
           stream: s,
-          alternatives: rankStreams(_ordered.expand((r) => r.streams).toList(), app.pickPrefsFor(widget.metaId),
-              prefer: app.releaseFor(widget.metaId)),
+          alternatives: _ranked ?? const [],
         ),
       ),
     ));

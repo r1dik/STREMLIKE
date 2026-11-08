@@ -8,6 +8,7 @@ import 'addon_client.dart';
 import 'downloads.dart';
 import 'models.dart';
 import 'profiles.dart';
+import 'stream_finder.dart';
 import 'stream_picker.dart';
 import 'tracker_client.dart';
 
@@ -81,6 +82,14 @@ class AppState extends ChangeNotifier {
   bool avoidDvOnly = true;
   bool skipUncached = true;
   bool syncSettings = true;
+  /// Let the tracker find and pick streams (needs a tracker that has it).
+  bool serverBrain = true;
+  /// Features the connected tracker reported.
+  List<String> trackerFeatures = const [];
+  /// True when stream finding will happen on the server right now.
+  bool get usingServerBrain =>
+      serverBrain && syncSettings && tracker != null && trackerFeatures.contains('brain') &&
+      pendingRemoteSettings == null;
   /// Settings found on your server the first time this device connects;
   /// the app asks whether to use them or keep this device's.
   Map<String, dynamic>? pendingRemoteSettings;
@@ -119,6 +128,7 @@ class AppState extends ChangeNotifier {
   Future<void> _loadPrefs() async {
     final p = await SharedPreferences.getInstance();
     syncSettings = p.getBool(_kSyncOn) ?? true;
+    serverBrain = p.getBool('serverBrain') ?? true;
     profileId = p.getInt('profileId') ?? 1;
     try {
       profiles = (jsonDecode(p.getString('profileList') ?? '[]') as List)
@@ -333,6 +343,11 @@ class AppState extends ChangeNotifier {
         type: meta.type,
         meta: meta,
         episode: episode,
+        find: usingServerBrain
+            ? () async => (await findStreams(this,
+                    type: meta.type, videoId: episode?.id ?? meta.id, metaId: meta.id))
+                .ranked
+            : null,
       );
 
   Future<void> setAnilistClientId(String v) async {
@@ -481,6 +496,12 @@ class AppState extends ChangeNotifier {
     pendingRemoteSettings = null;
     await pushSettings(force: true);
     super.notifyListeners();
+  }
+
+  Future<void> setServerBrain(bool v) async {
+    serverBrain = v;
+    (await SharedPreferences.getInstance()).setBool('serverBrain', v);
+    notifyListeners();
   }
 
   Future<void> setSyncSettings(bool v) async {
@@ -688,6 +709,9 @@ class AppState extends ChangeNotifier {
   Future<void> refreshProfiles() async {
     final t = tracker;
     if (t == null) return;
+    try {
+      trackerFeatures = await t.features();
+    } catch (_) {}
     List<Map<String, dynamic>> list;
     try {
       list = await t.profiles();

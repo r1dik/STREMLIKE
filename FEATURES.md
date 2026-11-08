@@ -96,6 +96,8 @@ Everything Stream Player can do (Windows app + self-hosted tracker).
   the next one is tried automatically, keeping your place.
 - Switch-stream button in the player, and a **Choose a stream** card if every stream fails.
 
+- Your server can find and pick streams for every device (Settings → Let my server find and pick streams), using each profile's settings; the app falls back to doing it itself if the server can't be reached
+
 ## Player
 
 - Resumes where you stopped. Progress saves every 15 seconds; 90% watched counts
