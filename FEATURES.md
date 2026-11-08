@@ -145,6 +145,14 @@ Everything Stream Player can do (Windows app + self-hosted tracker).
 - **New-episode alerts**: Windows notifications for shows you follow, while the app
   is running or in the tray.
 
+## Profiles and friends
+- Everyone gets their own history, Continue Watching, library, watched marks and settings (addons, languages, AniList and so on)
+- "Who's watching?" picker on start (can be turned off) and a profile button at the top of the sidebar to switch
+- Server owner invites people from Settings → People: makes a login and an invite code (SP1-…) to send them
+- Friends paste the code in Settings → People → Add profile; owner can rename, make a new code or remove anyone and see when they were last on
+- New profile: copy this device's addons and settings, or start fresh
+- Intro/outro skip times stay shared between everyone
+
 ## Server (tracker)
 
 - Runs in Docker on your server; set up with a double-click on `setup.bat`.
