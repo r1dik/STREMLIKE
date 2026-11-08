@@ -21,3 +21,62 @@ jobs:
       - run: python -m pytest -q
       - name: Docker build
         run: docker build -t media-tracker .
+
+  upgrade:
+    # Old tracker with data on real Postgres, then the new one on top.
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: tracker
+          POSTGRES_PASSWORD: pw
+          POSTGRES_DB: tracker
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U tracker" --health-interval 5s --health-retries 10
+    env:
+      API_TOKEN: test-token-1234567890
+      DATABASE_URL: postgresql://tracker:pw@localhost:5432/tracker
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r tracker/requirements.txt
+      - name: Old tracker with some data
+        run: |
+          git worktree add /tmp/old 42ca956
+          cd /tmp/old/tracker
+          uvicorn app.main:app --port 8081 > /tmp/old.log 2>&1 &
+          sleep 6
+          H="Authorization: Bearer $API_TOKEN"
+          curl -sf -X PUT localhost:8081/progress -H "$H" -H 'Content-Type: application/json' -d '{"video_id":"tt1:1:2","type":"series","position":100,"duration":1400}'
+          curl -sf -X PUT localhost:8081/library/tt1 -H "$H" -H 'Content-Type: application/json' -d '{"type":"series","title":"Show"}'
+          curl -sf -X POST localhost:8081/history -H "$H" -H 'Content-Type: application/json' -d '{"video_id":"tt1:1:1","type":"series"}'
+          curl -sf -X PUT localhost:8081/settings/app -H "$H" -H 'Content-Type: application/json' -d '{"data":{"audioLang":"eng"}}'
+          curl -sf -X PUT localhost:8081/skips/tt1 -H "$H" -H 'Content-Type: application/json' -d '{"kind":"intro","start":5,"end":90}'
+          kill %1 || true
+          cat /tmp/old.log | tail -5
+      - name: New tracker starts and keeps the data
+        working-directory: tracker
+        run: |
+          uvicorn app.main:app --port 8080 > /tmp/new.log 2>&1 &
+          sleep 8
+          cat /tmp/new.log
+          H="Authorization: Bearer $API_TOKEN"
+          curl -sf localhost:8080/health
+          curl -sf localhost:8080/me -H "$H"; echo
+          curl -sf localhost:8080/continue-watching -H "$H" | tee /dev/stderr | grep -q tt1
+          curl -sf localhost:8080/library -H "$H" | grep -q tt1
+          curl -sf localhost:8080/settings/app -H "$H" | grep -q eng
+          curl -sf localhost:8080/users -H "$H"; echo
+          curl -sf -X POST localhost:8080/users -H "$H" -H 'Content-Type: application/json' -d '{"name":"Kid"}'; echo
+          curl -sf "localhost:8080/brain/streams?type=movie&id=tt1" -H "$H"; echo
+          # Restart: must not migrate twice or crash
+          kill %1; sleep 2
+          uvicorn app.main:app --port 8080 > /tmp/new2.log 2>&1 &
+          sleep 6
+          cat /tmp/new2.log
+          curl -sf localhost:8080/continue-watching -H "$H"
