@@ -76,6 +76,10 @@ jobs:
           $global:LASTEXITCODE = 0
 
       - name: Build
+        env:
+          # webview_windows (trailers) still uses <experimental/coroutine>,
+          # which new Visual Studio versions reject unless this is set.
+          CL: /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
         run: flutter build windows --release --build-name 0.1.${{ github.run_number }} --build-number ${{ github.run_number }} --dart-define=BUILD_NUMBER=${{ github.run_number }} --dart-define=REPO=${{ github.repository }}
 
       - name: Package
