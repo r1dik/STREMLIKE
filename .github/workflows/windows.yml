@@ -41,45 +41,74 @@ jobs:
       - name: Check code
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
-      # The video engine downloads two archives from GitHub while building.
-      # Keep a saved copy and retry, so a brief GitHub hiccup can't fail a build.
+      # The video engine (media_kit) downloads archives from GitHub while
+      # building. Read exactly which ones from the installed package, keep a
+      # saved copy and retry, so a brief GitHub hiccup can't fail a build.
+      - name: Find video engine files
+        id: natives_list
+        run: |
+          $pc = Get-Content .dart_tool/package_config.json -Raw | ConvertFrom-Json
+          $pkg = $pc.packages | Where-Object { $_.name -eq 'media_kit_libs_windows_video' }
+          $root = ([Uri]$pkg.rootUri).LocalPath
+          $cm = Get-Content (Join-Path $root 'windows/CMakeLists.txt') -Raw
+          $vars = @{}
+          foreach ($m in [regex]::Matches($cm, 'set\((\w+)\s+"([^"]*)"\)')) {
+            $k = $m.Groups[1].Value; $v = $m.Groups[2].Value
+            # Prefer the x64 build where the file lists more than one architecture.
+            if (-not $vars.ContainsKey($k) -or ($k -eq 'LIBMPV' -and $v -match 'x86_64')) { $vars[$k] = $v }
+          }
+          # The MD5 that belongs with the chosen libmpv archive.
+          if ($vars['LIBMPV']) {
+            $i = $cm.IndexOf('"' + $vars['LIBMPV'] + '"')
+            $m = [regex]::Match($cm.Substring($i), 'set\(LIBMPV_MD5\s+"([0-9a-fA-F]{32})"\)')
+            if ($m.Success) { $vars['LIBMPV_MD5'] = $m.Groups[1].Value }
+          }
+          $files = @()
+          foreach ($k in @($vars.Keys)) {
+            if ($k -notmatch '^(.*)_URL$') { continue }
+            $prefix = $Matches[1]
+            $url = [regex]::Replace($vars[$k], '\$\{(\w+)\}', { param($x) $vars[$x.Groups[1].Value] })
+            $md5 = $vars[$prefix + '_MD5']
+            if (-not $md5) { continue }
+            $files += @{ name = ($url -split '/')[-1]; url = $url; md5 = $md5.ToLower() }
+          }
+          $files | ForEach-Object { Write-Host "$($_.name)  $($_.md5)  $($_.url)" }
+          $json = ConvertTo-Json @($files) -Compress
+          "files=$json" >> $env:GITHUB_OUTPUT
+          "key=media-kit-natives-$((($files | ForEach-Object { $_.md5 }) -join '-'))" >> $env:GITHUB_OUTPUT
+
       - name: Restore video engine files
         id: natives
         uses: actions/cache/restore@v4
         with:
           path: app/build/windows/x64/*.7z
-          key: media-kit-natives-20241021-angle-v1.0.1
+          key: ${{ steps.natives_list.outputs.key }}
 
       - name: Fetch video engine files (with retries)
         id: fetch
+        env:
+          FILES: ${{ steps.natives_list.outputs.files }}
         run: |
           $dir = "build/windows/x64"
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
-          $files = @(
-            @{ name = "ANGLE.7z"; md5 = "e866f13e8d552348058afaafe869b1ed";
-               url = "https://github.com/alexmercerind/flutter-windows-ANGLE-OpenGL-ES/releases/download/v1.0.1/ANGLE.7z" },
-            @{ name = "mpv-dev-x86_64-20241021-git-0f78584.7z"; md5 = "6ecf18e85b093c3f7edb16f3ee6603f3";
-               url = "https://github.com/media-kit/libmpv-win32-video-cmake/releases/download/20241021/mpv-dev-x86_64-20241021-git-0f78584.7z" }
-          )
+          $files = $env:FILES | ConvertFrom-Json
+          function Good($f) {
+            $path = Join-Path $dir $f.name
+            return (Test-Path $path) -and ((Get-FileHash $path -Algorithm MD5).Hash.ToLower() -eq $f.md5)
+          }
           foreach ($f in $files) {
             $path = Join-Path $dir $f.name
             for ($i = 1; $i -le 12; $i++) {
-              if ((Test-Path $path) -and ((Get-FileHash $path -Algorithm MD5).Hash.ToLower() -eq $f.md5)) {
-                Write-Host "$($f.name): ok"; break
-              }
+              if (Good $f) { Write-Host "$($f.name): ok"; break }
               Write-Host "$($f.name): downloading (try $i)"
               try { Invoke-WebRequest -Uri $f.url -OutFile $path -TimeoutSec 300 } catch { Write-Host $_ }
-              if (-not ((Test-Path $path) -and ((Get-FileHash $path -Algorithm MD5).Hash.ToLower() -eq $f.md5))) {
+              if (-not (Good $f)) {
                 Remove-Item $path -ErrorAction SilentlyContinue
                 Start-Sleep -Seconds ([Math]::Min(15 * $i, 90))
               }
             }
           }
-          $all = $true
-          foreach ($f in $files) {
-            $path = Join-Path $dir $f.name
-            if (-not ((Test-Path $path) -and ((Get-FileHash $path -Algorithm MD5).Hash.ToLower() -eq $f.md5))) { $all = $false }
-          }
+          $all = @($files | Where-Object { -not (Good $_) }).Count -eq 0
           "ok=$($all.ToString().ToLower())" >> $env:GITHUB_OUTPUT
           $global:LASTEXITCODE = 0
 
@@ -90,7 +119,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: app/build/windows/x64/*.7z
-          key: media-kit-natives-20241021-angle-v1.0.1
+          key: ${{ steps.natives_list.outputs.key }}
 
       - name: Build
         env:
