@@ -39,10 +39,13 @@ docker exec media-tracker-db pg_dump -U tracker tracker > tracker-backup.sql
 
 ## Profiles
 
-Everyone has their own history, Continue Watching, library and settings. Skip
-times you mark are shared. The token in `.env` (`API_TOKEN`) is the **owner**;
-the owner creates logins for friends from the app (Settings → People). Data
-recorded before profiles existed is moved to the owner automatically.
+Everyone in the house can have their own profile with its own history,
+Continue Watching, library and settings, all under the one login (`API_TOKEN`).
+Skip times are shared. Add profiles in the app (Settings → Profiles). Profile 1
+is the main one; data recorded before profiles existed is moved there.
+
+Pick a profile by sending `X-Profile: <id>` with each request (no header =
+profile 1).
 
 ## Auth
 
@@ -84,11 +87,10 @@ explicitly alongside `video_id`.
 | `DELETE` | `/skips/{id}` | Remove a saved skip. |
 | `GET` / `PUT` | `/settings/{name}` | App settings shared between your devices. Body for PUT: `{"data": {...}}`. |
 | `GET` | `/library?type=movie\|series` | Saved titles. |
-| `GET` / `PATCH` | `/me` | Who this login is; rename yourself. |
-| `GET` | `/users` | Everyone with a login (owner only). |
-| `POST` | `/users` | Create a login for a friend: `{"name": "Sam"}`. Returns their token once (owner only). |
-| `POST` | `/users/{id}/token` | New token for someone; the old one stops working (owner only). |
-| `PATCH` / `DELETE` | `/users/{id}` | Rename, or remove someone and all their data (owner only). |
+| `GET` / `PATCH` | `/me` | The current profile; rename it. |
+| `GET` | `/users` | All profiles. |
+| `POST` | `/users` | Add a profile: `{"name": "Sam"}`. |
+| `PATCH` / `DELETE` | `/users/{id}` | Rename, or delete a profile and all its data (not profile 1). |
 | `PUT` | `/library/{meta_id}` | Add to library. Body: `{"type", "title", "poster"}`. |
 | `DELETE` | `/library/{meta_id}` | Remove from library. |
 

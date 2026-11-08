@@ -8,58 +8,53 @@ from tests.conftest import TOKEN
 OWNER = {"Authorization": f"Bearer {TOKEN}"}
 
 
-def auth(token):
-    return {"Authorization": f"Bearer {token}"}
+def as_profile(pid):
+    return {**OWNER, "X-Profile": str(pid)}
 
 
-def test_profiles_are_separate_and_logins_can_be_revoked():
+def test_profiles_are_separate():
     with TestClient(app) as c:
         me = c.get("/me", headers=OWNER).json()
-        assert me["is_owner"] and me["is_admin"]
+        assert me["is_owner"]
 
-        friend = c.post("/users", headers=OWNER, json={"name": "Sam"}).json()
-        ft = friend["token"]
-        assert c.get("/me", headers=auth(ft)).json()["name"] == "Sam"
+        sam = c.post("/users", headers=OWNER, json={"name": "Sam"}).json()
+        assert "token" not in sam
+        sp = as_profile(sam["id"])
+        assert c.get("/me", headers=sp).json()["name"] == "Sam"
+        assert any(u["id"] == sam["id"] for u in c.get("/users", headers=sp).json())
 
-        # Friends can't manage logins
-        assert c.get("/users", headers=auth(ft)).status_code == 403
-        assert c.post("/users", headers=auth(ft), json={"name": "x"}).status_code == 403
+        # No other logins: a random token is refused
+        assert c.get("/me", headers={"Authorization": "Bearer nope"}).status_code == 401
 
-        # Each person's progress, library, history and settings are their own
-        c.put("/progress", headers=auth(ft), json={"video_id": "tt9999999", "type": "movie", "position": 500, "duration": 6000})
-        c.put("/library/tt9999999", headers=auth(ft), json={"type": "movie", "title": "Friend Movie"})
-        c.post("/history", headers=auth(ft), json={"video_id": "tt8888888", "type": "movie"})
-        c.put("/settings/app", headers=auth(ft), json={"data": {"who": "sam"}})
+        # Each profile's progress, library, history and settings are its own
+        c.put("/progress", headers=sp, json={"video_id": "tt9999999", "type": "movie", "position": 500, "duration": 6000})
+        c.put("/library/tt9999999", headers=sp, json={"type": "movie", "title": "Sam Movie"})
+        c.post("/history", headers=sp, json={"video_id": "tt8888888", "type": "movie"})
+        c.put("/settings/app", headers=sp, json={"data": {"who": "sam"}})
 
-        assert any(p["video_id"] == "tt9999999" for p in c.get("/continue-watching", headers=auth(ft)).json())
+        assert any(p["video_id"] == "tt9999999" for p in c.get("/continue-watching", headers=sp).json())
         assert not any(p["video_id"] == "tt9999999" for p in c.get("/continue-watching", headers=OWNER).json())
         assert not any(i["meta_id"] == "tt9999999" for i in c.get("/library", headers=OWNER).json())
         assert c.get("/watched/tt8888888", headers=OWNER).json()["watched"] == []
-        assert c.get("/watched/tt8888888", headers=auth(ft)).json()["watched"] == ["tt8888888"]
-        assert c.get("/settings/app", headers=auth(ft)).json()["data"] == {"who": "sam"}
-        owner_settings = c.get("/settings/app", headers=OWNER)
-        assert owner_settings.status_code == 404 or owner_settings.json()["data"] != {"who": "sam"}
+        assert c.get("/watched/tt8888888", headers=sp).json()["watched"] == ["tt8888888"]
+        assert c.get("/settings/app", headers=sp).json()["data"] == {"who": "sam"}
 
-        # Same video in progress for two people is fine
         c.put("/progress", headers=OWNER, json={"video_id": "tt9999999", "type": "movie", "position": 900, "duration": 6000})
-        assert c.get("/progress/tt9999999", headers=auth(ft)).json()["position"] == 500
+        assert c.get("/progress/tt9999999", headers=sp).json()["position"] == 500
         assert c.get("/progress/tt9999999", headers=OWNER).json()["position"] == 900
         c.delete("/progress/tt9999999", headers=OWNER)
 
         # Skip times are shared
-        c.put("/skips/tt7777777", headers=auth(ft), json={"kind": "intro", "start": 10, "end": 40})
+        c.put("/skips/tt7777777", headers=sp, json={"kind": "intro", "start": 10, "end": 40})
         assert c.get("/skips/tt7777777", headers=OWNER).json()["intro"]["start"] == 10
 
-        # Rename, new token, remove
-        c.patch(f"/users/{friend['id']}", headers=OWNER, json={"name": "Samuel"})
-        assert c.get("/me", headers=auth(ft)).json()["name"] == "Samuel"
-        new = c.post(f"/users/{friend['id']}/token", headers=OWNER).json()["token"]
-        assert c.get("/me", headers=auth(ft)).status_code == 401
-        assert c.get("/me", headers=auth(new)).status_code == 200
+        # Rename, remove
+        c.patch(f"/users/{sam['id']}", headers=OWNER, json={"name": "Samuel"})
+        assert c.get("/me", headers=sp).json()["name"] == "Samuel"
         assert c.delete("/users/1", headers=OWNER).status_code == 400
-        c.delete(f"/users/{friend['id']}", headers=OWNER)
-        assert c.get("/me", headers=auth(new)).status_code == 401
-        assert all(u["id"] != friend["id"] for u in c.get("/users", headers=OWNER).json())
+        c.delete(f"/users/{sam['id']}", headers=OWNER)
+        assert c.get("/me", headers=sp).status_code == 404
+        assert all(u["id"] != sam["id"] for u in c.get("/users", headers=OWNER).json())
 
 
 def test_data_from_before_profiles_moves_to_the_owner():

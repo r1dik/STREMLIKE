@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from datetime import timedelta
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Security
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, func, inspect, select, text
@@ -73,18 +73,16 @@ def hash_token(token: str) -> str:
 
 def current_user(
     creds: HTTPAuthorizationCredentials | None = Security(bearer),
+    x_profile: Annotated[int | None, Header()] = None,
     db: Session = Depends(get_db),
 ) -> User:
-    """Who's calling: the owner (API_TOKEN) or a person the owner invited."""
-    if creds is None:
+    """Which profile is calling. There's one login (API_TOKEN); the
+    X-Profile header picks the profile (the main profile if left out)."""
+    if creds is None or not secrets.compare_digest(creds.credentials, API_TOKEN):
         raise HTTPException(status_code=401, detail="Invalid or missing token")
-    token = creds.credentials
-    if secrets.compare_digest(token, API_TOKEN):
-        user = db.get(User, OWNER_ID)
-    else:
-        user = db.scalars(select(User).where(User.token_hash == hash_token(token))).first()
+    user = db.get(User, x_profile or OWNER_ID)
     if user is None:
-        raise HTTPException(status_code=401, detail="Invalid or missing token")
+        raise HTTPException(status_code=404, detail="That profile was removed")
     now = utcnow()
     last = user.last_seen
     if last is not None and last.tzinfo is None:
@@ -95,14 +93,7 @@ def current_user(
     return user
 
 
-def admin_user(user: User = Depends(current_user)) -> User:
-    if not user.is_admin:
-        raise HTTPException(status_code=403, detail="Only the server owner can do this")
-    return user
-
-
 CurrentUser = Annotated[User, Depends(current_user)]
-AdminUser = Annotated[User, Depends(admin_user)]
 # "movie", "series", or whatever type an addon uses (e.g. "anime")
 MediaType = Annotated[str, StringConstraints(min_length=1, max_length=16, pattern=r"^[a-z0-9_-]+$")]
 
@@ -505,37 +496,22 @@ def rename_me(body: UserIn, user: CurrentUser, db: Session = Depends(get_db)):
 
 
 @app.get("/users")
-def list_users(_: AdminUser, db: Session = Depends(get_db)):
-    """Everyone with a login (owner only)."""
+def list_users(_: CurrentUser, db: Session = Depends(get_db)):
+    """All profiles."""
     return [user_out(u) for u in db.scalars(select(User).order_by(User.id))]
 
 
 @app.post("/users")
-def create_user(body: UserIn, _: AdminUser, db: Session = Depends(get_db)):
-    """Create a login for someone. The token is only shown this once."""
-    token = secrets.token_hex(24)
-    u = User(name=body.name.strip(), token_hash=hash_token(token))
+def create_user(body: UserIn, _: CurrentUser, db: Session = Depends(get_db)):
+    """Add a profile."""
+    u = User(name=body.name.strip())
     db.add(u)
     db.commit()
-    return {**user_out(u), "token": token}
-
-
-@app.post("/users/{user_id}/token")
-def reset_token(user_id: int, _: AdminUser, db: Session = Depends(get_db)):
-    """Give someone a new token (their old one stops working)."""
-    if user_id == OWNER_ID:
-        raise HTTPException(400, "The owner's token is API_TOKEN in the server's .env file")
-    u = db.get(User, user_id)
-    if not u:
-        raise HTTPException(404, "No such person")
-    token = secrets.token_hex(24)
-    u.token_hash = hash_token(token)
-    db.commit()
-    return {**user_out(u), "token": token}
+    return user_out(u)
 
 
 @app.patch("/users/{user_id}")
-def rename_user(user_id: int, body: UserIn, _: AdminUser, db: Session = Depends(get_db)):
+def rename_user(user_id: int, body: UserIn, _: CurrentUser, db: Session = Depends(get_db)):
     u = db.get(User, user_id)
     if not u:
         raise HTTPException(404, "No such person")
@@ -545,10 +521,10 @@ def rename_user(user_id: int, body: UserIn, _: AdminUser, db: Session = Depends(
 
 
 @app.delete("/users/{user_id}")
-def delete_user(user_id: int, _: AdminUser, db: Session = Depends(get_db)):
+def delete_user(user_id: int, _: CurrentUser, db: Session = Depends(get_db)):
     """Remove someone's login and all their history, library and settings."""
     if user_id == OWNER_ID:
-        raise HTTPException(400, "The owner can't be removed")
+        raise HTTPException(400, "The main profile can't be removed")
     for model in (Progress, LibraryItem, HistoryItem, SyncedSettings):
         db.execute(delete(model).where(model.user_id == user_id))
     db.execute(delete(User).where(User.id == user_id))

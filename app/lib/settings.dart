@@ -94,7 +94,7 @@ class AppState extends ChangeNotifier {
 
   TrackerClient? get tracker => trackerUrl.isEmpty || trackerToken.isEmpty
       ? null
-      : TrackerClient(trackerUrl, trackerToken);
+      : TrackerClient(trackerUrl, trackerToken, profileId: profileId);
 
   bool get isConfigured => addonUrls.isNotEmpty;
 
@@ -113,14 +113,15 @@ class AppState extends ChangeNotifier {
     await reloadAddons();
     pullSettings();
     refreshBadges();
-    refreshMe();
+    refreshProfiles();
   }
 
   Future<void> _loadPrefs() async {
     final p = await SharedPreferences.getInstance();
     syncSettings = p.getBool(_kSyncOn) ?? true;
+    profileId = p.getInt('profileId') ?? 1;
     try {
-      profiles = (jsonDecode(p.getString('profiles') ?? '[]') as List)
+      profiles = (jsonDecode(p.getString('profileList') ?? '[]') as List)
           .map((e) => Profile.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
     } catch (_) {}
@@ -187,7 +188,7 @@ class AppState extends ChangeNotifier {
     await p.setString(_kTrackerToken, trackerToken);
     notifyListeners();
     pullSettings();
-    refreshMe();
+    refreshProfiles();
   }
 
   Future<void> setAddons(List<String> urls) async {
@@ -672,80 +673,70 @@ class AppState extends ChangeNotifier {
 
   // ---------------- profiles ----------------
 
-  /// Logins saved on this device (not synced: each device has its own list).
+  /// Profiles on your tracker (cached so the picker works right away).
   List<Profile> profiles = [];
+  /// Who's watching on this device.
+  int profileId = 1;
   bool askWhoOnStart = true;
-  /// Set after switching to someone with no saved settings yet; the UI asks
-  /// whether to start fresh or copy this device's addons.
+  /// Set after switching to a profile with no saved settings yet; the UI
+  /// asks whether to start fresh or copy this device's addons.
   bool newProfileNeedsSettings = false;
-  Map<String, dynamic>? me; // /me for the active login
 
-  Profile? get activeProfile =>
-      profiles.where((p) => p.url == trackerUrl && p.token == trackerToken).firstOrNull;
-  bool get isOwner => me?['is_admin'] == true;
+  Profile? get activeProfile => profiles.where((p) => p.id == profileId).firstOrNull;
 
-  Future<void> _saveProfiles() async {
-    (await SharedPreferences.getInstance())
-        .setString('profiles', jsonEncode(profiles.map((p) => p.toJson()).toList()));
-  }
-
-  /// Make sure the current login is in the list, named after the server's
-  /// record. Call after connecting the tracker.
-  Future<void> refreshMe() async {
+  /// Fetch the profile list. Older trackers without profiles leave it empty.
+  Future<void> refreshProfiles() async {
     final t = tracker;
     if (t == null) return;
+    List<Map<String, dynamic>> list;
     try {
-      me = await t.me();
+      list = await t.profiles();
     } catch (_) {
-      return; // older tracker without profiles
+      return;
     }
-    final name = '${me?['name'] ?? 'Me'}';
-    final current = Profile(name: name, url: trackerUrl, token: trackerToken, isOwner: me?['is_owner'] == true);
-    final i = profiles.indexWhere((p) => p.sameLogin(current));
-    if (i < 0) {
-      profiles.add(current);
-    } else {
-      profiles[i] = profiles[i].copyWith(name: name, isOwner: current.isOwner);
+    if (list.isEmpty) return;
+    profiles = [for (final u in list) Profile.fromJson(u)];
+    (await SharedPreferences.getInstance())
+        .setString('profileList', jsonEncode(profiles.map((p) => p.toJson()).toList()));
+    if (activeProfile == null) {
+      // This device's profile was removed: back to the main one.
+      await switchProfile(profiles.first);
+      return;
     }
-    await _saveProfiles();
     super.notifyListeners();
   }
 
-  /// Add a login to this device (e.g. from an invite code). Checks it first.
-  Future<Profile> addProfile(Profile p) async {
-    final m = await TrackerClient(p.url, p.token).me();
-    final named = p.copyWith(name: '${m['name'] ?? p.name}', isOwner: m['is_owner'] == true);
-    profiles.removeWhere((x) => x.sameLogin(named));
-    profiles.add(named);
-    await _saveProfiles();
-    super.notifyListeners();
-    return named;
+  Future<Profile> addProfile(String name) async {
+    final u = await tracker!.createProfile(name);
+    await refreshProfiles();
+    return Profile.fromJson(u);
   }
 
-  Future<void> removeProfile(Profile p) async {
-    profiles.removeWhere((x) => x.sameLogin(p));
-    await _saveProfiles();
-    super.notifyListeners();
+  Future<void> renameProfile(Profile p, String name) async {
+    await tracker!.renameProfile(p.id, name);
+    await refreshProfiles();
+  }
+
+  /// Deletes the profile and its history, library and settings.
+  Future<void> deleteProfile(Profile p) async {
+    await tracker!.deleteProfile(p.id);
+    await refreshProfiles();
   }
 
   /// Switch who's watching: their history, library and settings.
   Future<void> switchProfile(Profile p) async {
-    if (p.sameLogin(Profile(name: '', url: trackerUrl, token: trackerToken))) return;
-    trackerUrl = p.url;
-    trackerToken = p.token;
+    if (p.id == profileId && activeProfile != null) return;
+    profileId = p.id;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kTrackerUrl, trackerUrl);
-    await prefs.setString(_kTrackerToken, trackerToken);
+    await prefs.setInt('profileId', profileId);
     await prefs.remove(_kSyncAt);
     _lastPushed = null;
     newProfileNeedsSettings = false;
-    me = null;
     libraryIds = {};
     progressByTitle = {};
     watchedTitles = {};
     lastWatched = {};
     await pullSettings(forSwitch: true);
-    await refreshMe();
     bumpHistory();
   }
 

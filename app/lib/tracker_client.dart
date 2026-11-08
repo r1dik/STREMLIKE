@@ -9,11 +9,15 @@ class TrackerClient {
   static final http.Client _http = http.Client();
   static const _timeout = Duration(seconds: 10);
 
-  TrackerClient(this.baseUrl, this.token);
+  /// Which profile's history/library/settings to use (1 = main).
+  final int profileId;
+
+  TrackerClient(this.baseUrl, this.token, {this.profileId = 1});
 
   Map<String, String> get _headers => {
         'Authorization': 'Bearer $token',
         'Content-Type': 'application/json',
+        if (profileId != 1) 'X-Profile': '$profileId',
       };
 
   Uri _u(String path, [Map<String, String>? q]) =>
@@ -143,30 +147,23 @@ class TrackerClient {
     return (r as Map)['updated_at']?.toString();
   }
 
-  // ---------------- people ----------------
+  // ---------------- profiles ----------------
 
   Future<Map<String, dynamic>> me() async {
     final r = await _get('/me');
-    if (r == null) throw Exception('This tracker doesn\'t support profiles yet - update it');
+    if (r == null) throw Exception('That profile was removed');
     return Map<String, dynamic>.from(r as Map);
   }
 
-  Future<Map<String, dynamic>> renameMe(String name) async =>
-      Map<String, dynamic>.from(await _patch('/me', {'name': name}) as Map);
-
-  Future<List<Map<String, dynamic>>> users() async =>
+  Future<List<Map<String, dynamic>>> profiles() async =>
       List<Map<String, dynamic>>.from(await _get('/users') as List? ?? []);
 
-  /// Includes the new login's `token` (only returned this once).
-  Future<Map<String, dynamic>> createUser(String name) async =>
+  Future<Map<String, dynamic>> createProfile(String name) async =>
       Map<String, dynamic>.from(await _post('/users', {'name': name}) as Map);
 
-  Future<Map<String, dynamic>> resetToken(int id) async =>
-      Map<String, dynamic>.from(await _post('/users/$id/token', {}) as Map);
+  Future<void> renameProfile(int id, String name) => _patch('/users/$id', {'name': name});
 
-  Future<void> renameUser(int id, String name) => _patch('/users/$id', {'name': name});
-
-  Future<void> deleteUser(int id) => _delete('/users/$id');
+  Future<void> deleteProfile(int id) => _delete('/users/$id');
 
   Future<List<Map<String, dynamic>>> library() async =>
       List<Map<String, dynamic>>.from(await _get('/library') as List? ?? []);

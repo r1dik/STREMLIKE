@@ -138,16 +138,16 @@ class _ShellState extends State<Shell> {
           for (final o in app.profiles)
             PopupMenuItem<Object>(
               value: o,
-              enabled: !o.sameLogin(p),
+              enabled: o.id != p.id,
               child: Row(children: [
                 CircleAvatar(radius: 12, child: Text(o.initial, style: const TextStyle(fontSize: 12))),
                 const SizedBox(width: 10),
                 Text(o.name),
-                if (o.sameLogin(p)) ...[const SizedBox(width: 8), const Icon(Icons.check, size: 16)],
+                if (o.id == p.id) ...[const SizedBox(width: 8), const Icon(Icons.check, size: 16)],
               ]),
             ),
           const PopupMenuDivider(),
-          const PopupMenuItem<Object>(value: 'manage', child: Text('Manage people…')),
+          const PopupMenuItem<Object>(value: 'manage', child: Text('Manage profiles…')),
         ],
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           CircleAvatar(radius: 18, child: Text(p.initial)),
