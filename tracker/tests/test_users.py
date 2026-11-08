@@ -93,7 +93,7 @@ def test_play_on_tv_commands():
         got = c.post("/remote/hello", headers=OWNER,
                      json={**tv, "state": {"title": "Show", "playing": True}}).json()["commands"]
         assert [g["action"] for g in got] == ["play", "seek"] and got[0]["profile_id"] == 1
+        assert c.get("/remote/devices", headers=OWNER).json()[0]["state"]["title"] == "Show"
         # Picked up once only
         assert c.post("/remote/hello", headers=OWNER, json=tv).json()["commands"] == []
-        assert c.get("/remote/devices", headers=OWNER).json()[0]["state"]["title"] == "Show"
         assert c.post("/remote/devices/nope/command", headers=OWNER, json={"action": "pause"}).status_code == 404
