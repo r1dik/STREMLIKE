@@ -99,6 +99,7 @@ Everything Stream Player can do (Windows app + self-hosted tracker).
 - Your server can find and pick streams for every device (Settings → Let my server find and pick streams), using each profile's settings; the app falls back to doing it itself if the server can't be reached
 
 ## Player
+- Stream info button (or I): resolution, codec, HDR/Dolby Vision, bit depth, frame rate, bitrate, hardware decoding, dropped frames, audio format and channels, subtitle track, file size, buffer and download speed
 
 - Resumes where you stopped. Progress saves every 15 seconds; 90% watched counts
   as finished.

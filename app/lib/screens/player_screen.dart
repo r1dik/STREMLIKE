@@ -18,6 +18,7 @@ import '../skip_service.dart';
 import '../stream_finder.dart';
 import '../stream_picker.dart';
 import '../watch_sync.dart';
+import '../widgets/stream_info_panel.dart';
 import '../widgets/poster.dart';
 import 'streams_screen.dart';
 
@@ -1451,6 +1452,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
           const MaterialDesktopPositionIndicator(),
           const Spacer(),
           MaterialDesktopCustomButton(
+            icon: const Icon(Icons.info_outline),
+            onPressed: () => showStreamInfo(ctx, player, _current),
+          ),
+          MaterialDesktopCustomButton(
             icon: const Icon(Icons.subtitles_outlined),
             onPressed: () => _showTracks(ctx),
           ),
@@ -1498,6 +1503,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       controls: (state) => CallbackShortcuts(
         bindings: {
           const SingleActivator(LogicalKeyboardKey.keyC): _toggleSubtitles,
+          const SingleActivator(LogicalKeyboardKey.keyI): () => showStreamInfo(context, player, _current),
           const SingleActivator(LogicalKeyboardKey.keyZ): () => _nudgeSubDelay(-0.1),
           const SingleActivator(LogicalKeyboardKey.keyX): () => _nudgeSubDelay(0.1),
           const SingleActivator(LogicalKeyboardKey.bracketLeft): () => _stepSpeed(-1),
