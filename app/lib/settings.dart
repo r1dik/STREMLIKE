@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'addon_client.dart';
 import 'downloads.dart';
 import 'models.dart';
+import 'profiles.dart';
 import 'stream_picker.dart';
 import 'tracker_client.dart';
 
@@ -112,11 +113,18 @@ class AppState extends ChangeNotifier {
     await reloadAddons();
     pullSettings();
     refreshBadges();
+    refreshMe();
   }
 
   Future<void> _loadPrefs() async {
     final p = await SharedPreferences.getInstance();
     syncSettings = p.getBool(_kSyncOn) ?? true;
+    try {
+      profiles = (jsonDecode(p.getString('profiles') ?? '[]') as List)
+          .map((e) => Profile.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+    } catch (_) {}
+    askWhoOnStart = p.getBool('askWhoOnStart') ?? true;
     _recent = p.getStringList('recentSearches') ?? [];
     try {
       showLangs = (jsonDecode(p.getString('showLangs') ?? '{}') as Map).map(
@@ -179,6 +187,7 @@ class AppState extends ChangeNotifier {
     await p.setString(_kTrackerToken, trackerToken);
     notifyListeners();
     pullSettings();
+    refreshMe();
   }
 
   Future<void> setAddons(List<String> urls) async {
@@ -381,19 +390,28 @@ class AppState extends ChangeNotifier {
   }
 
   /// Download settings from your server if another device changed them.
-  Future<void> pullSettings() async {
+  Future<void> pullSettings({bool forSwitch = false}) async {
     final t = tracker;
-    if (t == null || !syncSettings) return;
+    if (t == null || (!syncSettings && !forSwitch)) return;
     try {
       final remote = await t.getSettings('app');
       final p = await SharedPreferences.getInstance();
       final lastAt = p.getString(_kSyncAt) ?? '';
       if (remote == null) {
+        if (forSwitch) {
+          newProfileNeedsSettings = true; // asked in the profile switcher
+          super.notifyListeners();
+          return;
+        }
         if (isConfigured) await pushSettings(force: true);
         return;
       }
       final remoteAt = '${remote['updated_at']}';
       final data = Map<String, dynamic>.from(remote['data'] as Map);
+      if (forSwitch) {
+        await applyRemoteSettings(data, remoteAt, true);
+        return;
+      }
       if (lastAt.isEmpty) {
         // First time on this device.
         if (isConfigured) {
@@ -418,11 +436,18 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<void> applyRemoteSettings(Map<String, dynamic> data, [String? remoteAt]) async {
+  /// [replace]: also clear synced settings the other profile doesn't have
+  /// (so one person's AniList login or addons never carry over to another).
+  Future<void> applyRemoteSettings(Map<String, dynamic> data, [String? remoteAt, bool replace = false]) async {
     _applyingRemote = true;
     try {
       final p = await SharedPreferences.getInstance();
       final oldAddons = List<String>.from(addonUrls);
+      if (replace) {
+        for (final k in syncedKeys) {
+          if (!data.containsKey(k)) await p.remove(k);
+        }
+      }
       for (final e in data.entries) {
         if (!syncedKeys.contains(e.key)) continue;
         final v = e.value;
@@ -643,5 +668,102 @@ class AppState extends ChangeNotifier {
     bgTrailers = v;
     (await SharedPreferences.getInstance()).setBool('bgTrailers', v);
     notifyListeners();
+  }
+
+  // ---------------- profiles ----------------
+
+  /// Logins saved on this device (not synced: each device has its own list).
+  List<Profile> profiles = [];
+  bool askWhoOnStart = true;
+  /// Set after switching to someone with no saved settings yet; the UI asks
+  /// whether to start fresh or copy this device's addons.
+  bool newProfileNeedsSettings = false;
+  Map<String, dynamic>? me; // /me for the active login
+
+  Profile? get activeProfile =>
+      profiles.where((p) => p.url == trackerUrl && p.token == trackerToken).firstOrNull;
+  bool get isOwner => me?['is_admin'] == true;
+
+  Future<void> _saveProfiles() async {
+    (await SharedPreferences.getInstance())
+        .setString('profiles', jsonEncode(profiles.map((p) => p.toJson()).toList()));
+  }
+
+  /// Make sure the current login is in the list, named after the server's
+  /// record. Call after connecting the tracker.
+  Future<void> refreshMe() async {
+    final t = tracker;
+    if (t == null) return;
+    try {
+      me = await t.me();
+    } catch (_) {
+      return; // older tracker without profiles
+    }
+    final name = '${me?['name'] ?? 'Me'}';
+    final current = Profile(name: name, url: trackerUrl, token: trackerToken, isOwner: me?['is_owner'] == true);
+    final i = profiles.indexWhere((p) => p.sameLogin(current));
+    if (i < 0) {
+      profiles.add(current);
+    } else {
+      profiles[i] = profiles[i].copyWith(name: name, isOwner: current.isOwner);
+    }
+    await _saveProfiles();
+    super.notifyListeners();
+  }
+
+  /// Add a login to this device (e.g. from an invite code). Checks it first.
+  Future<Profile> addProfile(Profile p) async {
+    final m = await TrackerClient(p.url, p.token).me();
+    final named = p.copyWith(name: '${m['name'] ?? p.name}', isOwner: m['is_owner'] == true);
+    profiles.removeWhere((x) => x.sameLogin(named));
+    profiles.add(named);
+    await _saveProfiles();
+    super.notifyListeners();
+    return named;
+  }
+
+  Future<void> removeProfile(Profile p) async {
+    profiles.removeWhere((x) => x.sameLogin(p));
+    await _saveProfiles();
+    super.notifyListeners();
+  }
+
+  /// Switch who's watching: their history, library and settings.
+  Future<void> switchProfile(Profile p) async {
+    if (p.sameLogin(Profile(name: '', url: trackerUrl, token: trackerToken))) return;
+    trackerUrl = p.url;
+    trackerToken = p.token;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kTrackerUrl, trackerUrl);
+    await prefs.setString(_kTrackerToken, trackerToken);
+    await prefs.remove(_kSyncAt);
+    _lastPushed = null;
+    newProfileNeedsSettings = false;
+    me = null;
+    libraryIds = {};
+    progressByTitle = {};
+    watchedTitles = {};
+    lastWatched = {};
+    await pullSettings(forSwitch: true);
+    await refreshMe();
+    bumpHistory();
+  }
+
+  /// For a new profile: keep this device's addons and options, or start
+  /// from scratch (no addons, no AniList).
+  Future<void> setUpNewProfile({required bool copyThisDevice}) async {
+    newProfileNeedsSettings = false;
+    if (!copyThisDevice) {
+      await applyRemoteSettings(const {}, null, true);
+      await setAddons([]);
+    }
+    await pushSettings(force: true);
+    super.notifyListeners();
+  }
+
+  Future<void> setAskWhoOnStart(bool v) async {
+    askWhoOnStart = v;
+    (await SharedPreferences.getInstance()).setBool('askWhoOnStart', v);
+    super.notifyListeners();
   }
 }

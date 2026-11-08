@@ -38,6 +38,10 @@ class TrackerClient {
       .post(_u(path), headers: _headers, body: jsonEncode(body))
       .timeout(_timeout));
 
+  Future<dynamic> _patch(String path, Object body) async => _decode(await _http
+      .patch(_u(path), headers: _headers, body: jsonEncode(body))
+      .timeout(_timeout));
+
   Future<dynamic> _delete(String path) async =>
       _decode(await _http.delete(_u(path), headers: _headers).timeout(_timeout));
 
@@ -138,6 +142,31 @@ class TrackerClient {
     if (r == null) throw Exception('404'); // tracker too old for settings sync
     return (r as Map)['updated_at']?.toString();
   }
+
+  // ---------------- people ----------------
+
+  Future<Map<String, dynamic>> me() async {
+    final r = await _get('/me');
+    if (r == null) throw Exception('This tracker doesn\'t support profiles yet - update it');
+    return Map<String, dynamic>.from(r as Map);
+  }
+
+  Future<Map<String, dynamic>> renameMe(String name) async =>
+      Map<String, dynamic>.from(await _patch('/me', {'name': name}) as Map);
+
+  Future<List<Map<String, dynamic>>> users() async =>
+      List<Map<String, dynamic>>.from(await _get('/users') as List? ?? []);
+
+  /// Includes the new login's `token` (only returned this once).
+  Future<Map<String, dynamic>> createUser(String name) async =>
+      Map<String, dynamic>.from(await _post('/users', {'name': name}) as Map);
+
+  Future<Map<String, dynamic>> resetToken(int id) async =>
+      Map<String, dynamic>.from(await _post('/users/$id/token', {}) as Map);
+
+  Future<void> renameUser(int id, String name) => _patch('/users/$id', {'name': name});
+
+  Future<void> deleteUser(int id) => _delete('/users/$id');
 
   Future<List<Map<String, dynamic>>> library() async =>
       List<Map<String, dynamic>>.from(await _get('/library') as List? ?? []);

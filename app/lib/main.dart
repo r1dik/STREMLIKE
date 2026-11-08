@@ -13,8 +13,10 @@ import 'screens/settings_screen.dart';
 import 'desktop.dart';
 import 'nav.dart';
 import 'new_episodes.dart';
+import 'profiles.dart';
 import 'settings.dart';
 import 'updater.dart';
+import 'widgets/people_settings.dart';
 import 'widgets/update_dialog.dart';
 
 Future<void> main(List<String> args) async {
@@ -111,6 +113,53 @@ class _ShellState extends State<Shell> {
     if (Updater.supported && app.autoCheckUpdates) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _checkForUpdate(app));
     }
+    if (app.profiles.length > 1 && app.askWhoOnStart) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) showWhoIsWatching(context);
+      });
+    }
+  }
+
+  Widget _profileButton(AppState app) {
+    final p = app.activeProfile;
+    if (p == null) return const SizedBox(height: 8);
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 8),
+      child: PopupMenuButton<Object>(
+        tooltip: 'Watching as ${p.name}',
+        onSelected: (v) {
+          if (v is Profile) {
+            switchToProfile(context, v);
+          } else if (v == 'manage') {
+            setState(() => _index = 5);
+          }
+        },
+        itemBuilder: (_) => [
+          for (final o in app.profiles)
+            PopupMenuItem<Object>(
+              value: o,
+              enabled: !o.sameLogin(p),
+              child: Row(children: [
+                CircleAvatar(radius: 12, child: Text(o.initial, style: const TextStyle(fontSize: 12))),
+                const SizedBox(width: 10),
+                Text(o.name),
+                if (o.sameLogin(p)) ...[const SizedBox(width: 8), const Icon(Icons.check, size: 16)],
+              ]),
+            ),
+          const PopupMenuDivider(),
+          const PopupMenuItem<Object>(value: 'manage', child: Text('Manage people…')),
+        ],
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          CircleAvatar(radius: 18, child: Text(p.initial)),
+          const SizedBox(height: 4),
+          SizedBox(
+            width: 72,
+            child: Text(p.name,
+                textAlign: TextAlign.center, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11)),
+          ),
+        ]),
+      ),
+    );
   }
 
   Future<void> _checkForUpdate(AppState app) async {
@@ -186,6 +235,7 @@ class _ShellState extends State<Shell> {
               context.read<AppState>().saveLastTab(i);
             },
             labelType: NavigationRailLabelType.all,
+            leading: _profileButton(app),
             destinations: const [
               NavigationRailDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: Text('Home')),
               NavigationRailDestination(icon: Icon(Icons.search), label: Text('Search')),

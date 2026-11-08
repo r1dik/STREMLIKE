@@ -9,6 +9,7 @@ import '../settings.dart';
 import '../tracker_client.dart';
 import '../updater.dart';
 import '../widgets/anilist_settings.dart';
+import '../widgets/people_settings.dart';
 import '../widgets/tmdb_settings.dart';
 import '../widgets/skip_share_settings.dart';
 import '../widgets/update_dialog.dart';
@@ -403,6 +404,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           value: state.notifyNewEpisodes,
           onChanged: app.setNotifyNewEpisodes,
         ),
+        const Divider(height: 48),
+        const PeopleSettings(),
         const Divider(height: 48),
         const AniListSettings(),
         const Divider(height: 48),
