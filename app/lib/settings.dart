@@ -343,7 +343,7 @@ class AppState extends ChangeNotifier {
         type: meta.type,
         meta: meta,
         episode: episode,
-        find: usingServerBrain
+        rankedStreams: usingServerBrain
             ? () async => (await findStreams(this,
                     type: meta.type, videoId: episode?.id ?? meta.id, metaId: meta.id))
                 .ranked

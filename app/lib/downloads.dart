@@ -177,7 +177,7 @@ class DownloadManager extends ChangeNotifier {
     required MetaDetail meta,
     Episode? episode,
     /// Ranked streams from elsewhere (your server); otherwise asks the addons here.
-    Future<List<StreamItem>> Function()? find,
+    Future<List<StreamItem>> Function()? rankedStreams,
   }) async {
     final videoId = episode?.id ?? meta.id;
     final existing = find(videoId);
@@ -187,7 +187,7 @@ class DownloadManager extends ChangeNotifier {
     if (existing != null) items.remove(existing);
 
     StreamItem? best;
-    if (find != null) best = (await find()).firstOrNull;
+    if (rankedStreams != null) best = (await rankedStreams()).firstOrNull;
     if (best == null) {
       final results = await Future.wait(addons.streams(manifests, type, videoId));
       final ordered = [
