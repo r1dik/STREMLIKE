@@ -474,11 +474,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
         TextField(
           controller: _ghToken,
           obscureText: true,
-          decoration: const InputDecoration(
+          decoration: InputDecoration(
             labelText: state.trackerFeatures.contains('updates')
                 ? 'GitHub token (not needed: your server handles updates)'
                 : 'GitHub token (only needed while the repo is private)',
-            border: OutlineInputBorder(),
+            border: const OutlineInputBorder(),
           ),
         ),
         const SizedBox(height: 12),
