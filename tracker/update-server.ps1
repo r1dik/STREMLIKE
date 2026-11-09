@@ -1,0 +1,66 @@
+# Media Tracker - automatic updates
+# Windows runs this every few hours (setup.bat sets that up). It checks the
+# "server" release on GitHub; when there's a new MediaTracker-Server.zip it
+# copies the new files in (your .env and data stay) and restarts the tracker.
+# Log: update.log in this folder.
+
+$ErrorActionPreference = "Stop"
+$dir = $PSScriptRoot
+Set-Location -LiteralPath $dir
+$log = Join-Path $dir "update.log"
+function Log($msg) { "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  $msg" | Add-Content -LiteralPath $log }
+
+# Keep the log short.
+if ((Test-Path $log) -and (Get-Item $log).Length -gt 200KB) {
+    Get-Content $log -Tail 200 | Set-Content $log
+}
+
+try {
+    $envText = Get-Content -LiteralPath (Join-Path $dir ".env") -Raw
+    $token = if ($envText -match '(?m)^GITHUB_TOKEN=(.+)$') { $Matches[1].Trim() } else { "" }
+    $repo = if ($envText -match '(?m)^GITHUB_REPO=(.+)$') { $Matches[1].Trim() } else { "r1dik/STREMLIKE" }
+
+    $headers = @{ "Accept" = "application/vnd.github+json"; "User-Agent" = "MediaTracker" }
+    if ($token) { $headers["Authorization"] = "Bearer $token" }
+
+    $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/tags/server" -Headers $headers
+    $asset = $rel.assets | Where-Object { $_.name -eq "MediaTracker-Server.zip" } | Select-Object -First 1
+    if (-not $asset) { Log "No MediaTracker-Server.zip in the server release"; exit 0 }
+
+    $stamp = "$($asset.id) $($asset.updated_at)"
+    $stampFile = Join-Path $dir ".server-version"
+    if ((Test-Path $stampFile) -and ((Get-Content -LiteralPath $stampFile -Raw).Trim() -eq $stamp)) { exit 0 }
+
+    # Docker has to be running to restart the tracker; try again next time if not.
+    docker info *> $null
+    if ($LASTEXITCODE -ne 0) { Log "New version found but Docker isn't running; will try later"; exit 0 }
+
+    Log "Updating to the package from $($asset.updated_at)"
+    $tmp = Join-Path $env:TEMP "MediaTracker-update"
+    if (Test-Path $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
+    New-Item -ItemType Directory -Path $tmp | Out-Null
+    $zip = Join-Path $tmp "server.zip"
+
+    # curl follows GitHub's redirect without passing the token on to the download host.
+    $curlArgs = @("-sSfL", "-H", "Accept: application/octet-stream", "-H", "User-Agent: MediaTracker", "-o", $zip, $asset.url)
+    if ($token) { $curlArgs = @("-H", "Authorization: Bearer $token") + $curlArgs }
+    & curl.exe @curlArgs
+    if ($LASTEXITCODE -ne 0) { throw "Download failed (curl exit $LASTEXITCODE)" }
+
+    $files = Join-Path $tmp "files"
+    Expand-Archive -LiteralPath $zip -DestinationPath $files -Force
+    if (-not (Test-Path (Join-Path $files "docker-compose.yml"))) { throw "The download doesn't look like the tracker package" }
+
+    # New files in; .env, data and logs are never in the package so they stay.
+    Copy-Item -Path (Join-Path $files "*") -Destination $dir -Recurse -Force
+
+    $out = docker compose up -d --build 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "Restart failed: $($out | Select-Object -Last 5 | Out-String)" }
+
+    Set-Content -LiteralPath $stampFile -Value $stamp
+    Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    Log "Updated and restarted"
+} catch {
+    Log "Update check failed: $($_.Exception.Message)"
+    exit 1
+}

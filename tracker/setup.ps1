@@ -126,6 +126,26 @@ if (Get-NetFirewallRule -DisplayName "Media Tracker" -ErrorAction SilentlyContin
 }
 Say "[ok] Firewall allows port $port" "Green"
 
+# --- 5b. Automatic updates ----------------------------------------------
+# Every 6 hours (while you're signed in, like Docker Desktop) Windows runs
+# update-server.ps1, which installs a new tracker package if there is one.
+try {
+    $taskName = "Media Tracker updates"
+    $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument (
+        "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSScriptRoot\update-server.ps1`"")
+    $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(10) `
+        -RepetitionInterval (New-TimeSpan -Hours 6)
+    $logon = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
+    $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
+    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+        -ExecutionTimeLimit (New-TimeSpan -Minutes 30)
+    Register-ScheduledTask -TaskName $taskName -Action $action -Trigger @($trigger, $logon) `
+        -Principal $principal -Settings $settings -Force | Out-Null
+    Say "[ok] Automatic updates on (checks every 6 hours, log in update.log)" "Green"
+} catch {
+    Say "[!] Couldn't turn on automatic updates: $($_.Exception.Message)" "Yellow"
+}
+
 # --- 6. Show what the app needs ------------------------------------------
 $addresses = @()
 $ts = Get-Command tailscale -ErrorAction SilentlyContinue

@@ -17,7 +17,7 @@ jobs:
 
       - name: Zip packages
         run: |
-          (cd tracker && zip -qr ../MediaTracker-Server.zip . -x "tests/*" "*__pycache__*" ".env" "*.db")
+          (cd tracker && zip -qr ../MediaTracker-Server.zip . -x "tests/*" "*__pycache__*" ".env" "*.db" ".server-version" "update.log")
           (cd aiostreams && zip -qr ../AIOStreams-Server.zip . -x ".env" "data/*")
 
       - name: Publish the "server" release
@@ -29,7 +29,7 @@ jobs:
             --title "Server packages (tracker + AIOStreams)" \
             --target ${{ github.sha }} --prerelease \
             --notes "$(cat <<'NOTES'
-          Two self-hosted packages for a Windows PC/server with Docker Desktop. Extract one, then double-click **setup.bat** (run it again any time to update).
+          Two self-hosted packages for a Windows PC/server with Docker Desktop. Extract one, then double-click **setup.bat**. The tracker then updates itself every few hours; AIOStreams updates when you run its setup.bat again.
 
           - **MediaTracker-Server.zip**: watch progress, library and settings sync for Stream Player. Updating? Extract over your media-tracker folder (keep your .env).
           - **AIOStreams-Server.zip**: your own private AIOStreams. Each person should run their own with their own debrid accounts.

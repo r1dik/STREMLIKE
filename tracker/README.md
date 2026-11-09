@@ -58,6 +58,14 @@ The app also sends Home rows, search, title pages and subtitles through the
 server, which caches them and refreshes every profile's Home rows every 15 minutes
 (set `BRAIN_WARM=0` in `.env` to turn the refresh off).
 
+## Automatic server updates
+
+`setup.bat` adds a Windows scheduled task ("Media Tracker updates") that runs
+`update-server.ps1` every 6 hours and when you sign in. If a new
+MediaTracker-Server.zip is in the GitHub "server" release, it copies the new files
+in (your `.env` and data stay) and restarts the tracker. While the repo is
+private it uses `GITHUB_TOKEN` from `.env`. What it did is in `update.log`.
+
 ## App updates through the server
 
 While the GitHub repo is private, put a GitHub token that can read it in `.env`:
