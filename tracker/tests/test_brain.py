@@ -148,4 +148,7 @@ def test_updates_through_server(monkeypatch):
         apk = c.get("/apk")
         assert apk.status_code == 200 and apk.content == b"hello"
         assert apk.headers["content-type"] == "application/vnd.android.package-archive"
+        assert c.get("/app.apk").content == b"hello"
+        h = c.head("/app.apk")
+        assert h.status_code == 200 and h.headers["content-length"] == "5"
         assert c.get("/updates/latest", params={"platform": "android"}).status_code == 401

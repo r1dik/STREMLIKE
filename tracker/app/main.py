@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from datetime import timedelta
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Security
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, Security
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, StringConstraints
@@ -634,17 +634,37 @@ async def updates_download(asset_name: str, _: CurrentUser):
     return await _send_asset(asset_name)
 
 
-@app.get("/apk", include_in_schema=False)
-async def get_apk():
-    """First install on a phone or Fire TV: type http://<server>:<port>/apk in
-    the browser or Downloader. Only reachable on your network / Tailscale; the
-    app itself holds no secrets, the API key is entered afterwards."""
+async def _asset_head(asset_name: str) -> Response:
+    """Answer the quick "what is this?" check Downloader / browsers make first."""
+    rel = await _gh_latest()
+    asset = next((a for a in rel.get("assets", []) if a["name"] == asset_name), None)
+    if asset is None:
+        raise HTTPException(status_code=404, detail="No such download")
+    media = "application/vnd.android.package-archive" if asset_name.endswith(".apk") else "application/zip"
+    return Response(
+        media_type=media,
+        headers={"Content-Length": str(asset["size"]), "Content-Disposition": f'attachment; filename="{asset_name}"'},
+    )
+
+
+# First install on a phone or Fire TV: type http://<server>:<port>/app.apk in
+# Downloader or the browser (/apk works too). Only reachable on your network /
+# Tailscale; the app holds no secrets, the API key comes later from pairing.
+@app.api_route("/app.apk", methods=["GET", "HEAD"], include_in_schema=False)
+@app.api_route("/apk", methods=["GET", "HEAD"], include_in_schema=False)
+@app.api_route("/StreamPlayer-Android.apk", methods=["GET", "HEAD"], include_in_schema=False)
+async def get_apk(request: Request):
+    if request.method == "HEAD":
+        return await _asset_head("StreamPlayer-Android.apk")
     return await _send_asset("StreamPlayer-Android.apk")
 
 
-@app.get("/windows", include_in_schema=False)
-async def get_windows():
+@app.api_route("/windows", methods=["GET", "HEAD"], include_in_schema=False)
+@app.api_route("/app.zip", methods=["GET", "HEAD"], include_in_schema=False)
+async def get_windows(request: Request):
     """First install on a PC: http://<server>:<port>/windows"""
+    if request.method == "HEAD":
+        return await _asset_head("StreamPlayer-Windows.zip")
     return await _send_asset("StreamPlayer-Windows.zip")
 
 
