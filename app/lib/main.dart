@@ -201,7 +201,7 @@ class _ShellState extends State<Shell> {
             SnackBar(content: Text('Updated to build $kBuildNumber')));
       }
     }
-    final updater = Updater(app.githubToken);
+    final updater = Updater.forApp(app);
     try {
       final info = await updater.check();
       if (info != null && mounted) await showUpdateDialog(context, updater, info);

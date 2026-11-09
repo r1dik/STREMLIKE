@@ -58,6 +58,17 @@ The app also sends Home rows, search, title pages and subtitles through the
 server, which caches them and refreshes every profile's Home rows every 15 minutes
 (set `BRAIN_WARM=0` in `.env` to turn the refresh off).
 
+## App updates through the server
+
+While the GitHub repo is private, put a GitHub token that can read it in `.env`:
+
+```
+GITHUB_TOKEN=github_pat_...
+```
+
+and run `setup.bat` again. Every device then gets new app builds through your
+server, so phones and TVs never need their own token.
+
 ## Auth
 
 Every endpoint except `/health` needs:

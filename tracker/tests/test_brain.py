@@ -119,3 +119,29 @@ def test_dual_audio_anime_counts_as_english():
     assert order[0] in (1, 2) and order[-1] == 0
     # A Spanish dub stays Spanish
     assert "eng" not in brain.parse_languages(s("1080p 🇪🇸 Dub")).audio
+
+
+def test_updates_through_server(monkeypatch):
+    import app.main as m
+
+    def handler(req: httpx.Request):
+        if req.url.path.endswith("/releases/tags/latest"):
+            assert req.headers["authorization"] == "Bearer ghp_test"
+            return httpx.Response(200, json={"name": "Stream Player build 60", "assets": [
+                {"name": "StreamPlayer-Windows.zip", "size": 3, "url": "https://api.github.com/a/1"},
+                {"name": "StreamPlayer-Android.apk", "size": 5, "url": "https://api.github.com/a/2"}]})
+        if req.url.host == "api.github.com":
+            return httpx.Response(302, headers={"location": "https://objects.example/apk"})
+        assert "authorization" not in req.headers  # never leak the token to the download host
+        return httpx.Response(200, content=b"hello")
+
+    monkeypatch.setattr(brain, "_client", httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    monkeypatch.setattr(m, "GITHUB_TOKEN", "ghp_test")
+    with TestClient(app) as c:
+        assert "updates" in c.get("/health").json()["features"]
+        r = c.get("/updates/latest", headers=AUTH, params={"platform": "android"}).json()
+        assert r == {"build": 60, "asset": "StreamPlayer-Android.apk", "size": 5}
+        d = c.get("/updates/download/StreamPlayer-Android.apk", headers=AUTH)
+        assert d.status_code == 200 and d.content == b"hello"
+        assert c.get("/updates/download/../../etc", headers=AUTH).status_code == 404
+        assert c.get("/updates/latest", params={"platform": "android"}).status_code == 401

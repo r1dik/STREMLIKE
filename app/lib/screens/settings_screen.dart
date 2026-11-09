@@ -52,7 +52,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _updateStatus = null;
     });
     await app.setGithubToken(_ghToken.text);
-    final updater = Updater(app.githubToken);
+    final updater = Updater.forApp(app);
     try {
       final info = await updater.check();
       if (info == null) {
@@ -475,7 +475,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           controller: _ghToken,
           obscureText: true,
           decoration: const InputDecoration(
-            labelText: 'GitHub token (only needed while the repo is private)',
+            labelText: state.trackerFeatures.contains('updates')
+                ? 'GitHub token (not needed: your server handles updates)'
+                : 'GitHub token (only needed while the repo is private)',
             border: OutlineInputBorder(),
           ),
         ),

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 
 import 'device.dart';
+import 'settings.dart' show AppState;
 
 /// Set at build time by the GitHub workflow (--dart-define).
 const int kBuildNumber = int.fromEnvironment('BUILD_NUMBER');
@@ -19,20 +20,56 @@ class UpdateInfo {
 /// Checks the repo's "latest" release and installs it in place.
 class Updater {
   final String? githubToken; // only needed while the repo is private
-  Updater(this.githubToken);
 
-  Map<String, String> get _headers => {
-        'Accept': 'application/vnd.github+json',
-        'User-Agent': 'StreamPlayer',
-        if (githubToken != null && githubToken!.isNotEmpty)
-          'Authorization': 'Bearer $githubToken',
-      };
+  /// Your tracker, when it hands out updates (it keeps the GitHub token, so
+  /// devices don't need one).
+  final String? serverUrl;
+  final String? serverToken;
+
+  Updater(this.githubToken, {this.serverUrl, this.serverToken});
+
+  /// Builds an updater that goes through your server when it can.
+  factory Updater.forApp(AppState app) {
+    final viaServer = app.tracker != null && app.trackerFeatures.contains('updates');
+    return Updater(app.githubToken,
+        serverUrl: viaServer ? app.trackerUrl.replaceFirst(RegExp(r'/+$'), '') : null,
+        serverToken: viaServer ? app.trackerToken : null);
+  }
+
+  bool get _viaServer => serverUrl != null && serverUrl!.isNotEmpty;
+
+  Map<String, String> get _headers => _viaServer
+      ? {'Authorization': 'Bearer ${serverToken ?? ''}', 'User-Agent': 'StreamPlayer'}
+      : {
+          'Accept': 'application/vnd.github+json',
+          'User-Agent': 'StreamPlayer',
+          if (githubToken != null && githubToken!.isNotEmpty) 'Authorization': 'Bearer $githubToken',
+        };
 
   static bool get supported => (Platform.isWindows || Platform.isAndroid) && kBuildNumber > 0;
 
   /// Returns the newer build, or null if this one is current.
   /// Throws with a readable message when GitHub can't be reached.
   Future<UpdateInfo?> check() async {
+    if (_viaServer) {
+      final res = await http
+          .get(Uri.parse('$serverUrl/updates/latest?platform=${Platform.isAndroid ? 'android' : 'windows'}'),
+              headers: _headers)
+          .timeout(const Duration(seconds: 20));
+      if (res.statusCode != 200) {
+        String msg = 'Your server returned ${res.statusCode}';
+        try {
+          msg = '${(jsonDecode(res.body) as Map)['detail']}';
+        } catch (_) {}
+        throw Exception(msg);
+      }
+      final j = jsonDecode(res.body) as Map<String, dynamic>;
+      final build = (j['build'] as num?)?.toInt() ?? 0;
+      final asset = j['asset'] as String?;
+      if (build <= kBuildNumber || asset == null) return null;
+      return UpdateInfo(build, '$serverUrl/updates/download/${Uri.encodeComponent(asset)}',
+          (j['size'] as num?)?.toInt() ?? 0);
+    }
     final res = await http
         .get(Uri.parse('https://api.github.com/repos/$kRepo/releases/tags/latest'),
             headers: _headers)

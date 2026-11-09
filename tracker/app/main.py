@@ -2,12 +2,14 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import secrets
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Security
+from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, func, inspect, select, text
@@ -222,7 +224,10 @@ def find_progress(db: Session, uid: int, video_id: str) -> Progress | None:
 
 @app.get("/health")
 def health():
-    return {"ok": True, "features": ["profiles", "brain", "addon-proxy", "remote"]}
+    features = ["profiles", "brain", "addon-proxy", "remote"]
+    if GITHUB_TOKEN:
+        features.append("updates")
+    return {"ok": True, "features": features}
 
 
 @app.put("/progress")
@@ -555,6 +560,73 @@ def remote_command(device_id: str, body: RemoteCommand, user: CurrentUser):
     q.append(cmd)
     del q[:-20]
     return {"queued": len(q)}
+
+
+# ---------- App updates through the server ----------
+#
+# With GITHUB_TOKEN in .env, devices get new app builds from here, so a
+# private repo's token lives only on the server (not on every TV/phone).
+
+GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "").strip()
+GITHUB_REPO = os.environ.get("GITHUB_REPO", "r1dik/STREMLIKE").strip()
+
+
+def _gh_headers(accept: str = "application/vnd.github+json") -> dict:
+    return {"Authorization": f"Bearer {GITHUB_TOKEN}", "Accept": accept, "User-Agent": "MediaTracker"}
+
+
+async def _gh_latest() -> dict:
+    if not GITHUB_TOKEN:
+        raise HTTPException(status_code=404, detail="Updates through the server aren't set up (add GITHUB_TOKEN to .env)")
+    r = await brain.client().get(
+        f"https://api.github.com/repos/{GITHUB_REPO}/releases/tags/latest", headers=_gh_headers()
+    )
+    if r.status_code != 200:
+        raise HTTPException(status_code=502, detail=f"GitHub returned {r.status_code} (check GITHUB_TOKEN)")
+    return r.json()
+
+
+@app.get("/updates/latest")
+async def updates_latest(_: CurrentUser, platform: Literal["windows", "android"]):
+    """The newest app build for this kind of device."""
+    rel = await _gh_latest()
+    m = re.search(r"build (\d+)", rel.get("name") or "")
+    ext = ".apk" if platform == "android" else ".zip"
+    asset = next(
+        (a for a in rel.get("assets", []) if a["name"].startswith("StreamPlayer") and a["name"].endswith(ext)), None
+    )
+    return {
+        "build": int(m.group(1)) if m else 0,
+        "asset": asset["name"] if asset else None,
+        "size": asset["size"] if asset else 0,
+    }
+
+
+@app.get("/updates/download/{asset_name}")
+async def updates_download(asset_name: str, _: CurrentUser):
+    """Streams an app build from GitHub to the device."""
+    rel = await _gh_latest()
+    asset = next((a for a in rel.get("assets", []) if a["name"] == asset_name), None)
+    if asset is None or not asset_name.startswith("StreamPlayer"):
+        raise HTTPException(status_code=404, detail="No such download")
+    first = await brain.client().get(
+        asset["url"], headers=_gh_headers("application/octet-stream"), follow_redirects=False
+    )
+    url = first.headers.get("location")
+    if first.status_code not in (301, 302, 303, 307) or not url:
+        raise HTTPException(status_code=502, detail=f"GitHub returned {first.status_code}")
+
+    async def body():
+        # The signed link needs no token (and mustn't get one).
+        async with brain.client().stream("GET", url) as r:
+            async for chunk in r.aiter_bytes(1 << 16):
+                yield chunk
+
+    return StreamingResponse(
+        body(),
+        media_type="application/octet-stream",
+        headers={"Content-Length": str(asset["size"]), "Content-Disposition": f'attachment; filename="{asset_name}"'},
+    )
 
 
 @app.get("/settings/{name}")
