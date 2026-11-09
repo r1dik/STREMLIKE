@@ -15,6 +15,7 @@ import 'device.dart';
 import 'nav.dart';
 import 'new_episodes.dart';
 import 'profiles.dart';
+import 'pairing.dart';
 import 'remote.dart';
 import 'settings.dart';
 import 'updater.dart';
@@ -123,6 +124,12 @@ class _ShellState extends State<Shell> {
     _index = app.isConfigured ? app.lastTab.clamp(0, 5) : 5;
     _notifier = NewEpisodeNotifier(app, navigatorKey)..start();
     _remote = RemoteReceiver(app, navigatorKey)..start();
+    // A new TV: offer the phone setup straight away.
+    if (Device.isTv && app.tracker == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) showReceivePairing(context);
+      });
+    }
     if (Updater.supported && app.autoCheckUpdates) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _checkForUpdate(app));
     }

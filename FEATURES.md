@@ -21,6 +21,7 @@ Everything Stream Player can do (Windows app + self-hosted tracker).
 - One APK (StreamPlayer-Android.apk) for phones and Fire TV / Android TV; the layout picks itself
 - Phone: tabs along the bottom, sideways full-screen player with swipe for brightness (left) and volume (right), double-tap to skip, long-press posters for the menu
 - Fire TV: works with the remote; OK plays/pauses or presses Skip intro / Next episode when they're showing, left/right skip 10 s, rewind/fast-forward 30 s, up/down opens the menu (audio & subtitles, next episode, other stream, stream info, playback, sleep timer), Back closes it; shows on the Fire TV home screen with its own banner
+- Set up a TV without typing the key: the Fire TV shows a 4-digit code (Settings → Set up from my phone, opens by itself on first start); on your phone or PC tap Settings → Set up a TV, pick it from the list (found on your Wi-Fi) and type the code
 - Play on TV: on a title page tap Play on TV, pick the Fire TV (or a PC with the app open) and your phone becomes the remote (play/pause, back 10 s, forward 30 s, skip intro, next episode, stop); it plays as the profile that sent it
 - Updates itself from GitHub (Android asks you to confirm), new-episode and download notifications (tap to open the episode), trailers, offline downloads saved in the app's storage
 

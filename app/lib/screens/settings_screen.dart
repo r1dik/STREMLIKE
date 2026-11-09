@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../desktop.dart';
 import '../device.dart';
+import '../pairing.dart';
 import '../downloads.dart';
 import '../languages.dart';
 import 'customize_home_screen.dart';
@@ -152,11 +153,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
         Text('Your self-hosted tracker for Continue Watching, library and watched episodes.',
             style: theme.textTheme.bodyMedium),
         const SizedBox(height: 12),
+        // No long key to type with a TV remote: get it from your phone.
+        Wrap(spacing: 12, runSpacing: 8, children: [
+          if (Device.isTv || state.tracker == null)
+            FilledButton.tonalIcon(
+              autofocus: Device.isTv && state.tracker == null,
+              icon: const Icon(Icons.phonelink_setup),
+              label: const Text('Set up from my phone'),
+              onPressed: () async {
+                await showReceivePairing(context);
+                _url.text = app.trackerUrl;
+                _token.text = app.trackerToken;
+              },
+            ),
+          if (state.tracker != null && !Device.isTv)
+            OutlinedButton.icon(
+              icon: const Icon(Icons.tv),
+              label: const Text('Set up a TV'),
+              onPressed: () => showSendPairing(context),
+            ),
+        ]),
+        const SizedBox(height: 12),
         TextField(
           controller: _url,
           decoration: const InputDecoration(
             labelText: 'Server address',
-            hintText: 'http://100.x.x.x:8080',
+            hintText: 'http://100.x.x.x:8090',
             border: OutlineInputBorder(),
           ),
         ),
