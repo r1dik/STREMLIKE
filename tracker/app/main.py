@@ -602,9 +602,7 @@ async def updates_latest(_: CurrentUser, platform: Literal["windows", "android"]
     }
 
 
-@app.get("/updates/download/{asset_name}")
-async def updates_download(asset_name: str, _: CurrentUser):
-    """Streams an app build from GitHub to the device."""
+async def _send_asset(asset_name: str) -> StreamingResponse:
     rel = await _gh_latest()
     asset = next((a for a in rel.get("assets", []) if a["name"] == asset_name), None)
     if asset is None or not asset_name.startswith("StreamPlayer"):
@@ -622,11 +620,32 @@ async def updates_download(asset_name: str, _: CurrentUser):
             async for chunk in r.aiter_bytes(1 << 16):
                 yield chunk
 
+    media = "application/vnd.android.package-archive" if asset_name.endswith(".apk") else "application/zip"
     return StreamingResponse(
         body(),
-        media_type="application/octet-stream",
+        media_type=media,
         headers={"Content-Length": str(asset["size"]), "Content-Disposition": f'attachment; filename="{asset_name}"'},
     )
+
+
+@app.get("/updates/download/{asset_name}")
+async def updates_download(asset_name: str, _: CurrentUser):
+    """Streams an app build from GitHub to the device."""
+    return await _send_asset(asset_name)
+
+
+@app.get("/apk", include_in_schema=False)
+async def get_apk():
+    """First install on a phone or Fire TV: type http://<server>:<port>/apk in
+    the browser or Downloader. Only reachable on your network / Tailscale; the
+    app itself holds no secrets, the API key is entered afterwards."""
+    return await _send_asset("StreamPlayer-Android.apk")
+
+
+@app.get("/windows", include_in_schema=False)
+async def get_windows():
+    """First install on a PC: http://<server>:<port>/windows"""
+    return await _send_asset("StreamPlayer-Windows.zip")
 
 
 @app.get("/settings/{name}")

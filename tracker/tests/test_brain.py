@@ -144,4 +144,8 @@ def test_updates_through_server(monkeypatch):
         d = c.get("/updates/download/StreamPlayer-Android.apk", headers=AUTH)
         assert d.status_code == 200 and d.content == b"hello"
         assert c.get("/updates/download/../../etc", headers=AUTH).status_code == 404
+        # First install: no login needed
+        apk = c.get("/apk")
+        assert apk.status_code == 200 and apk.content == b"hello"
+        assert apk.headers["content-type"] == "application/vnd.android.package-archive"
         assert c.get("/updates/latest", params={"platform": "android"}).status_code == 401
