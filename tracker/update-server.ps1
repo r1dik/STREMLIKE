@@ -10,6 +10,20 @@ Set-Location -LiteralPath $dir
 $log = Join-Path $dir "update.log"
 function Log($msg) { "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  $msg" | Add-Content -LiteralPath $log }
 
+# Runs docker and returns its exit code. Docker prints normal progress
+# ("Building...") on stderr, which Windows PowerShell would otherwise treat
+# as an error, so judge only by the exit code.
+function Invoke-Docker {
+    $old = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $script:dockerOut = & docker.exe @args 2>&1 | ForEach-Object { "$_" }
+        return $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $old
+    }
+}
+
 # Keep the log short.
 if ((Test-Path $log) -and (Get-Item $log).Length -gt 200KB) {
     Get-Content $log -Tail 200 | Set-Content $log
@@ -32,8 +46,7 @@ try {
     if ((Test-Path $stampFile) -and ((Get-Content -LiteralPath $stampFile -Raw).Trim() -eq $stamp)) { exit 0 }
 
     # Docker has to be running to restart the tracker; try again next time if not.
-    docker info *> $null
-    if ($LASTEXITCODE -ne 0) { Log "New version found but Docker isn't running; will try later"; exit 0 }
+    if ((Invoke-Docker "info") -ne 0) { Log "New version found but Docker isn't running; will try later"; exit 0 }
 
     Log "Updating to the package from $($asset.updated_at)"
     $tmp = Join-Path $env:TEMP "MediaTracker-update"
@@ -54,8 +67,9 @@ try {
     # New files in; .env, data and logs are never in the package so they stay.
     Copy-Item -Path (Join-Path $files "*") -Destination $dir -Recurse -Force
 
-    $out = docker compose up -d --build 2>&1
-    if ($LASTEXITCODE -ne 0) { throw "Restart failed: $($out | Select-Object -Last 5 | Out-String)" }
+    if ((Invoke-Docker "compose" "up" "-d" "--build") -ne 0) {
+        throw "Restart failed: $($script:dockerOut | Select-Object -Last 5 | Out-String)"
+    }
 
     Set-Content -LiteralPath $stampFile -Value $stamp
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
