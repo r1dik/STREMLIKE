@@ -119,7 +119,9 @@ def current_user(
         last = last.replace(tzinfo=now.tzinfo)
     if last is None or now - last > timedelta(minutes=5):
         user.last_seen = now
-        db.commit()
+    # End the transaction now so the database connection goes back to the
+    # pool; otherwise slow requests (addons, downloads) hold it the whole time.
+    db.commit()
     return user
 
 
@@ -448,6 +450,17 @@ def find_settings(db: Session, uid: int, name: str) -> SyncedSettings | None:
     ).first()
 
 
+def _profile_settings(user_id: int) -> dict:
+    """This profile's synced app settings (short DB visit, off the event loop)."""
+    with SessionLocal() as db:
+        row = find_settings(db, user_id, "app")
+        try:
+            data = json.loads(row.data) if row else {}
+        except ValueError:
+            data = {}
+    return data if isinstance(data, dict) else {}
+
+
 @app.get("/brain/streams")
 async def brain_streams(
     user: CurrentUser,
@@ -458,15 +471,11 @@ async def brain_streams(
     prefer_binge: Annotated[str | None, Query(max_length=256)] = None,
     prefer_group: Annotated[str | None, Query(max_length=64)] = None,
     prefer_height: Annotated[int | None, Query()] = None,
-    db: Session = Depends(get_db),
 ):
     """Ask this profile's addons for streams and rank them with its
     languages, quality rules and the release it used last time. The device
     only says how tall its screen is."""
-    row = find_settings(db, user.id, "app")
-    settings = json.loads(row.data) if row else {}
-    if not isinstance(settings, dict):
-        settings = {}
+    settings = await asyncio.to_thread(_profile_settings, user.id)
     prefer = None
     if prefer_binge or prefer_group:
         prefer = {"b": prefer_binge, "g": prefer_group, "h": prefer_height}
@@ -477,13 +486,11 @@ async def brain_streams(
 async def brain_addon(
     user: CurrentUser,
     url: Annotated[str, Query(min_length=8, max_length=4096)],
-    db: Session = Depends(get_db),
 ):
     """Fetch an addon URL (manifest, catalog, meta, subtitles) for the app,
     cached on the server. Only addons in this profile's list are allowed."""
-    row = find_settings(db, user.id, "app")
-    settings = json.loads(row.data) if row else {}
-    addons = brain.profile_setup(settings if isinstance(settings, dict) else {}, None, 1080)[0]
+    settings = await asyncio.to_thread(_profile_settings, user.id)
+    addons = brain.profile_setup(settings, None, 1080)[0]
     if not brain.allowed(url, addons):
         raise HTTPException(status_code=403, detail="That addon isn't in this profile's list")
     try:

@@ -80,3 +80,23 @@ jobs:
           sleep 6
           cat /tmp/new2.log
           curl -sf localhost:8080/continue-watching -H "$H"
+      - name: Stays responsive while addons are slow
+        working-directory: tracker
+        run: |
+          H="Authorization: Bearer $API_TOKEN"
+          # An addon address that never answers (requests hang until timeout).
+          curl -sf -X PUT localhost:8080/settings/app -H "$H" -H 'Content-Type: application/json' \
+            -d '{"data":{"addonUrls":"[\"http://10.255.255.1/slow\"]"}}'
+          for i in $(seq 1 40); do
+            curl -s -o /dev/null -m 40 "localhost:8080/brain/addon?url=http://10.255.255.1/slow/catalog/movie/x$i.json" -H "$H" &
+          done
+          sleep 3
+          # Everything else must still answer quickly.
+          for i in 1 2 3; do
+            curl -sf -m 5 localhost:8080/health > /dev/null
+            curl -sf -m 5 localhost:8080/continue-watching -H "$H" > /dev/null
+            curl -sf -m 5 -X POST localhost:8080/remote/hello -H "$H" -H 'Content-Type: application/json' \
+              -d '{"device_id":"tv-ci","name":"TV","kind":"tv"}' > /dev/null
+            sleep 1
+          done
+          echo "Responsive with 40 slow addon requests in flight"
