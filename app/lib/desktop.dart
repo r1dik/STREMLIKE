@@ -50,6 +50,7 @@ class Desktop with WindowListener, TrayListener {
       await trayManager.setContextMenu(Menu(items: [
         MenuItem(key: 'show', label: 'Open Stream Player'),
         MenuItem.separator(),
+        MenuItem(key: 'restart', label: 'Restart'),
         MenuItem(key: 'quit', label: 'Quit'),
       ]));
       trayManager.addListener(this);
@@ -68,6 +69,13 @@ class Desktop with WindowListener, TrayListener {
   Future<void> show() async {
     await windowManager.show();
     await windowManager.focus();
+  }
+
+  /// Close and open again (Ctrl+Shift+R, or Restart in the tray menu).
+  Future<void> restart() async {
+    if (!supported) return;
+    await Process.start(Platform.resolvedExecutable, const [], mode: ProcessStartMode.detached);
+    await quit();
   }
 
   Future<void> quit() async {
@@ -192,6 +200,8 @@ class Desktop with WindowListener, TrayListener {
     switch (menuItem.key) {
       case 'show':
         show();
+      case 'restart':
+        restart();
       case 'quit':
         quit();
     }

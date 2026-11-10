@@ -18,6 +18,7 @@ Everything Stream Player can do (Windows app + self-hosted tracker).
 - **Error screen**: if a page breaks, it shows a readable error instead of a gray screen.
 
 ## Android (phone and Fire TV)
+- Windows: Ctrl+Shift+R (or Restart in the tray icon's menu) restarts the app
 - One APK (StreamPlayer-Android.apk) for phones and Fire TV / Android TV; the layout picks itself
 - Phone: tabs along the bottom, sideways full-screen player with swipe for brightness (left) and volume (right), double-tap to skip, long-press posters for the menu
 - Fire TV: works with the remote; OK plays/pauses or presses Skip intro / Next episode when they're showing, left/right skip 10 s, rewind/fast-forward 30 s, up/down opens the menu (audio & subtitles, next episode, other stream, stream info, playback, sleep timer), Back closes it; shows on the Fire TV home screen with its own banner

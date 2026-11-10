@@ -88,6 +88,9 @@ class StreamPlayerApp extends StatelessWidget {
                   navigatorKey.currentState?.maybePop(),
               const SingleActivator(LogicalKeyboardKey.goBack): () =>
                   navigatorKey.currentState?.maybePop(),
+              // Restart the app (Windows).
+              const SingleActivator(LogicalKeyboardKey.keyR, control: true, shift: true): () =>
+                  Desktop.instance.restart(),
             },
             child: child!,
           ),
