@@ -86,7 +86,13 @@ class PlayerScreen extends StatefulWidget {
 
 class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   late final AppState app;
-  late final Player player = Player();
+  // A bigger read-ahead buffer rides out short network drops (TV sticks have
+  // less memory, so less there).
+  late final Player player = Player(
+    configuration: PlayerConfiguration(
+      bufferSize: Device.isTv ? 48 * 1024 * 1024 : (Device.android ? 64 : 128) * 1024 * 1024,
+    ),
+  );
   late final VideoController controller = VideoController(player);
   final _overlay = ValueNotifier<_Overlay>(const _Overlay());
   final List<StreamSubscription> _subs = [];
@@ -183,6 +189,12 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     }));
     _subs.add(player.stream.buffering.listen((b) {
       _stallTimer?.cancel();
+      _reconnectTimer?.cancel();
+      // Stuck mid-episode: first reopen the same stream where you are (the
+      // link usually works again), then fall back to another one.
+      if (b && _started && _reconnects < 2) {
+        _reconnectTimer = Timer(const Duration(seconds: 10), _reopenSame);
+      }
       if (b) {
         _stallTimer = Timer(Duration(seconds: _started ? 45 : 30),
             () => _failover(_lastError == null || _started
@@ -206,7 +218,8 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       final msg = '$e'.trim();
       _lastError = msg;
       if (_started) {
-        _showToast('Playback error: $msg');
+        final net = RegExp(r'tcp|ffurl|http|tls|connection|reset|timed out', caseSensitive: false).hasMatch(msg);
+        _showToast(net ? 'Connection dropped, reconnecting...' : 'Playback error: $msg');
         return;
       }
       // mpv also reports errors for side things (a subtitle that didn't
@@ -229,11 +242,20 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     });
 
     _loadResume();
-    _setupAudio().then((_) => _setLanguageDefaults()).whenComplete(_openCurrent);
+    _setupNetwork().then((_) => _setupAudio()).then((_) => _setLanguageDefaults()).whenComplete(_openCurrent);
   }
 
   /// Start at your saved volume (before anything plays), then remember
   /// any change you make.
+  /// If the connection to the video host drops, reconnect to the same link
+  /// by itself instead of stopping.
+  Future<void> _setupNetwork() async {
+    await _setMpv('stream-lavf-o',
+        'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=8');
+    await _setMpv('network-timeout', '30');
+    await _setMpv('demuxer-readahead-secs', Device.isTv ? '60' : '120');
+  }
+
   Future<void> _setupAudio() async {
     try {
       await player.setVolume(app.volume.clamp(0, 100).toDouble());
@@ -289,6 +311,22 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     if (_subPref == 'off') await _setMpv('sid', 'no');
   }
 
+  Timer? _reconnectTimer;
+  int _reconnects = 0;
+
+  void _reopenSame() {
+    if (!mounted || _failure != null || !player.state.buffering) return;
+    _reconnects++;
+    if (_pos > 5) _resumeFrom = {'position': _pos};
+    _resumeHandled = false;
+    _audioPicked = false;
+    _subsPicked = false;
+    _pickedAudioId = _pickedSubId = null;
+    _audioCount = _subCount = 0;
+    _showToast('Reconnecting to the stream...');
+    _openCurrent();
+  }
+
   void _openCurrent() {
     _started = false;
     _dur = 0;
@@ -312,6 +350,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     _watchdog?.cancel();
     _errorGrace?.cancel();
     _stallTimer?.cancel();
+    _reconnectTimer?.cancel();
     if (_queue.isEmpty) {
       _failure = manual
           ? 'There are no other streams to try.'
@@ -326,6 +365,8 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     _subsPicked = false;
     _pickedAudioId = _pickedSubId = null;
     _audioCount = _subCount = 0;
+    _reconnects = 0;
+    _reconnectTimer?.cancel();
     _current = _queue.removeAt(0);
     _showToast(manual
         ? 'Switching to another stream...'
@@ -1766,6 +1807,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     _watchdog?.cancel();
     _errorGrace?.cancel();
     _stallTimer?.cancel();
+    _reconnectTimer?.cancel();
     _toastTimer?.cancel();
     for (final s in _subs) {
       s.cancel();
