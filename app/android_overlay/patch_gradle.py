@@ -58,6 +58,33 @@ s = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = maxOf(flutter.minSd
     if f is kts else re.sub(r"minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion Math.max(flutter.minSdkVersion, 21)", s)
 
 f.write_text(s)
+
+# Android's release "lint" check only looks for warnings, and it crashes on
+# some plugins with newer toolchains (webview_flutter_android). Skip it.
+for root in (Path("android/build.gradle.kts"), Path("android/build.gradle")):
+    if root.exists():
+        r = root.read_text()
+        if "lintVital" not in r:
+            if root.suffix == ".kts":
+                r += """
+subprojects {
+    tasks.configureEach {
+        if (name.startsWith("lintVital")) enabled = false
+    }
+}
+"""
+            else:
+                r += """
+subprojects {
+    tasks.configureEach { task ->
+        if (task.name.startsWith("lintVital")) task.enabled = false
+    }
+}
+"""
+            root.write_text(r)
+            print(f"Disabled release lint in {root}")
+        break
+
 print(f"Patched {f} (release signing: {'yes' if signed else 'no, debug key'})")
 if signed and "signingConfigs.getByName(\"release\")" not in s and "signingConfigs.release" not in s:
     sys.exit("Couldn't switch the release build to the release key")
