@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import false, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
@@ -31,8 +31,8 @@ class User(Base):
     # Optional 4-8 digit PIN ("salt$hash"); devices unlock once and keep a key.
     pin_hash: Mapped[str | None] = mapped_column(String(160), nullable=True)
     # Kids profile: only family-friendly titles. "young" or "older".
-    kids: Mapped[bool] = mapped_column(default=False)
-    kids_level: Mapped[str] = mapped_column(String(16), default="young")
+    kids: Mapped[bool] = mapped_column(default=False, server_default=false())
+    kids_level: Mapped[str] = mapped_column(String(16), default="young", server_default="young")
 
 
 class Progress(Base):
@@ -74,7 +74,7 @@ class LibraryItem(Base):
     added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     # "watching" or "completed" (kept, but out of the main list until a new
     # season brings it back).
-    status: Mapped[str] = mapped_column(String(16), default="watching")
+    status: Mapped[str] = mapped_column(String(16), default="watching", server_default="watching")
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     returned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     note: Mapped[str | None] = mapped_column(String(256), nullable=True)
