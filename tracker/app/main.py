@@ -649,8 +649,12 @@ async def _gh_latest() -> dict:
     r = await brain.client().get(
         f"https://api.github.com/repos/{GITHUB_REPO}/releases/tags/latest", headers=_gh_headers()
     )
+    if r.status_code == 404:
+        raise HTTPException(status_code=502, detail="No app release on GitHub right now (a new build may still be publishing)")
+    if r.status_code in (401, 403):
+        raise HTTPException(status_code=502, detail=f"GitHub refused the token ({r.status_code}): check GITHUB_TOKEN in .env")
     if r.status_code != 200:
-        raise HTTPException(status_code=502, detail=f"GitHub returned {r.status_code} (check GITHUB_TOKEN)")
+        raise HTTPException(status_code=502, detail=f"GitHub returned {r.status_code}")
     return r.json()
 
 
