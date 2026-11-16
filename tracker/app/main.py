@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, func, inspect, select, text
 from sqlalchemy.orm import Session
 
-from . import brain
+from . import brain, party
 from .db import Base, SessionLocal, engine, get_db
 from .models import (OWNER_ID, HistoryItem, LibraryItem, Progress, SkipSegment, SyncedSettings, User,
                      utcnow)
@@ -275,7 +275,7 @@ def find_progress(db: Session, uid: int, video_id: str) -> Progress | None:
 
 @app.get("/health")
 def health():
-    features = ["profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake"]
+    features = ["profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search"]
     if GITHUB_TOKEN:
         features.append("updates")
     return {"ok": True, "features": features}
@@ -892,6 +892,130 @@ def _stats(user_id: int, year: int | None) -> dict:
 async def stats(user: CurrentUser, year: int | None = None):
     """Watching stats for this profile: all time, or one year (year in review)."""
     return await asyncio.to_thread(_stats, user.id, year)
+
+
+# ---------- Watch together ----------
+
+class PartyStart(BaseModel):
+    type: MediaType
+    meta_id: str = Field(max_length=128)
+    video_id: str = Field(max_length=256)
+    title: str = Field(default="", max_length=256)
+    stream: dict  # the host's stream (Stremio stream object)
+    max_height: int = Field(default=1080, ge=240, le=4320)
+
+
+class PartyJoin(BaseModel):
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+    name: str = Field(default="Guest", max_length=40)
+
+
+class PartySync(BaseModel):
+    action: Literal["play", "pause", "seek"] | None = None
+    position: float | None = None
+
+
+class PartyLoad(BaseModel):
+    type: MediaType
+    meta_id: str = Field(max_length=128)
+    video_id: str = Field(max_length=256)
+    title: str = Field(default="", max_length=256)
+    stream: dict
+
+
+async def _guest_copy(user_id: int, body: PartyStart | PartyLoad, max_height: int = 1080) -> dict | None:
+    """A copy of the stream guests can use: the host's own unless it's Real-
+    Debrid (one place at a time), then the best non-Real-Debrid alternative."""
+    if not party.looks_real_debrid(body.stream):
+        return None
+    try:
+        settings = await asyncio.to_thread(_profile_settings, user_id)
+        hints = body.stream.get("behaviorHints") or {}
+        prefer = {"b": hints.get("bingeGroup"), "g": brain.release_group(body.stream), "h": None}
+        found = await brain.find_streams(settings, body.type, body.video_id, body.meta_id, max_height, prefer)
+        for gi, si in found["ranked"]:
+            s = found["addons"][gi]["streams"][si]
+            if not party.looks_real_debrid(s):
+                return s
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+def _party_member(party_id: str, token: str | None):
+    found = party.by_token(party_id, token)
+    if found is None:
+        raise HTTPException(404, "That watch-together session has ended")
+    return found
+
+
+@app.post("/party")
+async def party_start(body: PartyStart, user: CurrentUser):
+    """Start watching together; returns the 6-digit code to share."""
+    guest = await _guest_copy(user.id, body, body.max_height)
+    p, token = party.create(user.id, user.name or "Host", body.type, body.meta_id, body.video_id,
+                            body.title, body.stream, guest)
+    out = p.view(p.tokens[token])
+    out["token"] = token
+    out["guest_note"] = (
+        "Guests get a different copy (your stream is Real-Debrid)" if guest
+        else ("Your stream is Real-Debrid and no other copy was found: guests may be blocked"
+              if party.looks_real_debrid(body.stream) else None)
+    )
+    return out
+
+
+@app.post("/party/join")
+def party_join(body: PartyJoin, request: Request):
+    """Join with a code. No login: the reply's token only works for this session."""
+    client = request.client.host if request.client else "?"
+    try:
+        found = party.join(body.code, body.name, client)
+    except PermissionError as e:
+        raise HTTPException(429, str(e)) from e
+    if found is None:
+        raise HTTPException(404, "No watch-together session with that code")
+    p, token = found
+    out = p.view(p.tokens[token])
+    out["token"] = token
+    return out
+
+
+@app.post("/party/{party_id}/sync")
+def party_sync(party_id: str, body: PartySync, x_party_token: Annotated[str | None, Header()] = None):
+    """Check in (every second or two): send play/pause/seek, get the shared state."""
+    p, mid = _party_member(party_id, x_party_token)
+    if body.action:
+        p.apply(body.action, body.position)
+    return p.view(mid)
+
+
+@app.post("/party/{party_id}/load")
+async def party_load(party_id: str, body: PartyLoad, user: CurrentUser,
+                     x_party_token: Annotated[str | None, Header()] = None):
+    """Host moves everyone to another episode."""
+    p, mid = _party_member(party_id, x_party_token)
+    if not p.members[mid].host:
+        raise HTTPException(403, "Only the host can change what's playing")
+    guest = await _guest_copy(user.id, body)
+    p.type, p.meta_id, p.video_id, p.title = body.type, body.meta_id, body.video_id, body.title
+    p.stream, p.guest_stream = body.stream, guest or body.stream
+    p.playing, p.position, p.at = False, 0.0, party.now_ms()
+    p.version += 1
+    return p.view(mid)
+
+
+@app.post("/party/{party_id}/end")
+def party_end(party_id: str, x_party_token: Annotated[str | None, Header()] = None):
+    """Host ends the session (guests' passes stop working); a guest just leaves."""
+    p, mid = _party_member(party_id, x_party_token)
+    if p.members[mid].host:
+        p.ended = True
+        p.version += 1
+    else:
+        p.members.pop(mid, None)
+        p.tokens = {t: m for t, m in p.tokens.items() if m != mid}
+    return {"ok": True}
 
 
 @app.get("/server-info")

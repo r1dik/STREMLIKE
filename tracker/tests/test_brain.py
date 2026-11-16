@@ -183,3 +183,53 @@ def test_new_episodes_for_followed_shows(monkeypatch):
         eps = c.get("/alerts/new-episodes", headers=h, params={"days": 3}).json()
         assert [e["title"] for e in eps] == ["New"]
         assert eps[0]["video_id"] == "tt777:1:3" and eps[0]["name"] == "Show"
+
+
+def test_watch_together(monkeypatch):
+    # The host's stream is Real-Debrid: guests should get a TorBox copy.
+    def handler(req: httpx.Request):
+        if req.url.path.endswith("manifest.json"):
+            return httpx.Response(200, json={"id": "s", "name": "AIO", "types": ["series"], "resources": ["stream"],
+                                             "idPrefixes": ["tt"]})
+        return httpx.Response(200, json={"streams": [
+            {"name": "[RD+] AIO 1080p", "url": "https://rd.example/1"},
+            {"name": "[TB+] AIO 1080p", "url": "https://tb.example/1"},
+        ]})
+
+    monkeypatch.setattr(brain, "_client", httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    brain._manifests.clear()
+    from app import party
+    with TestClient(app) as c:
+        c.put("/settings/app", headers=AUTH, json={"data": {"addonUrls": json.dumps(["https://aio.example/x"])}})
+        host = c.post("/party", headers=AUTH, json={
+            "type": "series", "meta_id": "tt9", "video_id": "tt9:1:1", "title": "Show S1E1",
+            "stream": {"name": "[RD+] AIO 1080p", "url": "https://rd.example/1"}}).json()
+        assert len(host["code"]) == 6 and host["host"] and host["stream"]["url"].startswith("https://rd.")
+        assert "different copy" in (host["guest_note"] or "")
+
+        # Wrong code, then right code (no API key needed)
+        assert c.post("/party/join", json={"code": "000000" if host["code"] != "000000" else "111111"}).status_code == 404
+        guest = c.post("/party/join", json={"code": host["code"], "name": "Sam"}).json()
+        assert guest["stream"]["url"].startswith("https://tb.") and not guest["host"]
+
+        hh = {"X-Party-Token": host["token"]}
+        gh = {"X-Party-Token": guest["token"]}
+        # Guest presses play at 100s; host sees it
+        s = c.post(f"/party/{host['id']}/sync", headers=gh, json={"action": "play", "position": 100}).json()
+        assert s["playing"] and s["position"] == 100
+        s2 = c.post(f"/party/{host['id']}/sync", headers=hh, json={}).json()
+        assert s2["version"] == s["version"] and s2["playing"]
+        assert {m["name"] for m in s2["members"]} >= {"Sam"}
+        # Only the host changes episode / ends it
+        load = {"type": "series", "meta_id": "tt9", "video_id": "tt9:1:2", "title": "S1E2",
+                "stream": {"name": "[TB+] AIO", "url": "https://tb.example/2"}}
+        assert c.post(f"/party/{host['id']}/load", headers={**AUTH, **gh}, json=load).status_code == 403
+        r = c.post(f"/party/{host['id']}/load", headers={**AUTH, **hh}, json=load).json()
+        assert r["video_id"] == "tt9:1:2" and not r["playing"]
+        assert c.post(f"/party/{host['id']}/sync", headers=gh, json={}).json()["stream"]["url"].endswith("/2")
+        # A random token can't get in
+        assert c.post(f"/party/{host['id']}/sync", headers={"X-Party-Token": "nope"}, json={}).status_code == 404
+        c.post(f"/party/{host['id']}/end", headers=hh)
+        assert c.post(f"/party/{host['id']}/sync", headers=gh, json={}).json()["ended"] is True
+        party.cleanup()
+        assert c.post(f"/party/{host['id']}/sync", headers=gh, json={}).status_code == 404
