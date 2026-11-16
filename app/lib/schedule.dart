@@ -162,3 +162,118 @@ Future<List<Airing>> myShowsWeek(AppState app, DateTime start) async {
   out.sort((a, b) => a.at.compareTo(b.at));
   return out;
 }
+
+/// An anime from one season (Winter/Spring/Summer/Fall of a year).
+class SeasonAnime {
+  final int anilistId;
+  final int? malId;
+  final String title;
+  final String? altTitle;
+  final String? image;
+  final String? format; // TV, TV_SHORT, ONA, MOVIE...
+  final int? episodes;
+  final int? score; // 0-100
+  final int popularity;
+  final List<String> genres;
+  final DateTime? firstAiring; // local time of the first episode
+  SeasonAnime({
+    required this.anilistId,
+    required this.title,
+    this.malId,
+    this.altTitle,
+    this.image,
+    this.format,
+    this.episodes,
+    this.score,
+    this.popularity = 0,
+    this.genres = const [],
+    this.firstAiring,
+  });
+}
+
+/// Everything that aired in a season, from AniList (most popular first).
+class AniListSeason {
+  static const seasons = ['WINTER', 'SPRING', 'SUMMER', 'FALL'];
+
+  /// The season a date falls in (AniList's: Winter = Jan-Mar...).
+  static (String, int) of(DateTime d) => (seasons[(d.month - 1) ~/ 3], d.year);
+
+  static final Map<String, Future<List<SeasonAnime>>> _cache = {};
+
+  static const _query = r'''
+query ($season: MediaSeason, $year: Int, $page: Int, $search: String) {
+  Page(page: $page, perPage: 50) {
+    pageInfo { hasNextPage }
+    media(season: $season, seasonYear: $year, type: ANIME, search: $search, isAdult: false,
+          sort: POPULARITY_DESC, format_in: [TV, TV_SHORT, ONA, OVA, MOVIE, SPECIAL]) {
+      id idMal format episodes averageScore popularity genres
+      title { english romaji }
+      coverImage { large }
+      startDate { year month day }
+      airingSchedule(page: 1, perPage: 1) { nodes { airingAt } }
+    }
+  }
+}''';
+
+  static Future<List<SeasonAnime>> get(String season, int year, {String search = ''}) {
+    final key = '$season|$year|${search.trim().toLowerCase()}';
+    return _cache.putIfAbsent(key, () => _fetch(season, year, search.trim()).catchError((Object e) {
+          _cache.remove(key);
+          throw e;
+        }));
+  }
+
+  static Future<List<SeasonAnime>> _fetch(String season, int year, String search) async {
+    final out = <SeasonAnime>[];
+    for (var page = 1; page <= 6; page++) {
+      final res = await http
+          .post(
+            Uri.parse('https://graphql.anilist.co'),
+            headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+            body: jsonEncode({
+              'query': _query,
+              'variables': {
+                'season': season,
+                'year': year,
+                'page': page,
+                if (search.isNotEmpty) 'search': search,
+              },
+            }),
+          )
+          .timeout(const Duration(seconds: 20));
+      if (res.statusCode == 429) throw Exception('AniList is rate limiting; try again in a minute.');
+      if (res.statusCode != 200) throw Exception('AniList returned ${res.statusCode}');
+      final data = (jsonDecode(utf8.decode(res.bodyBytes)) as Map)['data']['Page'] as Map;
+      for (final m in (data['media'] as List).cast<Map<String, dynamic>>()) {
+        final t = m['title'] as Map? ?? const {};
+        final english = t['english'] as String?;
+        final romaji = t['romaji'] as String?;
+        DateTime? first;
+        final nodes = ((m['airingSchedule'] as Map?)?['nodes'] as List?) ?? const [];
+        if (nodes.isNotEmpty && nodes.first is Map && (nodes.first as Map)['airingAt'] != null) {
+          first = DateTime.fromMillisecondsSinceEpoch(((nodes.first as Map)['airingAt'] as num).toInt() * 1000);
+        } else {
+          final sd = m['startDate'] as Map? ?? const {};
+          if (sd['year'] != null && sd['month'] != null && sd['day'] != null) {
+            first = DateTime((sd['year'] as num).toInt(), (sd['month'] as num).toInt(), (sd['day'] as num).toInt());
+          }
+        }
+        out.add(SeasonAnime(
+          anilistId: (m['id'] as num).toInt(),
+          malId: (m['idMal'] as num?)?.toInt(),
+          title: english ?? romaji ?? 'Unknown',
+          altTitle: english != null && romaji != null && romaji != english ? romaji : null,
+          image: (m['coverImage'] as Map?)?['large'] as String?,
+          format: m['format'] as String?,
+          episodes: (m['episodes'] as num?)?.toInt(),
+          score: (m['averageScore'] as num?)?.toInt(),
+          popularity: (m['popularity'] as num?)?.toInt() ?? 0,
+          genres: [for (final g in (m['genres'] as List? ?? const [])) '$g'],
+          firstAiring: first,
+        ));
+      }
+      if ((data['pageInfo'] as Map)['hasNextPage'] != true) break;
+    }
+    return out;
+  }
+}

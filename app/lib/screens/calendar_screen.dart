@@ -6,6 +6,7 @@ import '../nav.dart';
 import '../schedule.dart';
 import '../settings.dart';
 import '../widgets/poster.dart';
+import '../widgets/season_browser.dart';
 
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key});
@@ -16,7 +17,7 @@ class CalendarScreen extends StatefulWidget {
 
 class _CalendarScreenState extends State<CalendarScreen> {
   DateTime _week = weekStart(DateTime.now());
-  int _tab = 0; // 0 = anime simulcasts, 1 = my shows
+  int _tab = 0; // 0 = anime simulcasts, 1 = my shows, 2 = past seasons
   bool _popularOnly = true;
   bool _myAniList = false;
   Future<Set<int>>? _aniIds;
@@ -35,6 +36,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
   }
 
   Future<List<Airing>> _load(AppState app, {bool refresh = false}) {
+    if (_tab == 2) return Future.value(const <Airing>[]);
     if (_tab == 0) return AniListSchedule.week(_week, refresh: refresh);
     final key = '${_week.millisecondsSinceEpoch}';
     if (refresh) _mineCache.remove(key);
@@ -73,15 +75,18 @@ class _CalendarScreenState extends State<CalendarScreen> {
                 segments: const [
                   ButtonSegment(value: 0, label: Text('Anime simulcasts'), icon: Icon(Icons.live_tv)),
                   ButtonSegment(value: 1, label: Text('My shows'), icon: Icon(Icons.bookmark)),
+                  ButtonSegment(value: 2, label: Text('Seasons'), icon: Icon(Icons.history)),
                 ],
                 selected: {_tab},
                 onSelectionChanged: (s) => setState(() => _tab = s.first),
               ),
-              IconButton(onPressed: () => _move(-1), icon: const Icon(Icons.chevron_left)),
-              Text('${_months[_week.month - 1]} ${_week.day} – ${_months[end.month - 1]} ${end.day}',
-                  style: theme.textTheme.titleMedium),
-              IconButton(onPressed: () => _move(1), icon: const Icon(Icons.chevron_right)),
-              if (!isThisWeek)
+              if (_tab != 2) ...[
+                IconButton(onPressed: () => _move(-1), icon: const Icon(Icons.chevron_left)),
+                Text('${_months[_week.month - 1]} ${_week.day} – ${_months[end.month - 1]} ${end.day}',
+                    style: theme.textTheme.titleMedium),
+                IconButton(onPressed: () => _move(1), icon: const Icon(Icons.chevron_right)),
+              ],
+              if (!isThisWeek && _tab != 2)
                 TextButton(
                     onPressed: () => setState(() => _week = weekStart(DateTime.now())),
                     child: const Text('This week')),
@@ -100,14 +105,21 @@ class _CalendarScreenState extends State<CalendarScreen> {
                   selected: _popularOnly,
                   onSelected: (v) => setState(() => _popularOnly = v),
                 ),
-              IconButton(
-                tooltip: 'Refresh',
-                onPressed: () => setState(() => _future = _load(app, refresh: true)),
-                icon: const Icon(Icons.refresh),
-              ),
+              if (_tab != 2)
+                IconButton(
+                  tooltip: 'Refresh',
+                  onPressed: () => setState(() => _future = _load(app, refresh: true)),
+                  icon: const Icon(Icons.refresh),
+                ),
             ],
           ),
         ),
+        if (_tab == 2)
+          Expanded(
+            child: SeasonBrowser(
+              myAniList: app.anilistToken.isEmpty ? null : () => _aniIds ??= _loadAniIds(app),
+            ),
+          ),
         if (_tab == 0)
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
@@ -116,6 +128,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
               style: theme.textTheme.bodySmall,
             ),
           ),
+        if (_tab != 2)
         Expanded(
           child: FutureBuilder<List<Airing>>(
             future: _future,
