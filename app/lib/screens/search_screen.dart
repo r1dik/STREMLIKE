@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../models.dart';
 import '../nav.dart';
+import '../device.dart';
 import '../settings.dart';
 import '../widgets/media_menu.dart';
 import '../widgets/poster.dart';
@@ -26,8 +27,37 @@ class _SearchScreenState extends State<SearchScreen> {
   _Kind _kind = _Kind.all;
   Timer? _debounce;
 
+  Future<bool>? _canListen;
+
+  @override
+  void initState() {
+    super.initState();
+    _canListen = Device.canListen();
+    searchRequest.addListener(_external);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _external());
+  }
+
+  /// A search sent from voice or from a phone.
+  void _external() {
+    final q = searchRequest.value;
+    if (q == null || !mounted) return;
+    searchRequest.value = null;
+    _query.text = q;
+    setState(() {});
+    _search(context.read<AppState>(), remember: true);
+  }
+
+  Future<void> _voice() async {
+    final heard = await Device.listen();
+    if (heard == null || heard.trim().isEmpty || !mounted) return;
+    _query.text = heard.trim();
+    setState(() {});
+    _search(context.read<AppState>(), remember: true);
+  }
+
   @override
   void dispose() {
+    searchRequest.removeListener(_external);
     _debounce?.cancel();
     _query.dispose();
     _focus.dispose();
@@ -99,17 +129,24 @@ class _SearchScreenState extends State<SearchScreen> {
               hintText: 'Search movies, shows and anime',
               prefixIcon: const Icon(Icons.search),
               border: const OutlineInputBorder(),
-              suffixIcon: _query.text.isEmpty
-                  ? null
-                  : IconButton(
-                      tooltip: 'Clear',
-                      icon: const Icon(Icons.close),
-                      onPressed: () {
-                        _query.clear();
-                        _search(app);
-                        _focus.requestFocus();
-                      },
-                    ),
+              suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
+                if (_query.text.isNotEmpty)
+                  IconButton(
+                    tooltip: 'Clear',
+                    icon: const Icon(Icons.close),
+                    onPressed: () {
+                      _query.clear();
+                      _search(app);
+                      _focus.requestFocus();
+                    },
+                  ),
+                FutureBuilder<bool>(
+                  future: _canListen,
+                  builder: (context, snap) => snap.data == true
+                      ? IconButton(tooltip: 'Search by voice', icon: const Icon(Icons.mic), onPressed: _voice)
+                      : const SizedBox.shrink(),
+                ),
+              ]),
             ),
             onChanged: (t) {
               setState(() {}); // show/hide the clear button

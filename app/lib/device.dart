@@ -35,6 +35,25 @@ class Device {
   /// Called when Android reports how an update install went.
   static void Function(String message)? onInstallResult;
 
+  /// Whether this device can turn speech into text for search.
+  static Future<bool> canListen() async {
+    if (!android) return false;
+    try {
+      return await _ch.invokeMethod<bool>('canListen') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Listens once and returns what was said (null if cancelled).
+  static Future<String?> listen() async {
+    try {
+      return await _ch.invokeMethod<String>('listen');
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// The app is showing as a small picture-in-picture window (phones).
   static final ValueNotifier<bool> inPip = ValueNotifier(false);
 

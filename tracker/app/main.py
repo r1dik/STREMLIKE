@@ -562,12 +562,13 @@ class RemoteHello(BaseModel):
 
 
 class RemoteCommand(BaseModel):
-    action: Literal["play", "pause", "resume", "toggle", "seek", "stop", "next", "skip"]
+    action: Literal["play", "pause", "resume", "toggle", "seek", "stop", "next", "skip", "search"]
     type: str | None = Field(default=None, max_length=16)
     meta_id: str | None = Field(default=None, max_length=128)
     video_id: str | None = Field(default=None, max_length=256)
     seconds: float | None = None  # seek: jump by this many seconds
     title: str | None = Field(default=None, max_length=256)
+    query: str | None = Field(default=None, max_length=200)  # search: what to look for
 
 
 _devices: dict[str, dict] = {}

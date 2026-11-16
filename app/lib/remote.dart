@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'device.dart';
+import 'nav.dart';
 import 'screens/streams_screen.dart';
 import 'settings.dart';
 import 'widgets/people_settings.dart' show switchToProfile;
@@ -88,6 +89,11 @@ class RemoteReceiver {
   }
 
   Future<void> _run(Map<String, dynamic> c) async {
+    if (c['action'] == 'search') {
+      final q = '${c['query'] ?? ''}'.trim();
+      if (q.isNotEmpty) requestSearch(q);
+      return;
+    }
     if (c['action'] != 'play') {
       RemoteTarget.current?.remoteCommand(c);
       return;
@@ -275,6 +281,31 @@ class _RemoteScreenState extends State<RemoteScreen> {
                   () => _send('toggle'), size: 48),
               big(Icons.forward_30, 'Forward 30 seconds', () => _send('seek', 30)),
             ]),
+            const SizedBox(height: 24),
+            TextField(
+              enabled: _online,
+              textInputAction: TextInputAction.search,
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search),
+                labelText: 'Search on TV',
+                border: OutlineInputBorder(),
+              ),
+              onSubmitted: (q) async {
+                if (q.trim().isEmpty) return;
+                final t = context.read<AppState>().tracker;
+                try {
+                  await t?.remoteCommand(widget.deviceId, {'action': 'search', 'query': q.trim()});
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context)
+                        .showSnackBar(SnackBar(content: Text('Searching for "${q.trim()}" on the TV')));
+                  }
+                } catch (e) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Not sent: $e')));
+                  }
+                }
+              },
+            ),
             const SizedBox(height: 24),
             Wrap(spacing: 12, runSpacing: 12, alignment: WrapAlignment.center, children: [
               OutlinedButton.icon(

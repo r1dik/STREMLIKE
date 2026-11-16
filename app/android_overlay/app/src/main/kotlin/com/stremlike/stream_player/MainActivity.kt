@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
+import android.speech.RecognizerIntent
 import android.util.Rational
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -110,6 +111,27 @@ class MainActivity : FlutterActivity() {
                         }
                         result.success(true)
                     }
+                    "canListen" -> result.success(
+                        packageManager.queryIntentActivities(
+                            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH), 0
+                        ).isNotEmpty()
+                    )
+                    "listen" -> {
+                        // Android's own speech-to-text screen; the answer comes back below.
+                        pendingListen?.success(null)
+                        pendingListen = result
+                        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH)
+                        i.putExtra(RecognizerIntent.EXTRA_PROMPT, "Say a movie or show")
+                        i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                        try {
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(i, LISTEN_REQUEST)
+                        } catch (e: Exception) {
+                            pendingListen = null
+                            result.success(null)
+                        }
+                    }
                     "takeLaunchPayload" -> {
                         result.success(launchPayload)
                         launchPayload = null
@@ -119,6 +141,19 @@ class MainActivity : FlutterActivity() {
             } catch (e: Exception) {
                 result.error("failed", e.message, null)
             }
+        }
+    }
+
+    private var pendingListen: MethodChannel.Result? = null
+
+    @Deprecated("Uses the simple activity result call")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == LISTEN_REQUEST) {
+            val heard = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            pendingListen?.success(if (resultCode == RESULT_OK) heard else null)
+            pendingListen = null
         }
     }
 
@@ -212,6 +247,7 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val EXTRA_PAYLOAD = "payload"
+        private const val LISTEN_REQUEST = 9001
         private const val ACTION_INSTALL_STATUS = "com.stremlike.stream_player.INSTALL_STATUS"
     }
 }

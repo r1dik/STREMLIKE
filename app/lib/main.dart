@@ -145,6 +145,15 @@ class _ShellState extends State<Shell> {
       }
     }
     app.addListener(checkLock);
+    // Another part of the app (voice, a phone) asked for a tab.
+    shellTab.addListener(() {
+      final t = shellTab.value;
+      if (t != null && mounted) {
+        navigatorKey.currentState?.popUntil((r) => r.isFirst);
+        setState(() => _index = t);
+        shellTab.value = null;
+      }
+    });
     if (app.profiles.length > 1 && app.askWhoOnStart) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) showWhoIsWatching(context);
