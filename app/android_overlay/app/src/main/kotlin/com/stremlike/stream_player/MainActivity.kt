@@ -1,6 +1,7 @@
 package com.stremlike.stream_player
 
 import android.app.PendingIntent
+import android.app.PictureInPictureParams
 import android.app.UiModeManager
 import android.content.Context
 import android.content.Intent
@@ -12,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
+import android.util.Rational
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -98,6 +100,16 @@ class MainActivity : FlutterActivity() {
                         installApk(call.argument<String>("path")!!)
                         result.success(true)
                     }
+                    "pipReady" -> {
+                        pipReady = call.argument<Boolean>("ready") ?: false
+                        if (Build.VERSION.SDK_INT >= 26 && !isTv()) {
+                            try {
+                                setPictureInPictureParams(pipParams())
+                            } catch (_: Exception) {
+                            }
+                        }
+                        result.success(true)
+                    }
                     "takeLaunchPayload" -> {
                         result.success(launchPayload)
                         launchPayload = null
@@ -108,6 +120,34 @@ class MainActivity : FlutterActivity() {
                 result.error("failed", e.message, null)
             }
         }
+    }
+
+    // ---- picture-in-picture (phones): keep playing in a small window ----
+    private var pipReady = false
+
+    private fun pipParams(): PictureInPictureParams {
+        val b = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))
+        if (Build.VERSION.SDK_INT >= 31) {
+            b.setAutoEnterEnabled(pipReady)
+            b.setSeamlessResizeEnabled(true)
+        }
+        return b.build()
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // Android 12+ enters by itself (auto-enter); older versions need this.
+        if (pipReady && Build.VERSION.SDK_INT in 26..30 && !isTv()) {
+            try {
+                enterPictureInPictureMode(pipParams())
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        channel?.invokeMethod("pipChanged", isInPictureInPictureMode)
     }
 
     override fun onNewIntent(intent: Intent) {

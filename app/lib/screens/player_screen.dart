@@ -205,6 +205,8 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     _subs.add(player.stream.playing.listen((p) {
       if (_playing && !p) _saveProgress();
       _playing = p;
+      // Leaving the app while playing shrinks it to a small window (phones).
+      if (Device.touch) Device.setPipReady(p);
     }));
     _subs.add(player.stream.completed.listen((done) {
       if (!done) return;
@@ -1742,6 +1744,23 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
         ),
       ),
     );
+    // Phone picture-in-picture: just the picture, no controls.
+    if (Device.touch) {
+      return ValueListenableBuilder<bool>(
+        valueListenable: Device.inPip,
+        builder: (context, pip, child) => pip
+            ? ColoredBox(
+                color: Colors.black,
+                child: Video(controller: controller, controls: NoVideoControls),
+              )
+            : child!,
+        child: _scaffold(context, desktop, video),
+      );
+    }
+    return _scaffold(context, desktop, video);
+  }
+
+  Widget _scaffold(BuildContext context, bool desktop, Widget video) {
     return Scaffold(
       backgroundColor: Colors.black,
       body: desktop
@@ -1795,6 +1814,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
 
   @override
   void dispose() {
+    if (Device.touch) Device.setPipReady(false);
     if (RemoteTarget.current == this) RemoteTarget.current = null;
     if (Device.touch) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);

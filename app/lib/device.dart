@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 /// What kind of device this is, and the few things that need Android's own
@@ -34,6 +35,17 @@ class Device {
   /// Called when Android reports how an update install went.
   static void Function(String message)? onInstallResult;
 
+  /// The app is showing as a small picture-in-picture window (phones).
+  static final ValueNotifier<bool> inPip = ValueNotifier(false);
+
+  /// Tell Android whether leaving the app should keep playing in a small window.
+  static Future<void> setPipReady(bool ready) async {
+    if (!touch) return;
+    try {
+      await _ch.invokeMethod('pipReady', {'ready': ready});
+    } catch (_) {}
+  }
+
   static Future<void> init() async {
     final sep = Platform.pathSeparator;
     if (android) {
@@ -48,6 +60,7 @@ class Device {
       _ch.setMethodCallHandler((call) async {
         if (call.method == 'notificationTap') onNotificationTap?.call('${call.arguments}');
         if (call.method == 'installResult') onInstallResult?.call('${call.arguments}');
+        if (call.method == 'pipChanged') inPip.value = call.arguments == true;
         return null;
       });
     }
