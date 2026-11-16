@@ -98,3 +98,23 @@ def test_backup_status(tmp_path, monkeypatch):
         (tmp_path / "backup.log").write_text("2026-11-16 04:00 ok tracker-2026-11-16_0400.dump 20 bytes\n")
         r = c.get("/backups/status", headers=h).json()
         assert r["count"] == 2 and r["size"] == 20 and r["log"].endswith("20 bytes")
+
+
+def test_stats_and_durations():
+    with TestClient(app) as c:
+        h = {"Authorization": f"Bearer {TOKEN}"}
+        p = c.post("/users", headers=h, json={"name": "Stats"}).json()
+        sh = {**h, "X-Profile": str(p["id"])}
+        # Watched to the end: the length comes from the progress
+        c.put("/progress", headers=sh, json={"video_id": "tt55:1:1", "type": "series", "position": 1400, "duration": 1440})
+        c.post("/history", headers=sh, json={"video_id": "tt55:1:1", "type": "series"})
+        c.post("/history", headers=sh, json={"video_id": "tt55:1:2", "type": "series"})  # estimated from the show
+        c.post("/history", headers=sh, json={"video_id": "tt66", "type": "movie", "title": "Film"})
+        s = c.get("/stats", headers=sh).json()
+        assert s["episodes"] == 2 and s["movies"] == 1 and s["titles"] == 2
+        assert s["estimated"] is True
+        assert s["hours"] == round((1440 * 2 + 110 * 60) / 3600, 1)
+        assert s["top"][0]["meta_id"] in ("tt55", "tt66") and s["longest_streak_days"] == 1
+        y = s["years"][0]
+        assert c.get("/stats", headers=sh, params={"year": y}).json()["hours"] == s["hours"]
+        assert c.get("/stats", headers=sh, params={"year": 1999}).json()["hours"] == 0

@@ -49,6 +49,7 @@ _NEW_COLUMNS = [
     ("users", "pin_hash", "VARCHAR(160)"),
     ("users", "kids", "BOOLEAN NOT NULL DEFAULT FALSE"),
     ("users", "kids_level", "VARCHAR(16) NOT NULL DEFAULT 'young'"),
+    ("user_history", "duration", "FLOAT"),
 ]
 
 
@@ -252,9 +253,11 @@ def history_out(h: HistoryItem) -> dict:
 
 def record_watched(db: Session, uid: int, ref: VideoRef) -> HistoryItem:
     meta_id, season, episode = ref.resolved()
+    prog = find_progress(db, uid, ref.video_id)
     item = HistoryItem(
         user_id=uid, video_id=ref.video_id, meta_id=meta_id, type=ref.type,
         season=season, episode=episode, title=ref.title, poster=ref.poster,
+        duration=prog.duration if prog and prog.duration and prog.duration > 0 else None,
     )
     db.add(item)
     db.execute(delete(Progress).where(Progress.user_id == uid, Progress.video_id == ref.video_id))
@@ -798,6 +801,96 @@ async def new_episodes(user: CurrentUser, days: Annotated[int, Query(ge=1, le=60
 
     found = await asyncio.gather(*(one(m, t) for m, t in shows.items()))
     return sorted((e for lst in found for e in lst), key=lambda e: e["released"], reverse=True)
+
+
+def _stats(user_id: int, year: int | None) -> dict:
+    with SessionLocal() as db:
+        q = select(HistoryItem).where(HistoryItem.user_id == user_id)
+        rows = list(db.scalars(q.order_by(HistoryItem.watched_at)))
+        # Typical lengths for the same show, to estimate rows recorded before
+        # lengths were saved.
+        known: dict[str, list[float]] = {}
+        for r in rows:
+            if r.duration:
+                known.setdefault(r.meta_id, []).append(r.duration)
+    avg = {k: sum(v) / len(v) for k, v in known.items()}
+
+    def length(r: HistoryItem) -> tuple[float, bool]:
+        if r.duration:
+            return r.duration, False
+        if r.meta_id in avg:
+            return avg[r.meta_id], True
+        return (110 * 60 if r.type == "movie" else 30 * 60), True
+
+    def when(r: HistoryItem) -> datetime:
+        w = r.watched_at
+        return w if w.tzinfo else w.replace(tzinfo=timezone.utc)
+
+    years = sorted({when(r).year for r in rows}, reverse=True)
+    if year is not None:
+        rows = [r for r in rows if when(r).year == year]
+
+    total = 0.0
+    estimated = False
+    shows: dict[str, dict] = {}
+    months = [0.0] * 12
+    weekdays = [0.0] * 7
+    days: dict[str, float] = {}
+    movies = episodes = 0
+    for r in rows:
+        secs, est = length(r)
+        estimated |= est
+        total += secs
+        w = when(r)
+        months[w.month - 1] += secs
+        weekdays[w.weekday()] += secs
+        day = w.date().isoformat()
+        days[day] = days.get(day, 0) + secs
+        if r.type == "movie":
+            movies += 1
+        else:
+            episodes += 1
+        s = shows.setdefault(r.meta_id, {"meta_id": r.meta_id, "type": r.type, "title": None, "poster": r.poster,
+                                          "count": 0, "seconds": 0.0})
+        s["count"] += 1
+        s["seconds"] += secs
+        if r.poster:
+            s["poster"] = r.poster
+        if r.title and r.type == "movie":
+            s["title"] = r.title
+
+    # Longest run of days in a row with something watched.
+    best = run = 0
+    prev = None
+    for d in sorted(days):
+        cur = datetime.fromisoformat(d).date()
+        run = run + 1 if prev and (cur - prev).days == 1 else 1
+        best = max(best, run)
+        prev = cur
+    biggest_day = max(days.items(), key=lambda kv: kv[1]) if days else None
+    top = sorted(shows.values(), key=lambda s: s["seconds"], reverse=True)[:10]
+    for t in top:
+        t["hours"] = round(t.pop("seconds") / 3600, 1)
+    return {
+        "year": year,
+        "years": years,
+        "hours": round(total / 3600, 1),
+        "estimated": estimated,
+        "movies": movies,
+        "episodes": episodes,
+        "titles": len(shows),
+        "longest_streak_days": best,
+        "biggest_day": {"date": biggest_day[0], "hours": round(biggest_day[1] / 3600, 1)} if biggest_day else None,
+        "by_month_hours": [round(m / 3600, 1) for m in months],
+        "by_weekday_hours": [round(d / 3600, 1) for d in weekdays],  # Monday first
+        "top": top,
+    }
+
+
+@app.get("/stats")
+async def stats(user: CurrentUser, year: int | None = None):
+    """Watching stats for this profile: all time, or one year (year in review)."""
+    return await asyncio.to_thread(_stats, user.id, year)
 
 
 @app.get("/server-info")

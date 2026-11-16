@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../nav.dart';
 import '../settings.dart';
 import '../wake.dart';
+import 'stats_screen.dart';
 import '../widgets/media_menu.dart';
 import '../widgets/poster.dart';
 
@@ -78,6 +79,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
           children: [
             Text('Library', style: theme.textTheme.headlineMedium),
             const SizedBox(width: 12),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.insights_outlined, size: 18),
+              label: const Text('Stats'),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StatsScreen())),
+            ),
             SegmentedButton<_Type>(
               segments: const [
                 ButtonSegment(value: _Type.all, label: Text('All')),

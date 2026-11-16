@@ -195,6 +195,13 @@ class TrackerClient {
     return r is Map ? Map<String, dynamic>.from(r) : null;
   }
 
+  /// Watching stats (all time, or one year).
+  Future<Map<String, dynamic>> stats({int? year}) async {
+    final r = await _get('/stats', {if (year != null) 'year': '$year'});
+    if (r is! Map) throw Exception('Your tracker doesn\'t have stats yet - it updates itself soon');
+    return Map<String, dynamic>.from(r);
+  }
+
   /// Network details for waking the server (Wake-on-LAN).
   Future<Map<String, dynamic>?> serverInfo() async {
     final r = await _get('/server-info');

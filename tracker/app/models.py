@@ -121,3 +121,5 @@ class HistoryItem(Base):
     title: Mapped[str | None] = mapped_column(String(512), nullable=True)
     poster: Mapped[str | None] = mapped_column(String(1024), nullable=True)
     watched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # Length in seconds when known (for stats); older rows are estimated.
+    duration: Mapped[float | None] = mapped_column(Float, nullable=True)
