@@ -195,6 +195,17 @@ class TrackerClient {
     return r is Map ? Map<String, dynamic>.from(r) : null;
   }
 
+  /// Completed (kept, out of the main list) or back to watching.
+  Future<void> setLibraryStatus(String metaId, String status) =>
+      _patch('/library/${Uri.encodeComponent(metaId)}', {'status': status});
+
+  /// Ask the server to look for new seasons of completed shows now.
+  Future<List<Map<String, dynamic>>> recheckLibrary() async {
+    final r = await _post('/library/recheck', const {});
+    final list = r is Map ? r['changes'] : null;
+    return [for (final c in (list as List? ?? const [])) Map<String, dynamic>.from(c as Map)];
+  }
+
   /// Watching stats (all time, or one year).
   Future<Map<String, dynamic>> stats({int? year}) async {
     final r = await _get('/stats', {if (year != null) 'year': '$year'});

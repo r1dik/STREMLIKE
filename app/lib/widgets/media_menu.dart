@@ -43,6 +43,7 @@ Future<void> showMediaMenu(BuildContext context, Offset position, MediaRef ref) 
 
   // Look up the current state so the menu says the right thing.
   bool? inLibrary;
+  bool completed = false;
   bool? watched;
   if (tracker != null) {
     try {
@@ -50,8 +51,9 @@ Future<void> showMediaMenu(BuildContext context, Offset position, MediaRef ref) 
         tracker.library(),
         tracker.watched(ref.metaId),
       ]).timeout(const Duration(seconds: 3));
-      inLibrary = (results[0] as List<Map<String, dynamic>>)
-          .any((e) => e['meta_id'] == ref.metaId);
+      final mine = (results[0] as List<Map<String, dynamic>>).where((e) => e['meta_id'] == ref.metaId);
+      inLibrary = mine.isNotEmpty;
+      completed = mine.any((e) => e['status'] == 'completed');
       final target = ref.targetVideo;
       if (target != null) watched = (results[1] as Set<String>).contains(target);
     } catch (_) {}
@@ -76,6 +78,9 @@ Future<void> showMediaMenu(BuildContext context, Offset position, MediaRef ref) 
         const PopupMenuDivider(),
         item('library', inLibrary == true ? Icons.bookmark_remove : Icons.bookmark_add_outlined,
             inLibrary == true ? 'Remove from library' : 'Add to library'),
+        if (inLibrary == true && ref.type != 'movie')
+          item('completed', completed ? Icons.replay : Icons.task_alt,
+              completed ? 'Move back to watching' : 'Mark as completed'),
         if (ref.targetVideo != null)
           item('watched', watched == true ? Icons.remove_done : Icons.check_circle_outline,
               watched == true ? 'Mark as unwatched' : 'Mark as watched')
@@ -112,6 +117,12 @@ Future<void> showMediaMenu(BuildContext context, Offset position, MediaRef ref) 
           await tracker!.addToLibrary(ref.metaId, ref.type, ref.name, ref.poster);
           toast('Added ${ref.name} to your library');
         }
+        app.bumpHistory();
+      case 'completed':
+        await tracker!.setLibraryStatus(ref.metaId, completed ? 'watching' : 'completed');
+        toast(completed
+            ? '${ref.name} is back in your library'
+            : '${ref.name} moved to Completed. It comes back by itself when a new season airs.');
         app.bumpHistory();
       case 'watched':
         final v = ref.targetVideo!;

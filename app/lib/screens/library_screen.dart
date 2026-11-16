@@ -22,6 +22,29 @@ class _LibraryScreenState extends State<LibraryScreen> {
   int _version = -1;
   _Type _type = _Type.all;
   bool _notStarted = false;
+  bool _completed = false;
+  bool _rechecked = false;
+
+  /// Once per visit: ask the server for new seasons of completed shows.
+  Future<void> _recheck(AppState app) async {
+    if (_rechecked || !app.trackerFeatures.contains('completed')) return;
+    _rechecked = true;
+    try {
+      final changes = await app.tracker!.recheckLibrary();
+      if (changes.isEmpty || !mounted) return;
+      app.bumpHistory();
+      final back = changes.where((c) => c['status'] == 'watching' || c['add'] == true).map((c) => '${c['title'] ?? ''}');
+      if (back.isNotEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Back with new episodes: ${back.where((t) => t.isNotEmpty).join(', ')}')));
+      }
+    } catch (_) {}
+  }
+
+  static bool _recentlyBack(Map<String, dynamic> it) {
+    final d = DateTime.tryParse('${it['returned_at'] ?? ''}');
+    return d != null && DateTime.now().difference(d).inDays < 14;
+  }
 
   static const _sorts = {
     'added': 'Recently added',
@@ -31,12 +54,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   List<Map<String, dynamic>> _arrange(AppState app, List<Map<String, dynamic>> items) {
     var list = items.where((it) {
+      // Completed shows have their own view.
+      if ((it['status'] == 'completed') != _completed) return false;
       final isMovie = it['type'] == 'movie';
       if (_type == _Type.movies && !isMovie) return false;
       if (_type == _Type.shows && isMovie) return false;
       if (_notStarted && app.lastWatched.containsKey('${it['meta_id']}')) return false;
       return true;
     }).toList();
+    // Shows back with a new season go first.
+    if (!_completed) {
+      final back = list.where(_recentlyBack).toList();
+      list = [...back, ...list.where((e) => !_recentlyBack(e))];
+      if (back.isNotEmpty && app.librarySort == 'added') return list;
+    }
     switch (app.librarySort) {
       case 'watched':
         final epoch = DateTime.fromMillisecondsSinceEpoch(0);
@@ -69,6 +100,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       _version = app.historyVersion;
       _items = tracker.library();
     }
+    if (!_rechecked) WidgetsBinding.instance.addPostFrameCallback((_) => _recheck(app));
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(24, 20, 24, 4),
@@ -98,6 +130,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
               selected: _notStarted,
               onSelected: (v) => setState(() => _notStarted = v),
             ),
+            FilterChip(
+              avatar: const Icon(Icons.task_alt, size: 18),
+              label: const Text('Completed'),
+              selected: _completed,
+              onSelected: (v) => setState(() => _completed = v),
+            ),
             const SizedBox(width: 8),
             const Icon(Icons.sort, size: 20),
             DropdownButton<String>(
@@ -123,7 +161,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
               return const Center(child: Text('Nothing saved yet. Use "Add to library" on a title.'));
             }
             final items = _arrange(app, snap.data!);
-            if (items.isEmpty) return const Center(child: Text('Nothing matches these filters.'));
+            if (items.isEmpty) {
+              return Center(
+                  child: Text(_completed
+                      ? 'No completed shows yet. Use "Mark as completed" on a show (right-click or long-press). '
+                          'Finished shows also move here by themselves a month after the last episode.'
+                      : 'Nothing matches these filters.',
+                      textAlign: TextAlign.center));
+            }
             return GridView.builder(
               padding: const EdgeInsets.all(20),
               gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
@@ -136,6 +181,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 return PosterCard(
                   metaId: '${it['meta_id']}',
                   title: '${it['title'] ?? it['meta_id']}',
+                  subtitle: _recentlyBack(it) ? '${it['note'] ?? 'New season'}' : null,
                   imageUrl: it['poster'] as String?,
                   onTap: () => openDetails(context, '${it['type']}', '${it['meta_id']}'),
                   onMenu: (pos) => showMediaMenu(
