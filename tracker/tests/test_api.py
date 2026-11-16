@@ -106,7 +106,7 @@ def test_stats_and_durations():
         p = c.post("/users", headers=h, json={"name": "Stats"}).json()
         sh = {**h, "X-Profile": str(p["id"])}
         # Watched to the end: the length comes from the progress
-        c.put("/progress", headers=sh, json={"video_id": "tt55:1:1", "type": "series", "position": 1400, "duration": 1440})
+        c.put("/progress", headers=sh, json={"video_id": "tt55:1:1", "type": "series", "position": 600, "duration": 1440})
         c.post("/history", headers=sh, json={"video_id": "tt55:1:1", "type": "series"})
         c.post("/history", headers=sh, json={"video_id": "tt55:1:2", "type": "series"})  # estimated from the show
         c.post("/history", headers=sh, json={"video_id": "tt66", "type": "movie", "title": "Film"})
