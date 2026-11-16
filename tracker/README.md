@@ -58,6 +58,17 @@ The app also sends Home rows, search, title pages and subtitles through the
 server, which caches them and refreshes every profile's Home rows every 15 minutes
 (set `BRAIN_WARM=0` in `.env` to turn the refresh off).
 
+## Backups
+
+A small `backup` container saves the whole database when the server starts and
+then every 24 hours, into the `backups` folder here, keeping 14 days
+(`BACKUP_KEEP_DAYS` in `.env`). To keep a copy somewhere else as well (another
+drive, a OneDrive folder), set `BACKUP_COPY_DIR=D:\\TrackerBackups` in `.env` and
+run `setup.bat`. The app shows the last backup in Settings.
+
+To go back to a backup, run **restore-backup.bat** and pick one. Anything
+recorded after that backup is lost.
+
 ## Automatic server updates
 
 `setup.bat` adds a Windows scheduled task ("Media Tracker updates") that runs

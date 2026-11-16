@@ -2,10 +2,11 @@ import asyncio
 import hashlib
 import json
 import os
+from pathlib import Path
 import re
 import secrets
 from contextlib import asynccontextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, Security
@@ -673,6 +674,29 @@ async def get_windows(request: Request):
     if request.method == "HEAD":
         return await _asset_head("StreamPlayer-Windows.zip")
     return await _send_asset("StreamPlayer-Windows.zip")
+
+
+@app.get("/backups/status")
+def backups_status(_: CurrentUser):
+    """The newest database backup (made by the backup container)."""
+    folder = Path(os.environ.get("BACKUP_DIR", "/backups"))
+    files = sorted(folder.glob("tracker-*.dump")) if folder.is_dir() else []
+    last_line = ""
+    try:
+        last_line = (folder / "backup.log").read_text().strip().splitlines()[-1]
+    except (OSError, IndexError):
+        pass
+    if not files:
+        return {"enabled": folder.is_dir(), "count": 0, "latest": None, "log": last_line}
+    f = files[-1]
+    st = f.stat()
+    return {
+        "enabled": True,
+        "count": len(files),
+        "latest": datetime.fromtimestamp(st.st_mtime, timezone.utc).isoformat(),
+        "size": st.st_size,
+        "log": last_line,
+    }
 
 
 @app.get("/settings/{name}")

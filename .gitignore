@@ -13,3 +13,7 @@ tracker/.env
 tracker/*.db
 __pycache__/
 .pytest_cache/
+
+# Server backups
+tracker/backups/*.dump
+tracker/backups/backup.log

@@ -83,3 +83,18 @@ def test_flow():
         # Clear from continue watching
         c.delete("/progress/tt0133093", headers=H)
         assert c.get("/continue-watching", headers=H).json() == []
+
+
+def test_backup_status(tmp_path, monkeypatch):
+    from app.main import app
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("BACKUP_DIR", str(tmp_path))
+    with TestClient(app) as c:
+        h = {"Authorization": f"Bearer {TOKEN}"}
+        assert c.get("/backups/status", headers=h).json()["count"] == 0
+        (tmp_path / "tracker-2026-11-15_0400.dump").write_bytes(b"x" * 10)
+        (tmp_path / "tracker-2026-11-16_0400.dump").write_bytes(b"y" * 20)
+        (tmp_path / "backup.log").write_text("2026-11-16 04:00 ok tracker-2026-11-16_0400.dump 20 bytes\n")
+        r = c.get("/backups/status", headers=h).json()
+        assert r["count"] == 2 and r["size"] == 20 and r["log"].endswith("20 bytes")

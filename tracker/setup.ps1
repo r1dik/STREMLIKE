@@ -125,6 +125,7 @@ if (Get-NetFirewallRule -DisplayName "Media Tracker" -ErrorAction SilentlyContin
     New-NetFirewallRule -DisplayName "Media Tracker" -Direction Inbound -Protocol TCP -LocalPort $port -Action Allow | Out-Null
 }
 Say "[ok] Firewall allows port $port" "Green"
+Say "[ok] Backups: every 24 hours in $PSScriptRoot\backups (restore-backup.bat to restore)" "Green"
 
 # --- 5b. Automatic updates ----------------------------------------------
 # Every 6 hours (while you're signed in, like Docker Desktop) Windows runs

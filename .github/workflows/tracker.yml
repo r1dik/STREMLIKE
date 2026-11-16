@@ -22,6 +22,44 @@ jobs:
       - name: Docker build
         run: docker build -t media-tracker .
 
+  stack:
+    # The real server: docker compose with Postgres, backups and a restore.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tracker
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the stack
+        run: |
+          printf 'API_TOKEN=test-token-1234567890\nPOSTGRES_PASSWORD=pw123\nTRACKER_PORT=8090\nBRAIN_WARM=0\n' > .env
+          docker compose up -d --build
+          for i in $(seq 1 60); do curl -sf localhost:8090/health && break; sleep 2; done
+          curl -sf localhost:8090/health
+      - name: A backup is made and reported
+        run: |
+          H="Authorization: Bearer test-token-1234567890"
+          curl -sf -X PUT localhost:8090/library/tt0111161 -H "$H" -H 'Content-Type: application/json' -d '{"type":"movie","title":"Keep me"}'
+          sleep 5
+          docker compose restart backup
+          for i in $(seq 1 30); do ls backups/tracker-*.dump >/dev/null 2>&1 && break; sleep 3; done
+          ls -la backups
+          cat backups/backup.log
+          curl -sf localhost:8090/backups/status -H "$H" | tee /dev/stderr | grep -q '"count":[1-9]'
+      - name: Restore brings data back
+        run: |
+          H="Authorization: Bearer test-token-1234567890"
+          curl -sf -X DELETE localhost:8090/library/tt0111161 -H "$H"
+          f=$(ls backups/tracker-*.dump | tail -1 | xargs basename)
+          docker compose stop api
+          docker compose exec -T backup pg_restore --clean --if-exists --no-owner -h db -U tracker -d tracker "/backups/$f"
+          docker compose start api
+          for i in $(seq 1 30); do curl -sf localhost:8090/health >/dev/null && break; sleep 2; done
+          curl -sf localhost:8090/library -H "$H" | grep -q tt0111161
+          echo "Restore worked"
+      - if: failure()
+        run: docker compose logs --tail 80
+
   upgrade:
     # Old tracker with data on real Postgres, then the new one on top.
     runs-on: ubuntu-latest
