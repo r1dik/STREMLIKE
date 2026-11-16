@@ -152,3 +152,34 @@ def test_updates_through_server(monkeypatch):
         h = c.head("/app.apk")
         assert h.status_code == 200 and h.headers["content-length"] == "5"
         assert c.get("/updates/latest", params={"platform": "android"}).status_code == 401
+
+
+def test_new_episodes_for_followed_shows(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    iso = lambda d: (now - timedelta(days=d)).isoformat().replace("+00:00", "Z")  # noqa: E731
+
+    def handler(req: httpx.Request):
+        if req.url.path.endswith("manifest.json"):
+            return httpx.Response(200, json={"id": "m", "name": "Meta", "resources": ["meta"],
+                                             "types": ["series"], "idPrefixes": ["tt"], "catalogs": []})
+        return httpx.Response(200, json={"meta": {"id": "tt777", "name": "Show", "videos": [
+            {"id": "tt777:1:1", "season": 1, "episode": 1, "title": "Old", "released": iso(30)},
+            {"id": "tt777:1:2", "season": 1, "episode": 2, "title": "Seen", "released": iso(1)},
+            {"id": "tt777:1:3", "season": 1, "episode": 3, "title": "New", "released": iso(1)},
+            {"id": "tt777:1:4", "season": 1, "episode": 4, "title": "Future", "released": iso(-3)},
+        ]}})
+
+    monkeypatch.setattr(brain, "_client", httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    brain._cache.clear()
+    brain._manifests.clear()
+    with TestClient(app) as c:
+        p = c.post("/users", headers=AUTH, json={"name": "Alerts"}).json()
+        h = {**AUTH, "X-Profile": str(p["id"])}
+        c.put("/settings/app", headers=h, json={"data": {"addonUrls": json.dumps(["https://meta.example/a"])}})
+        c.put("/library/tt777", headers=h, json={"type": "series", "title": "Show"})
+        c.post("/history", headers=h, json={"video_id": "tt777:1:2", "type": "series", "meta_id": "tt777"})
+        eps = c.get("/alerts/new-episodes", headers=h, params={"days": 3}).json()
+        assert [e["title"] for e in eps] == ["New"]
+        assert eps[0]["video_id"] == "tt777:1:3" and eps[0]["name"] == "Show"

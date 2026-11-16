@@ -1,8 +1,5 @@
 package com.stremlike.stream_player
 
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.UiModeManager
 import android.content.Context
@@ -54,6 +51,17 @@ class MainActivity : FlutterActivity() {
                         val i = Intent(Intent.ACTION_VIEW, Uri.parse(call.argument<String>("url")))
                         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         startActivity(i)
+                        result.success(true)
+                    }
+                    "backgroundAlerts" -> {
+                        AlertsJobService.configure(
+                            this,
+                            call.argument<Boolean>("enabled") ?: false,
+                            call.argument<String>("url") ?: "",
+                            call.argument<String>("token") ?: "",
+                            call.argument<Int>("profile") ?: 1,
+                        )
+                        if (call.argument<Boolean>("enabled") == true) AlertsJobService.checkSoon(this)
                         result.success(true)
                     }
                     "notify" -> {
@@ -117,32 +125,8 @@ class MainActivity : FlutterActivity() {
             packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     }
 
-    private fun notify(id: Int, title: String, body: String, payload: String?) {
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (Build.VERSION.SDK_INT >= 26) {
-            nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Stream Player", NotificationManager.IMPORTANCE_DEFAULT)
-            )
-        }
-        val open = Intent(this, MainActivity::class.java)
-        open.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        if (payload != null) open.putExtra(EXTRA_PAYLOAD, payload)
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-            (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
-        val pi = PendingIntent.getActivity(this, id, open, flags)
-        val b = if (Build.VERSION.SDK_INT >= 26) {
-            Notification.Builder(this, CHANNEL_ID)
-        } else {
-            @Suppress("DEPRECATION")
-            Notification.Builder(this)
-        }
-        b.setSmallIcon(applicationInfo.icon)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setContentIntent(pi)
-            .setAutoCancel(true)
-        nm.notify(id, b.build())
-    }
+    private fun notify(id: Int, title: String, body: String, payload: String?) =
+        Notifier.show(this, id, title, body, payload)
 
     /** Installs an update with Android's package installer (asks to confirm). */
     private fun installApk(path: String) {
@@ -186,7 +170,6 @@ class MainActivity : FlutterActivity() {
     }
 
     companion object {
-        private const val CHANNEL_ID = "main"
         private const val EXTRA_PAYLOAD = "payload"
         private const val ACTION_INSTALL_STATUS = "com.stremlike.stream_player.INSTALL_STATUS"
     }

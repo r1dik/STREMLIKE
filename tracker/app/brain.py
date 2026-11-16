@@ -455,3 +455,28 @@ async def warm(addon_lists: list[list[str]]) -> int:
     ]
     await asyncio.gather(*(one(c, True) for c in catalogs))
     return done
+
+
+
+# ---------------------------------------------------------------- new episodes
+
+async def meta_for(addon_urls: list[str], type_: str, meta_id: str) -> dict | None:
+    """A title's details from the first of the profile's addons that has it."""
+    for u in addon_urls:
+        url = normalize_url(u)
+        try:
+            m = await fetch_json(url)
+        except Exception:  # noqa: BLE001
+            continue
+        if not isinstance(m, dict) or not supports(m, "meta", type_, meta_id):
+            continue
+        base = url[: -len("/manifest.json")]
+        try:
+            mid = quote(meta_id, safe="!~*'()")
+            data = await fetch_json(f"{base}/meta/{type_}/{mid}.json")
+        except Exception:  # noqa: BLE001
+            continue
+        meta = data.get("meta") if isinstance(data, dict) else None
+        if isinstance(meta, dict) and meta.get("videos") is not None:
+            return meta
+    return None

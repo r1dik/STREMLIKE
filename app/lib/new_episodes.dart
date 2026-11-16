@@ -86,7 +86,11 @@ class NewEpisodeNotifier {
       await Device.askNotifications();
       final launched = await Device.takeLaunchPayload();
       if (launched != null) Timer(const Duration(milliseconds: 800), () => _openPayload(launched));
-      _ready = true;
+      // Android checks in the background (even with the app closed) through
+      // your server; keep it pointed at the right server and profile.
+      _syncBackground();
+      app.addListener(_syncBackground);
+      return;
     } else if (Platform.isWindows) {
       try {
         await localNotifier.setup(appName: 'Stream Player', shortcutPolicy: ShortcutPolicy.requireCreate);
@@ -101,7 +105,21 @@ class NewEpisodeNotifier {
     _timer = Timer.periodic(const Duration(minutes: 30), (_) => check());
   }
 
-  void dispose() => _timer?.cancel();
+  void dispose() {
+    _timer?.cancel();
+    app.removeListener(_syncBackground);
+  }
+
+  String? _bgKey;
+
+  void _syncBackground() {
+    final on = app.notifyNewEpisodes && app.tracker != null && app.trackerFeatures.contains('alerts');
+    final key = '$on|${app.trackerUrl}|${app.trackerToken}|${app.profileId}';
+    if (key == _bgKey) return;
+    _bgKey = key;
+    Device.backgroundAlerts(
+        enabled: on, url: app.trackerUrl, token: app.trackerToken, profile: app.profileId);
+  }
 
   /// payload: "ep|type|metaId|videoId"
   void _openPayload(String payload) {

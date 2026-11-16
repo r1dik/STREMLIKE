@@ -185,6 +185,12 @@ class TrackerClient {
     return j is Map<String, dynamic> ? j : null;
   }
 
+  /// The newest server backup, or null if this tracker doesn't make them.
+  Future<Map<String, dynamic>?> backupStatus() async {
+    final r = await _get('/backups/status');
+    return r is Map ? Map<String, dynamic>.from(r) : null;
+  }
+
   // ---------------- Play on TV ----------------
 
   /// Check in; returns commands waiting for this device.

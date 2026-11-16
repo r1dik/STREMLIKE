@@ -24,6 +24,19 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  Future<Map<String, dynamic>?>? _backup;
+  String? _backupFor;
+
+  /// Asked once per tracker, not on every rebuild.
+  Future<Map<String, dynamic>?> _backupStatus(AppState state) {
+    final key = '${state.trackerUrl}|${state.profileId}';
+    if (_backup == null || _backupFor != key) {
+      _backupFor = key;
+      _backup = state.tracker!.backupStatus().then<Map<String, dynamic>?>((v) => v, onError: (_) => null);
+    }
+    return _backup!;
+  }
+
   late final AppState app;
   late final TextEditingController _url;
   late final TextEditingController _token;
@@ -173,6 +186,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
               onPressed: () => showSendPairing(context),
             ),
         ]),
+        if (state.tracker != null) ...[
+          const SizedBox(height: 8),
+          FutureBuilder<Map<String, dynamic>?>(
+            future: _backupStatus(state),
+            builder: (context, snap) {
+              final b = snap.data;
+              if (b == null) return const SizedBox.shrink();
+              final when = DateTime.tryParse('${b['latest'] ?? ''}')?.toLocal();
+              String text;
+              var warn = false;
+              if (when == null) {
+                text = 'No server backup yet';
+                warn = true;
+              } else {
+                final ago = DateTime.now().difference(when);
+                final agoText = ago.inHours < 1
+                    ? '${ago.inMinutes} min ago'
+                    : ago.inHours < 48
+                        ? '${ago.inHours} h ago'
+                        : '${ago.inDays} days ago';
+                warn = ago.inHours > 50;
+                text = 'Last server backup $agoText  ·  ${b['count']} kept';
+              }
+              return Row(children: [
+                Icon(warn ? Icons.warning_amber : Icons.backup_outlined,
+                    size: 18, color: warn ? theme.colorScheme.error : theme.colorScheme.primary),
+                const SizedBox(width: 8),
+                Text(text, style: theme.textTheme.bodyMedium),
+              ]);
+            },
+          ),
+        ],
         const SizedBox(height: 12),
         TextField(
           controller: _url,

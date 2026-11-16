@@ -227,7 +227,7 @@ def find_progress(db: Session, uid: int, video_id: str) -> Progress | None:
 
 @app.get("/health")
 def health():
-    features = ["profiles", "brain", "addon-proxy", "remote"]
+    features = ["profiles", "brain", "addon-proxy", "remote", "alerts", "backups"]
     if GITHUB_TOKEN:
         features.append("updates")
     return {"ok": True, "features": features}
@@ -674,6 +674,85 @@ async def get_windows(request: Request):
     if request.method == "HEAD":
         return await _asset_head("StreamPlayer-Windows.zip")
     return await _send_asset("StreamPlayer-Windows.zip")
+
+
+def _followed_shows(user_id: int) -> tuple[dict[str, str], dict[str, set[str]]]:
+    """Shows this profile follows (library, in progress, watched lately) and
+    which of their episodes it has seen."""
+    since = utcnow() - timedelta(days=60)
+    with SessionLocal() as db:
+        shows: dict[str, str] = {}
+        for meta_id, type_ in db.execute(
+            select(LibraryItem.meta_id, LibraryItem.type).where(LibraryItem.user_id == user_id)
+        ):
+            if type_ != "movie":
+                shows[meta_id] = type_
+        for meta_id, type_ in db.execute(
+            select(Progress.meta_id, Progress.type).where(Progress.user_id == user_id)
+        ):
+            if type_ != "movie":
+                shows[meta_id] = type_
+        for meta_id, type_ in db.execute(
+            select(HistoryItem.meta_id, HistoryItem.type)
+            .where(HistoryItem.user_id == user_id, HistoryItem.watched_at >= since)
+            .distinct()
+        ):
+            if type_ != "movie":
+                shows[meta_id] = type_
+        seen: dict[str, set[str]] = {}
+        if shows:
+            for meta_id, video_id in db.execute(
+                select(HistoryItem.meta_id, HistoryItem.video_id).where(
+                    HistoryItem.user_id == user_id, HistoryItem.meta_id.in_(list(shows))
+                )
+            ):
+                seen.setdefault(meta_id, set()).add(video_id)
+    return shows, seen
+
+
+@app.get("/alerts/new-episodes")
+async def new_episodes(user: CurrentUser, days: Annotated[int, Query(ge=1, le=60)] = 3):
+    """Episodes of shows this profile follows that came out in the last few
+    days and it hasn't watched. Phones check this in the background."""
+    settings, (shows, seen) = await asyncio.gather(
+        asyncio.to_thread(_profile_settings, user.id), asyncio.to_thread(_followed_shows, user.id)
+    )
+    addons = brain.profile_setup(settings, None, 1080)[0]
+    now = utcnow()
+    since = now - timedelta(days=days)
+    sem = asyncio.Semaphore(6)
+
+    async def one(meta_id: str, type_: str) -> list[dict]:
+        async with sem:
+            meta = await brain.meta_for(addons, type_, meta_id)
+        if not meta:
+            return []
+        out = []
+        for v in meta.get("videos") or []:
+            if not isinstance(v, dict) or not v.get("id") or (v.get("season") or 1) <= 0:
+                continue
+            try:
+                released = datetime.fromisoformat(str(v.get("released") or "").replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if released.tzinfo is None:
+                released = released.replace(tzinfo=timezone.utc)
+            if since <= released <= now and v["id"] not in seen.get(meta_id, set()):
+                out.append({
+                    "meta_id": meta_id,
+                    "type": type_,
+                    "name": meta.get("name") or "",
+                    "poster": meta.get("poster"),
+                    "video_id": v["id"],
+                    "season": v.get("season"),
+                    "episode": v.get("episode") or v.get("number"),
+                    "title": v.get("title") or v.get("name") or "",
+                    "released": released.isoformat(),
+                })
+        return out
+
+    found = await asyncio.gather(*(one(m, t) for m, t in shows.items()))
+    return sorted((e for lst in found for e in lst), key=lambda e: e["released"], reverse=True)
 
 
 @app.get("/backups/status")

@@ -98,6 +98,21 @@ class Device {
     } catch (_) {}
   }
 
+  /// New-episode alerts while the app is closed (Android checks your server
+  /// every few hours).
+  static Future<void> backgroundAlerts(
+      {required bool enabled, required String url, required String token, required int profile}) async {
+    if (!android) return;
+    try {
+      await _ch.invokeMethod('backgroundAlerts', {
+        'enabled': enabled,
+        'url': url,
+        'token': token,
+        'profile': profile,
+      });
+    } catch (_) {}
+  }
+
   /// Whether this app may install updates (Android "install unknown apps").
   static Future<bool> canInstallApks() async {
     try {
