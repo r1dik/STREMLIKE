@@ -233,3 +233,69 @@ def test_watch_together(monkeypatch):
         assert c.post(f"/party/{host['id']}/sync", headers=gh, json={}).json()["ended"] is True
         party.cleanup()
         assert c.post(f"/party/{host['id']}/sync", headers=gh, json={}).status_code == 404
+
+
+def test_completed_shows_and_new_seasons(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    from app import seasons
+
+    now = datetime.now(timezone.utc)
+    iso = lambda d: (now - timedelta(days=d)).isoformat().replace("+00:00", "Z")  # noqa: E731
+    old = {"videos": [{"id": "tt1:1:1", "season": 1, "released": iso(100)},
+                      {"id": "tt1:1:2", "season": 1, "released": iso(93)}]}
+    # Finished everything, quiet for months: completes by itself
+    assert seasons.decide({"status": "watching"}, old, {"tt1:1:1", "tt1:1:2"}, now)["status"] == "completed"
+    # Not if an episode is unwatched, or one is still coming
+    assert seasons.decide({"status": "watching"}, old, {"tt1:1:1"}, now) is None
+    soon = {"videos": old["videos"] + [{"id": "tt1:1:3", "season": 1, "released": iso(-5)}]}
+    assert seasons.decide({"status": "watching"}, soon, {"tt1:1:1", "tt1:1:2"}, now) is None
+    # Completed, then season 2 airs: back to watching as a new season
+    s2 = {"videos": old["videos"] + [{"id": "tt1:2:1", "season": 2, "released": iso(2)}]}
+    done = {"status": "completed", "completed_at": now - timedelta(days=30)}
+    assert seasons.decide(done, s2, {"tt1:1:1", "tt1:1:2"}, now) == {"status": "watching", "note": "New season"}
+    # Old unwatched episodes don't bring a completed show back
+    assert seasons.decide(done, old, set(), now) is None
+
+    # Anime listed per season (kitsu ids): the sequel gets added
+    def handler(req: httpx.Request):
+        u = str(req.url)
+        if req.url.path.endswith("manifest.json"):
+            return httpx.Response(200, json={"id": "m", "name": "Meta", "resources": ["meta"], "types": ["anime", "series"],
+                                             "idPrefixes": ["kitsu:"], "catalogs": []})
+        if "arm.haglund.dev" in u:
+            if "source=kitsu" in u:
+                return httpx.Response(200, json={"anilist": 100, "kitsu": 11})
+            return httpx.Response(200, json={"anilist": 200, "kitsu": 22})
+        if "graphql.anilist.co" in u:
+            return httpx.Response(200, json={"data": {"Media": {"relations": {"edges": [
+                {"relationType": "SEQUEL", "node": {"id": 200, "format": "TV", "status": "RELEASING",
+                                                     "startDate": {"year": 2026, "month": 1, "day": 1},
+                                                     "title": {"english": "Show Season 2"}}},
+                {"relationType": "PREQUEL", "node": {"id": 50, "format": "TV", "status": "FINISHED", "startDate": {}}},
+            ]}}}})
+        if "/meta/" in u and "kitsu%3A22" in u or "/meta/anime/kitsu:22" in u:
+            return httpx.Response(200, json={"meta": {"id": "kitsu:22", "name": "Show 2", "poster": "p2", "videos": []}})
+        return httpx.Response(200, json={"meta": {"id": "kitsu:11", "name": "Show", "videos": [
+            {"id": "kitsu:11:1", "season": 1, "released": iso(400)}]}})
+
+    monkeypatch.setattr(brain, "_client", httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    brain._cache.clear()
+    brain._manifests.clear()
+    seasons._sequel_cache.clear()
+    with TestClient(app) as c:
+        p = c.post("/users", headers=AUTH, json={"name": "Anime"}).json()
+        h = {**AUTH, "X-Profile": str(p["id"])}
+        c.put("/settings/app", headers=h, json={"data": {"addonUrls": json.dumps(["https://meta.example/a"])}})
+        c.put("/library/kitsu:11", headers=h, json={"type": "anime", "title": "Show"})
+        assert c.get("/library", headers=h).json()[0]["status"] == "watching"
+        r = c.patch("/library/kitsu:11", headers=h, json={"status": "completed"}).json()
+        assert r["status"] == "completed" and r["completed_at"]
+        ch = c.post("/library/recheck", headers=h, params={"force": True}).json()["changes"]
+        assert any(x.get("add") and x["meta_id"] == "kitsu:22" for x in ch)
+        lib = {i["meta_id"]: i for i in c.get("/library", headers=h).json()}
+        assert lib["kitsu:22"]["status"] == "watching" and "New season" in lib["kitsu:22"]["note"]
+        assert lib["kitsu:11"]["status"] == "completed"
+        # Doesn't add it twice
+        again = c.post("/library/recheck", headers=h, params={"force": True}).json()["changes"]
+        assert not any(x.get("add") for x in again)

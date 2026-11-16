@@ -72,6 +72,12 @@ class LibraryItem(Base):
     title: Mapped[str | None] = mapped_column(String(512), nullable=True)
     poster: Mapped[str | None] = mapped_column(String(1024), nullable=True)
     added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # "watching" or "completed" (kept, but out of the main list until a new
+    # season brings it back).
+    status: Mapped[str] = mapped_column(String(16), default="watching")
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    returned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    note: Mapped[str | None] = mapped_column(String(256), nullable=True)
 
 
 class SkipSegment(Base):

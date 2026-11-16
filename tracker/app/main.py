@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, func, inspect, select, text
 from sqlalchemy.orm import Session
 
-from . import brain, party
+from . import brain, party, seasons
 from .db import Base, SessionLocal, engine, get_db
 from .models import (OWNER_ID, HistoryItem, LibraryItem, Progress, SkipSegment, SyncedSettings, User,
                      utcnow)
@@ -50,6 +50,10 @@ _NEW_COLUMNS = [
     ("users", "kids", "BOOLEAN NOT NULL DEFAULT FALSE"),
     ("users", "kids_level", "VARCHAR(16) NOT NULL DEFAULT 'young'"),
     ("user_history", "duration", "FLOAT"),
+    ("user_library", "status", "VARCHAR(16) NOT NULL DEFAULT 'watching'"),
+    ("user_library", "completed_at", "TIMESTAMP WITH TIME ZONE"),
+    ("user_library", "returned_at", "TIMESTAMP WITH TIME ZONE"),
+    ("user_library", "note", "VARCHAR(256)"),
 ]
 
 
@@ -95,6 +99,26 @@ def _all_addon_lists() -> list[list[str]]:
         return out
 
 
+def _all_user_ids() -> list[int]:
+    with SessionLocal() as db:
+        return list(db.scalars(select(User.id)))
+
+
+async def _seasons_loop() -> None:
+    """Every 6 hours: new seasons for completed shows, for every profile."""
+    await asyncio.sleep(120)
+    while True:
+        try:
+            for uid in await asyncio.to_thread(_all_user_ids):
+                try:
+                    await recheck_library(uid)
+                except Exception:  # noqa: BLE001
+                    pass
+        except Exception:  # noqa: BLE001
+            pass
+        await asyncio.sleep(6 * 3600)
+
+
 async def _warm_loop() -> None:
     """Keep every profile's home rows fresh so Home opens instantly."""
     await asyncio.sleep(5)
@@ -109,10 +133,11 @@ async def _warm_loop() -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     setup_database()
-    task = asyncio.create_task(_warm_loop()) if os.environ.get("BRAIN_WARM", "1") != "0" else None
+    background = os.environ.get("BRAIN_WARM", "1") != "0"
+    tasks = [asyncio.create_task(_warm_loop()), asyncio.create_task(_seasons_loop())] if background else []
     yield
-    if task:
-        task.cancel()
+    for t in tasks:
+        t.cancel()
 
 
 app = FastAPI(title="Media Tracker", version="2.1.0", lifespan=lifespan)
@@ -286,7 +311,7 @@ def find_progress(db: Session, uid: int, video_id: str) -> Progress | None:
 
 @app.get("/health")
 def health():
-    features = ["profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search"]
+    features = ["profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed"]
     if GITHUB_TOKEN:
         features.append("updates")
     return {"ok": True, "features": features}
@@ -1092,10 +1117,133 @@ def get_library(user: CurrentUser, type: MediaType | None = None, db: Session = 
     q = select(LibraryItem).where(LibraryItem.user_id == user.id).order_by(LibraryItem.added_at.desc())
     if type:
         q = q.where(LibraryItem.type == type)
-    return [
-        {"meta_id": i.meta_id, "type": i.type, "title": i.title, "poster": i.poster, "added_at": i.added_at}
-        for i in db.scalars(q)
-    ]
+    return [library_out(i) for i in db.scalars(q)]
+
+
+def library_out(i: LibraryItem) -> dict:
+    return {
+        "meta_id": i.meta_id, "type": i.type, "title": i.title, "poster": i.poster, "added_at": i.added_at,
+        "status": i.status or "watching", "completed_at": i.completed_at, "returned_at": i.returned_at,
+        "note": i.note,
+    }
+
+
+class LibraryStatus(BaseModel):
+    status: Literal["watching", "completed"]
+
+
+@app.patch("/library/{meta_id}")
+def set_library_status(meta_id: str, body: LibraryStatus, user: CurrentUser, db: Session = Depends(get_db)):
+    """Mark a show completed (kept, out of the main list) or back to watching."""
+    item = db.scalars(
+        select(LibraryItem).where(LibraryItem.user_id == user.id, LibraryItem.meta_id == meta_id)
+    ).first()
+    if item is None:
+        raise HTTPException(404, "Not in your library")
+    item.status = body.status
+    item.completed_at = utcnow() if body.status == "completed" else None
+    item.returned_at = None
+    item.note = None
+    db.commit()
+    return library_out(item)
+
+
+# Completed shows: bring back on new episodes / seasons (and auto-complete).
+_last_recheck: dict[int, float] = {}
+
+
+def _library_snapshot(user_id: int) -> tuple[list[dict], dict[str, set[str]], set[str]]:
+    with SessionLocal() as db:
+        items = [
+            {"meta_id": i.meta_id, "type": i.type, "status": i.status or "watching",
+             "completed_at": i.completed_at, "note": i.note, "title": i.title}
+            for i in db.scalars(select(LibraryItem).where(LibraryItem.user_id == user_id))
+        ]
+        all_ids = {i["meta_id"] for i in items}
+        series = [i for i in items if i["type"] != "movie"]
+        seen: dict[str, set[str]] = {}
+        if series:
+            for meta_id, video_id in db.execute(
+                select(HistoryItem.meta_id, HistoryItem.video_id).where(
+                    HistoryItem.user_id == user_id, HistoryItem.meta_id.in_([i["meta_id"] for i in series])
+                )
+            ):
+                seen.setdefault(meta_id, set()).add(video_id)
+    return series, seen, all_ids
+
+
+def _apply_library_changes(user_id: int, changes: list[dict]) -> None:
+    now = utcnow()
+    with SessionLocal() as db:
+        for c in changes:
+            if c.get("add"):
+                exists = db.scalars(select(LibraryItem).where(
+                    LibraryItem.user_id == user_id, LibraryItem.meta_id == c["meta_id"])).first()
+                if exists:
+                    continue
+                db.add(LibraryItem(user_id=user_id, meta_id=c["meta_id"], type=c["type"], title=c.get("title"),
+                                   poster=c.get("poster"), added_at=now, status="watching",
+                                   returned_at=now, note=c.get("note")))
+                continue
+            item = db.scalars(select(LibraryItem).where(
+                LibraryItem.user_id == user_id, LibraryItem.meta_id == c["meta_id"])).first()
+            if item is None:
+                continue
+            if "status" in c:
+                item.status = c["status"]
+                if c["status"] == "completed":
+                    item.completed_at, item.returned_at = now, None
+                else:
+                    item.completed_at, item.returned_at = None, now
+            item.note = c.get("note", item.note)
+        db.commit()
+
+
+async def recheck_library(user_id: int) -> list[dict]:
+    settings = await asyncio.to_thread(_profile_settings, user_id)
+    addons = brain.profile_setup(settings, None, 1080)[0]
+    if not addons:
+        return []
+    series, seen, all_ids = await asyncio.to_thread(_library_snapshot, user_id)
+    now = utcnow()
+    sem = asyncio.Semaphore(4)
+    changes: list[dict] = []
+
+    async def one(item: dict) -> None:
+        async with sem:
+            meta = await brain.meta_for(addons, item["type"], item["meta_id"])
+            if meta:
+                d = seasons.decide(item, meta, seen.get(item["meta_id"], set()), now)
+                if d:
+                    changes.append({"meta_id": item["meta_id"], **d, "title": meta.get("name") or item.get("title")})
+                    return
+            # Anime listed season by season: is there an aired sequel?
+            if item["status"] == "completed" and seasons.is_anime_id(item["meta_id"]) and item.get("note") != "Next season added":
+                for sq in await seasons.sequels(item["meta_id"]):
+                    if sq["meta_id"] in all_ids:
+                        continue
+                    smeta = await brain.meta_for(addons, item["type"], sq["meta_id"])
+                    name = (smeta or {}).get("name") or sq["name"] or "Next season"
+                    changes.append({"add": True, "meta_id": sq["meta_id"], "type": item["type"], "title": name,
+                                    "poster": (smeta or {}).get("poster"),
+                                    "note": f"New season of {item.get('title') or 'a show you finished'}"})
+                    changes.append({"meta_id": item["meta_id"], "note": "Next season added"})
+                    all_ids.add(sq["meta_id"])
+
+    await asyncio.gather(*(one(i) for i in series))
+    if changes:
+        await asyncio.to_thread(_apply_library_changes, user_id, changes)
+    return [c for c in changes if c.get("add") or "status" in c]
+
+
+@app.post("/library/recheck")
+async def library_recheck(user: CurrentUser, force: bool = False):
+    """Look for new seasons of completed shows now (at most every 10 minutes)."""
+    last = _last_recheck.get(user.id, 0)
+    if not force and time.monotonic() - last < 600:
+        return {"changes": [], "skipped": True}
+    _last_recheck[user.id] = time.monotonic()
+    return {"changes": await recheck_library(user.id)}
 
 
 @app.put("/library/{meta_id}")
@@ -1104,6 +1252,8 @@ def add_to_library(meta_id: str, body: LibraryIn, user: CurrentUser, db: Session
         select(LibraryItem).where(LibraryItem.user_id == user.id, LibraryItem.meta_id == meta_id)
     ).first() or LibraryItem(user_id=user.id, meta_id=meta_id, added_at=utcnow())
     item.type, item.title, item.poster = body.type, body.title, body.poster
+    if not item.status:
+        item.status = "watching"
     db.add(item)
     db.commit()
     return {"status": "saved", "meta_id": meta_id}
