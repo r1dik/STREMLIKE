@@ -1,10 +1,12 @@
 import asyncio
 import hashlib
+import hmac
 import json
 import os
 from pathlib import Path
 import re
 import secrets
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
@@ -42,8 +44,26 @@ _LEGACY = {
 }
 
 
+# Columns added to existing tables in later versions: (table, column, SQL type and default).
+_NEW_COLUMNS = [
+    ("users", "pin_hash", "VARCHAR(160)"),
+    ("users", "kids", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("users", "kids_level", "VARCHAR(16) NOT NULL DEFAULT 'young'"),
+]
+
+
+def _add_missing_columns() -> None:
+    insp = inspect(engine)
+    tables = set(insp.get_table_names())
+    with engine.begin() as conn:
+        for table, col, ddl in _NEW_COLUMNS:
+            if table in tables and col not in {c["name"] for c in insp.get_columns(table)}:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}"))
+
+
 def setup_database() -> None:
     Base.metadata.create_all(engine)
+    _add_missing_columns()
     with SessionLocal() as db:
         if db.get(User, OWNER_ID) is None:
             db.add(User(id=OWNER_ID, name="Owner", is_admin=True))
@@ -102,9 +122,32 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def _hash_pin(pin: str, salt: str | None = None) -> str:
+    salt = salt or secrets.token_hex(8)
+    digest = hashlib.pbkdf2_hmac("sha256", pin.encode(), salt.encode(), 100_000).hex()
+    return f"{salt}${digest}"
+
+
+def _pin_ok(user: User, pin: str) -> bool:
+    if not user.pin_hash or "$" not in user.pin_hash:
+        return False
+    salt = user.pin_hash.split("$", 1)[0]
+    return secrets.compare_digest(_hash_pin(pin, salt), user.pin_hash)
+
+
+def profile_key(user: User) -> str:
+    """What a device sends (X-Profile-Key) after unlocking a PIN profile.
+    Changes when the PIN changes, so old devices have to unlock again."""
+    return hmac.new(API_TOKEN.encode(), f"{user.id}:{user.pin_hash}".encode(), hashlib.sha256).hexdigest()[:40]
+
+
+_wrong_pins: dict[int, list[float]] = {}
+
+
 def current_user(
     creds: HTTPAuthorizationCredentials | None = Security(bearer),
     x_profile: Annotated[int | None, Header()] = None,
+    x_profile_key: Annotated[str | None, Header()] = None,
     db: Session = Depends(get_db),
 ) -> User:
     """Which profile is calling. There's one login (API_TOKEN); the
@@ -114,6 +157,8 @@ def current_user(
     user = db.get(User, x_profile or OWNER_ID)
     if user is None:
         raise HTTPException(status_code=404, detail="That profile was removed")
+    if user.pin_hash and not (x_profile_key and secrets.compare_digest(x_profile_key, profile_key(user))):
+        raise HTTPException(status_code=423, detail="This profile is locked with a PIN")
     now = utcnow()
     last = user.last_seen
     if last is not None and last.tzinfo is None:
@@ -842,7 +887,39 @@ def user_out(u: User) -> dict:
         "is_owner": u.id == OWNER_ID,
         "created_at": u.created_at,
         "last_seen": u.last_seen,
+        "has_pin": bool(u.pin_hash),
+        "kids": bool(u.kids),
+        "kids_level": u.kids_level or "young",
     }
+
+
+def login_only(
+    creds: HTTPAuthorizationCredentials | None = Security(bearer),
+) -> None:
+    """Just the API key, no profile (for picking a profile / unlocking)."""
+    if creds is None or not secrets.compare_digest(creds.credentials, API_TOKEN):
+        raise HTTPException(status_code=401, detail="Invalid or missing token")
+
+
+LoginOnly = Annotated[None, Depends(login_only)]
+
+
+class UserPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=64)
+    kids: bool | None = None
+    kids_level: Literal["young", "older"] | None = None
+    # Making a kids profile a normal one again needs the main profile's PIN
+    # (when it has one), so kids can't do it themselves.
+    main_pin: str | None = Field(default=None, max_length=8)
+
+
+class PinIn(BaseModel):
+    pin: str | None = Field(default=None, pattern=r"^\d{4,8}$")  # None removes the PIN
+    current_pin: str | None = Field(default=None, max_length=8)
+
+
+class UnlockIn(BaseModel):
+    pin: str = Field(max_length=8)
 
 
 @app.get("/me")
@@ -859,7 +936,7 @@ def rename_me(body: UserIn, user: CurrentUser, db: Session = Depends(get_db)):
 
 
 @app.get("/users")
-def list_users(_: CurrentUser, db: Session = Depends(get_db)):
+def list_users(_: LoginOnly, db: Session = Depends(get_db)):
     """All profiles."""
     return [user_out(u) for u in db.scalars(select(User).order_by(User.id))]
 
@@ -874,13 +951,68 @@ def create_user(body: UserIn, _: CurrentUser, db: Session = Depends(get_db)):
 
 
 @app.patch("/users/{user_id}")
-def rename_user(user_id: int, body: UserIn, _: CurrentUser, db: Session = Depends(get_db)):
+def update_user(user_id: int, body: UserPatch, _: CurrentUser, db: Session = Depends(get_db)):
+    """Rename a profile, or make it a kids profile (or not)."""
     u = db.get(User, user_id)
     if not u:
         raise HTTPException(404, "No such person")
-    u.name = body.name.strip()
+    if body.name is not None:
+        u.name = body.name.strip()
+    if body.kids is False and u.kids:
+        main = db.get(User, OWNER_ID)
+        if main and main.pin_hash and not (body.main_pin and _pin_ok(main, body.main_pin)):
+            raise HTTPException(403, "Enter the main profile's PIN to turn off the kids profile")
+    if body.kids is not None:
+        u.kids = body.kids
+    if body.kids_level is not None:
+        u.kids_level = body.kids_level
     db.commit()
     return user_out(u)
+
+
+def _too_many_wrong(user_id: int) -> bool:
+    now = time.monotonic()
+    recent = [t for t in _wrong_pins.get(user_id, []) if now - t < 300]
+    _wrong_pins[user_id] = recent
+    return len(recent) >= 5
+
+
+@app.put("/users/{user_id}/pin")
+def set_pin(user_id: int, body: PinIn, _: LoginOnly, db: Session = Depends(get_db)):
+    """Set, change or remove a profile's PIN (changing or removing needs the
+    current one)."""
+    u = db.get(User, user_id)
+    if not u:
+        raise HTTPException(404, "No such person")
+    if u.pin_hash:
+        if _too_many_wrong(u.id):
+            raise HTTPException(429, "Too many wrong PINs. Try again in a few minutes")
+        if not (body.current_pin and _pin_ok(u, body.current_pin)):
+            _wrong_pins.setdefault(u.id, []).append(time.monotonic())
+            raise HTTPException(403, "Wrong current PIN")
+    u.pin_hash = _hash_pin(body.pin) if body.pin else None
+    db.commit()
+    out = user_out(u)
+    if u.pin_hash:
+        out["key"] = profile_key(u)
+    return out
+
+
+@app.post("/users/{user_id}/unlock")
+def unlock(user_id: int, body: UnlockIn, _: LoginOnly, db: Session = Depends(get_db)):
+    """Check a profile's PIN; returns the key this device sends from now on."""
+    u = db.get(User, user_id)
+    if not u:
+        raise HTTPException(404, "No such person")
+    if not u.pin_hash:
+        return {"key": None}
+    if _too_many_wrong(u.id):
+        raise HTTPException(429, "Too many wrong PINs. Try again in a few minutes")
+    if not _pin_ok(u, body.pin):
+        _wrong_pins.setdefault(u.id, []).append(time.monotonic())
+        raise HTTPException(403, "Wrong PIN")
+    _wrong_pins.pop(u.id, None)
+    return {"key": profile_key(u)}
 
 
 @app.delete("/users/{user_id}")

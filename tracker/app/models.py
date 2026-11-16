@@ -28,6 +28,11 @@ class User(Base):
     is_admin: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_seen: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Optional 4-8 digit PIN ("salt$hash"); devices unlock once and keep a key.
+    pin_hash: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    # Kids profile: only family-friendly titles. "young" or "older".
+    kids: Mapped[bool] = mapped_column(default=False)
+    kids_level: Mapped[str] = mapped_column(String(16), default="young")
 
 
 class Progress(Base):

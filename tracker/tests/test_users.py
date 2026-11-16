@@ -97,3 +97,44 @@ def test_play_on_tv_commands():
         # Picked up once only
         assert c.post("/remote/hello", headers=OWNER, json=tv).json()["commands"] == []
         assert c.post("/remote/devices/nope/command", headers=OWNER, json={"action": "pause"}).status_code == 404
+
+
+def test_profile_pins_and_kids():
+    with TestClient(app) as c:
+        p = c.post("/users", headers=OWNER, json={"name": "Dad"}).json()
+        dad = {**OWNER, "X-Profile": str(p["id"])}
+        # Set a PIN: the reply has the key for this device
+        r = c.put(f"/users/{p['id']}/pin", headers=OWNER, json={"pin": "1234"}).json()
+        assert r["has_pin"] and r["key"]
+        # Locked without the key, open with it
+        assert c.get("/me", headers=dad).status_code == 423
+        assert c.get("/me", headers={**dad, "X-Profile-Key": r["key"]}).json()["name"] == "Dad"
+        # The list still works so a profile can be picked
+        assert any(u["id"] == p["id"] and u["has_pin"] for u in c.get("/users", headers=OWNER).json())
+        # Unlock with the PIN
+        assert c.post(f"/users/{p['id']}/unlock", headers=OWNER, json={"pin": "0000"}).status_code == 403
+        key = c.post(f"/users/{p['id']}/unlock", headers=OWNER, json={"pin": "1234"}).json()["key"]
+        assert key == r["key"]
+        # Changing needs the current PIN; the old key stops working
+        assert c.put(f"/users/{p['id']}/pin", headers=OWNER, json={"pin": "5555"}).status_code == 403
+        r2 = c.put(f"/users/{p['id']}/pin", headers=OWNER, json={"pin": "5555", "current_pin": "1234"}).json()
+        assert c.get("/me", headers={**dad, "X-Profile-Key": key}).status_code == 423
+        assert c.get("/me", headers={**dad, "X-Profile-Key": r2["key"]}).status_code == 200
+        # Too many wrong tries are slowed down
+        for _ in range(5):
+            c.post(f"/users/{p['id']}/unlock", headers=OWNER, json={"pin": "9999"})
+        assert c.post(f"/users/{p['id']}/unlock", headers=OWNER, json={"pin": "5555"}).status_code == 429
+        # Remove it (needs the current PIN... but locked out for now, so reset the counter by hand)
+        import app.main as m
+        m._wrong_pins.clear()
+        c.put(f"/users/{p['id']}/pin", headers=OWNER, json={"pin": None, "current_pin": "5555"})
+        assert c.get("/me", headers=dad).status_code == 200
+
+        # Kids profile: turning it off needs the main profile's PIN when it has one
+        k = c.post("/users", headers=OWNER, json={"name": "Kid"}).json()
+        assert c.patch(f"/users/{k['id']}", headers=OWNER, json={"kids": True, "kids_level": "older"}).json()["kids"]
+        main_key = c.put("/users/1/pin", headers=OWNER, json={"pin": "4321"}).json()["key"]
+        mk = {**OWNER, "X-Profile-Key": main_key}
+        assert c.patch(f"/users/{k['id']}", headers=mk, json={"kids": False}).status_code == 403
+        assert c.patch(f"/users/{k['id']}", headers=mk, json={"kids": False, "main_pin": "4321"}).json()["kids"] is False
+        c.put("/users/1/pin", headers=OWNER, json={"pin": None, "current_pin": "4321"})
