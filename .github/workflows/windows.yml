@@ -201,37 +201,14 @@ jobs:
           done
           cp build/app/outputs/flutter-apk/app-release.apk ../StreamPlayer-Android.apk
           ls -la ../StreamPlayer-Android.apk
+          # Only builds signed with your key get published.
+          if [ -n "$KEYSTORE_PATH" ]; then echo signed > ../android-signed.txt; fi
 
       - uses: actions/upload-artifact@v4
         with:
           name: android
-          path: StreamPlayer-Android.apk
+          path: |
+            StreamPlayer-Android.apk
+            android-signed.txt
           retention-days: 3
 
-  publish:
-    needs: [build, android]
-    if: ${{ always() && needs.build.result == 'success' }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: dist
-          merge-multiple: true
-
-      - name: Publish as the "latest" release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SIGNED: ${{ needs.android.outputs.signed }}
-          ANDROID_OK: ${{ needs.android.result }}
-        run: |
-          files="dist/StreamPlayer-Windows.zip"
-          note="Windows: StreamPlayer-Windows.zip."
-          if [ "$ANDROID_OK" = "success" ] && [ "$SIGNED" = "true" ] && [ -f dist/StreamPlayer-Android.apk ]; then
-            files="$files dist/StreamPlayer-Android.apk"
-            note="$note Android phone and Fire TV: StreamPlayer-Android.apk."
-          fi
-          gh release delete latest --yes --cleanup-tag -R ${{ github.repository }} || true
-          gh release create latest $files -R ${{ github.repository }} \
-            --title "Stream Player build ${{ github.run_number }}" \
-            --notes "Built from commit ${{ github.sha }}. $note The apps update themselves after the first install. Server packages (tracker, AIOStreams) are in the 'server' release." \
-            --target ${{ github.sha }} --prerelease

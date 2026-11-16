@@ -1,0 +1,54 @@
+name: Publish apps
+
+# Runs after "Build apps" finishes and puts the Windows zip and Android APK in
+# the "latest" release (the apps update from there).
+on:
+  workflow_run:
+    workflows: ["Build apps"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    if: ${{ github.event.workflow_run.conclusion != 'cancelled' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+          path: dist
+          merge-multiple: true
+
+      - name: Publish as the "latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          BUILD: ${{ github.event.workflow_run.run_number }}
+        run: |
+          ls -la dist || true
+          if [ ! -f dist/StreamPlayer-Windows.zip ]; then
+            echo "The Windows build didn't finish; nothing published."; exit 1
+          fi
+          files="dist/StreamPlayer-Windows.zip"
+          note="Windows: StreamPlayer-Windows.zip."
+          if [ -f dist/StreamPlayer-Android.apk ] && [ -f dist/android-signed.txt ]; then
+            files="$files dist/StreamPlayer-Android.apk"
+            note="$note Android phone and Fire TV: StreamPlayer-Android.apk."
+          fi
+          title="Stream Player build $BUILD"
+          body="Built from commit $SHA. $note The apps update themselves after the first install. Server packages (tracker, AIOStreams) are in the 'server' release."
+          if gh release view latest -R "$REPO" >/dev/null 2>&1; then
+            # Update in place: never leaves the apps without a release.
+            gh release upload latest $files --clobber -R "$REPO"
+            gh release edit latest --title "$title" --notes "$body" -R "$REPO"
+            gh api -X PATCH "repos/$REPO/git/refs/tags/latest" -f sha="$SHA" -F force=true >/dev/null || true
+          else
+            gh release create latest $files -R "$REPO" --title "$title" --notes "$body" --target "$SHA" --prerelease
+          fi
