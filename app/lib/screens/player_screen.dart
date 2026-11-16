@@ -19,6 +19,7 @@ import '../stream_finder.dart';
 import '../stream_picker.dart';
 import '../watch_sync.dart';
 import '../device.dart';
+import '../party.dart';
 import '../remote.dart';
 import '../widgets/stream_info_panel.dart';
 import '../widgets/tv_player_controls.dart';
@@ -51,7 +52,11 @@ class PlayerArgs {
     this.poster,
     this.season,
     this.episode,
+    this.party,
   });
+
+  /// Watching together with others.
+  final PartyClient? party;
 }
 
 /// What the floating buttons over the video should show right now.
@@ -159,6 +164,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     super.initState();
     app = context.read<AppState>();
     RemoteTarget.current = this;
+    if (a.party != null) WidgetsBinding.instance.addPostFrameCallback((_) => _partyStartPolling());
     if (Device.touch) {
       // Phones: sideways and edge to edge while watching.
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
@@ -167,7 +173,15 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     }
 
     _subs.add(player.stream.position.listen((p) {
+      final before = _pos;
       _pos = p.inMilliseconds / 1000.0;
+      // Watching together: a jump you made (seek bar, skip) goes to everyone.
+      final now = DateTime.now();
+      if (_party != null && _started && !_applyingParty && _lastPosAt != null &&
+          now.difference(_lastPosAt!).inMilliseconds < 1500 && (_pos - before).abs() > 2.5) {
+        _partySend('seek');
+      }
+      _lastPosAt = now;
       if (!_started && _pos > 1 && _dur >= 60) {
         _started = true;
         _watchdog?.cancel();
@@ -207,6 +221,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       _playing = p;
       // Leaving the app while playing shrinks it to a small window (phones).
       if (Device.touch) Device.setPipReady(p);
+      if (_party != null && _started && !_applyingParty) _partySend(p ? 'play' : 'pause');
     }));
     _subs.add(player.stream.completed.listen((done) {
       if (!done) return;
@@ -890,6 +905,8 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   }
 
   Future<void> _saveProgress() async {
+    // Guest pass from someone else's server: nothing is saved.
+    if (a.party?.guest == true) return;
     final t = app.tracker;
     // Once it counts as watched, stop saving so it isn't logged twice.
     if (t == null || _dur <= 0 || _pos < 5 || _aniSynced) return;
@@ -1177,6 +1194,8 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
 
   Future<void> _goNext() async {
     final next = _nextVideo;
+    // Watching together: the host moves everyone on.
+    if (_party != null && !_party!.isHost) return;
     if (next == null || _goingNext) return;
     _goingNext = true;
     _showToast('Finding next episode...');
@@ -1198,7 +1217,8 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
                       videoId: next.id,
                       meta: a.meta,
                       stream: match,
-                      alternatives: alternatives),
+                      alternatives: alternatives,
+                      party: _party),
                 ))
         : MaterialPageRoute(
             builder: (_) =>
@@ -1208,6 +1228,168 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     final self = ModalRoute.of(context);
     if (self != null) nav.popUntil((r) => r == self);
     nav.pushReplacement(route);
+  }
+
+  // ---------------- watch together ----------------
+
+  late PartyClient? _party = a.party;
+  bool _followingParty = false;
+  Timer? _partyTimer;
+  int _partyVersion = 0;
+  bool _applyingParty = false;
+  bool _partyBusy = false;
+  Timer? _applyClear;
+  DateTime? _lastPosAt;
+  Map<String, dynamic>? _partyState;
+
+  void _partyStartPolling() {
+    _partyTimer?.cancel();
+    _partyTimer = Timer.periodic(const Duration(milliseconds: 1500), (_) => _partyTick());
+    _partyTick();
+  }
+
+  double _partyExpected(Map<String, dynamic> s) {
+    final pos = (s['position'] as num?)?.toDouble() ?? 0;
+    if (s['playing'] != true) return pos;
+    final now = (s['now'] as num?)?.toInt() ?? 0, at = (s['at'] as num?)?.toInt() ?? 0;
+    return pos + (now - at) / 1000.0;
+  }
+
+  Future<void> _partyTick() async {
+    final c = _party;
+    if (c == null || _partyBusy || !mounted) return;
+    _partyBusy = true;
+    try {
+      final s = await c.sync();
+      if (!mounted || _party == null) return;
+      if (s['ended'] == true) {
+        _partyEnded();
+        return;
+      }
+      _partyState = s;
+      if ('${s['video_id']}' != a.videoId) {
+        if (c.isHost) {
+          await _partyLoadMine();
+        } else {
+          // The host moved on to another episode: follow.
+          _partyTimer?.cancel();
+          final nav = Navigator.of(context);
+          final self = ModalRoute.of(context);
+          if (self != null) nav.popUntil((r) => r == self);
+          _followingParty = true;
+          nav.pushReplacement(MaterialPageRoute(builder: (_) => partyPlayer(s, c)));
+        }
+        return;
+      }
+      final v = (s['version'] as num?)?.toInt() ?? 0;
+      final expected = _partyExpected(s);
+      final playing = s['playing'] == true;
+      if (v != _partyVersion) {
+        _partyVersion = v;
+        _partyApply(playing, expected);
+      } else if (_started && playing && (expected - _pos).abs() > 3) {
+        _partyApply(playing, expected); // drifted: catch up
+      }
+    } catch (_) {
+      // server busy: next tick
+    } finally {
+      _partyBusy = false;
+    }
+  }
+
+  void _partyApply(bool playing, double pos) {
+    _applyingParty = true;
+    _applyClear?.cancel();
+    _applyClear = Timer(const Duration(milliseconds: 1500), () => _applyingParty = false);
+    if (_started && (pos - _pos).abs() > 1.5) {
+      _seekTo(pos);
+    } else if (!_started && pos > 5) {
+      _resumeFrom = {'position': pos};
+      _resumeHandled = false;
+    }
+    if (playing && !player.state.playing) player.play();
+    if (!playing && player.state.playing) player.pause();
+  }
+
+  Future<void> _partySend(String action) async {
+    final c = _party;
+    if (c == null) return;
+    try {
+      final s = await c.sync(action: action, position: _pos);
+      _partyVersion = (s['version'] as num?)?.toInt() ?? _partyVersion;
+    } catch (_) {}
+  }
+
+  /// Host, after moving to the next episode: take everyone along.
+  Future<void> _partyLoadMine() async {
+    final c = _party;
+    if (c == null) return;
+    try {
+      await c.load(
+        apiToken: app.trackerToken,
+        type: a.type,
+        metaId: a.metaId,
+        videoId: a.videoId,
+        title: _title,
+        stream: _current.toJson(),
+        profileId: app.profileId,
+        profileKey: app.profileKeys[app.profileId],
+      );
+      _showToast('Everyone is moving to this episode');
+    } catch (e) {
+      _showToast('Couldn\'t move the others along: $e');
+    }
+  }
+
+  void _partyEnded() {
+    final wasHost = _party?.isHost == true;
+    _partyTimer?.cancel();
+    _party = null;
+    _showToast(wasHost ? 'Watch together ended' : 'The watch-together session ended');
+    if (!wasHost && a.party?.guest == true) {
+      Timer(const Duration(seconds: 2), () {
+        if (mounted) Navigator.of(context).maybePop();
+      });
+    }
+    setState(() {});
+  }
+
+  /// The Watch together button.
+  Future<void> _partyButton(BuildContext ctx) async {
+    if (_party != null) {
+      final s = _partyState ?? await _party!.sync();
+      if (!ctx.mounted || _party == null) return;
+      await showPartyPanel(ctx, _party!, s, onEnd: () async {
+        await _party?.end();
+        _partyEnded();
+      });
+      return;
+    }
+    if (app.tracker == null || !app.trackerFeatures.contains('party')) {
+      _showToast('Watch together needs your server (update it first)');
+      return;
+    }
+    _showToast('Starting watch together...');
+    try {
+      final (c, s) = await PartyClient.start(app,
+          type: a.type, metaId: a.metaId, videoId: a.videoId, title: _title, stream: _current.toJson());
+      if (!mounted) return;
+      setState(() {
+        _party = c;
+        _partyVersion = (s['version'] as num?)?.toInt() ?? 0;
+        _partyState = s;
+      });
+      await _partySend(player.state.playing ? 'play' : 'pause');
+      _partyStartPolling();
+      if (ctx.mounted) {
+        await showPartyPanel(ctx, c, s, onEnd: () async {
+          await _party?.end();
+          _partyEnded();
+        });
+      }
+    } catch (e) {
+      _showToast('Couldn\'t start watch together: ${'$e'.replaceFirst('Exception: ', '')}');
+    }
   }
 
   void _seekTo(double seconds) =>
@@ -1580,6 +1762,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
             }
           }),
           TvAction('Stream info', Icons.info_outline, () => showStreamInfo(ctx, player, _current)),
+          TvAction(_party != null ? 'Watching together' : 'Watch together', Icons.groups, () => _partyButton(ctx)),
           TvAction('Playback', Icons.tune, () => _showPlaybackSettings(ctx)),
           TvAction('Sleep timer', app.sleepTimerOn ? Icons.bedtime : Icons.bedtime_outlined,
               () => _showSleepTimer(ctx)),
@@ -1607,6 +1790,10 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
             child: Text(_title,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(color: Colors.white, fontSize: 16)),
+          ),
+          MaterialCustomButton(
+            icon: Icon(_party != null ? Icons.groups : Icons.groups_outlined),
+            onPressed: () => _partyButton(ctx),
           ),
           MaterialCustomButton(
             icon: const Icon(Icons.info_outline),
@@ -1665,6 +1852,10 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
           const MaterialDesktopVolumeButton(),
           const MaterialDesktopPositionIndicator(),
           const Spacer(),
+          MaterialDesktopCustomButton(
+            icon: Icon(_party != null ? Icons.groups : Icons.groups_outlined),
+            onPressed: () => _partyButton(ctx),
+          ),
           MaterialDesktopCustomButton(
             icon: const Icon(Icons.info_outline),
             onPressed: () => showStreamInfo(ctx, player, _current),
@@ -1814,6 +2005,10 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
 
   @override
   void dispose() {
+    _partyTimer?.cancel();
+    _applyClear?.cancel();
+    // A guest leaving ends their pass (the host's session carries on).
+    if (_party != null && !_party!.isHost && !_followingParty) _party!.end();
     if (Device.touch) Device.setPipReady(false);
     if (RemoteTarget.current == this) RemoteTarget.current = null;
     if (Device.touch) {

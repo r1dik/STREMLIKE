@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../party.dart';
 import '../profiles.dart';
 import '../settings.dart';
 
@@ -157,8 +158,15 @@ class _PeopleSettingsState extends State<PeopleSettings> {
           'Profiles are saved on your server, so they show up on every device.',
           style: theme.textTheme.bodyMedium),
       const SizedBox(height: 8),
-      if (state.tracker == null)
-        const Text('Connect your tracker above to use profiles.')
+      if (state.tracker == null) ...[
+        const Text('Connect your tracker above to use profiles.'),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.groups_outlined),
+          label: const Text('Join watch together (share code)'),
+          onPressed: () => showJoinParty(context),
+        ),
+      ]
       else if (state.profiles.isEmpty)
         Text('Update your tracker (server release) to use profiles.',
             style: TextStyle(color: theme.colorScheme.error))
@@ -196,11 +204,18 @@ class _PeopleSettingsState extends State<PeopleSettings> {
               ),
             ]),
           ),
-        OutlinedButton.icon(
-          icon: const Icon(Icons.person_add_alt),
-          label: const Text('Add profile'),
-          onPressed: _add,
-        ),
+        Wrap(spacing: 12, runSpacing: 8, children: [
+          OutlinedButton.icon(
+            icon: const Icon(Icons.person_add_alt),
+            label: const Text('Add profile'),
+            onPressed: _add,
+          ),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.groups_outlined),
+            label: const Text('Join watch together'),
+            onPressed: () => showJoinParty(context),
+          ),
+        ]),
         if (state.profiles.length > 1)
           SwitchListTile(
             contentPadding: EdgeInsets.zero,

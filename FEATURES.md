@@ -17,6 +17,16 @@ Everything Stream Player can do (Windows app + self-hosted tracker).
 - Reopens at the same size and position, on the tab you last used.
 - **Error screen**: if a page breaks, it shows a readable error instead of a gray screen.
 
+## Watch together, family and more
+- Watch together: press the group button in the player, share the 6-digit code (same server) or the share code (another server). Play, pause and seeking are shared, drifting players catch up, and the host moves everyone to the next episode. Guests need no addons or profile and nothing is saved for them; if your stream is Real-Debrid they get a non-Real-Debrid copy
+- Profile PINs (each device unlocks once) and kids profiles (young or older kids) that only see family-friendly titles everywhere; turning a kids profile off needs the main profile's PIN
+- New-episode alerts on Android even when the app is closed (your server checks your followed shows)
+- Stats and year in review per profile (Library → Stats): hours, episodes, movies, streaks, biggest day, by month and weekday, top 10
+- Wake my server: when the server can't be reached, Home and Library offer Wake-on-LAN (home network)
+- Picture-in-picture on phones: leave the app while playing and it keeps going in a small window
+- Voice search with the mic button (where the device supports speech), and Search on TV from the phone's remote screen
+- Automatic server backups every 24 hours (14 kept, optional copy folder), restore-backup.bat; Settings shows the last backup
+
 ## Android (phone and Fire TV)
 - Windows: Ctrl+Shift+R (or Restart in the tray icon's menu) restarts the app
 - One APK (StreamPlayer-Android.apk) for phones and Fire TV / Android TV; the layout picks itself

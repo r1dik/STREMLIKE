@@ -16,6 +16,7 @@ import 'nav.dart';
 import 'new_episodes.dart';
 import 'profiles.dart';
 import 'pairing.dart';
+import 'party.dart';
 import 'remote.dart';
 import 'settings.dart';
 import 'updater.dart';
@@ -171,6 +172,8 @@ class _ShellState extends State<Shell> {
         onSelected: (v) {
           if (v is Profile) {
             switchToProfile(context, v);
+          } else if (v == 'party') {
+            showJoinParty(context);
           } else if (v == 'manage') {
             setState(() => _index = 5);
           }
@@ -188,6 +191,7 @@ class _ShellState extends State<Shell> {
               ]),
             ),
           const PopupMenuDivider(),
+          const PopupMenuItem<Object>(value: 'party', child: Text('Join watch together…')),
           const PopupMenuItem<Object>(value: 'manage', child: Text('Manage profiles…')),
         ],
         child: compact

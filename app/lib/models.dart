@@ -347,6 +347,21 @@ class StreamItem {
   String get label => (name ?? addonName).trim();
   String get details => (description ?? title ?? '').trim();
 
+  /// Back to a Stremio stream object (to share it, e.g. watch together).
+  Map<String, dynamic> toJson() => {
+        if (name != null) 'name': name,
+        if (title != null) 'title': title,
+        if (description != null) 'description': description,
+        if (url != null) 'url': url,
+        if (infoHash != null) 'infoHash': infoHash,
+        if (externalUrl != null) 'externalUrl': externalUrl,
+        'behaviorHints': {
+          if (bingeGroup != null) 'bingeGroup': bingeGroup,
+          if (filename != null) 'filename': filename,
+          if (requestHeaders.isNotEmpty) 'proxyHeaders': {'request': requestHeaders},
+        },
+      };
+
   factory StreamItem.fromJson(String addonName, Map<String, dynamic> m) {
     final hints = (m['behaviorHints'] as Map?) ?? const {};
     final headers = <String, String>{};
