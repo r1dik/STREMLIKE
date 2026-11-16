@@ -172,6 +172,17 @@ def current_user(
     return user
 
 
+def login_only(
+    creds: HTTPAuthorizationCredentials | None = Security(bearer),
+) -> None:
+    """Just the API key, no profile (for picking a profile / unlocking)."""
+    if creds is None or not secrets.compare_digest(creds.credentials, API_TOKEN):
+        raise HTTPException(status_code=401, detail="Invalid or missing token")
+
+
+LoginOnly = Annotated[None, Depends(login_only)]
+
+
 CurrentUser = Annotated[User, Depends(current_user)]
 # "movie", "series", or whatever type an addon uses (e.g. "anime")
 MediaType = Annotated[str, StringConstraints(min_length=1, max_length=16, pattern=r"^[a-z0-9_-]+$")]
@@ -1121,15 +1132,7 @@ def user_out(u: User) -> dict:
     }
 
 
-def login_only(
-    creds: HTTPAuthorizationCredentials | None = Security(bearer),
-) -> None:
-    """Just the API key, no profile (for picking a profile / unlocking)."""
-    if creds is None or not secrets.compare_digest(creds.credentials, API_TOKEN):
-        raise HTTPException(status_code=401, detail="Invalid or missing token")
 
-
-LoginOnly = Annotated[None, Depends(login_only)]
 
 
 class UserPatch(BaseModel):

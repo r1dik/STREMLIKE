@@ -1,9 +1,12 @@
 name: Publish server packages
 
+# Only after the tracker tests pass, so servers never auto-update to a
+# broken version.
 on:
-  push:
+  workflow_run:
+    workflows: ["Test tracker"]
+    types: [completed]
     branches: [main]
-    paths: ["tracker/**", "aiostreams/**", ".github/workflows/servers.yml"]
   workflow_dispatch:
 
 permissions:
@@ -11,9 +14,12 @@ permissions:
 
 jobs:
   publish:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Zip packages
         run: |
@@ -27,7 +33,7 @@ jobs:
           gh release delete server --yes --cleanup-tag || true
           gh release create server MediaTracker-Server.zip AIOStreams-Server.zip \
             --title "Server packages (tracker + AIOStreams)" \
-            --target ${{ github.sha }} --prerelease \
+            --target ${{ github.event.workflow_run.head_sha || github.sha }} --prerelease \
             --notes "$(cat <<'NOTES'
           Two self-hosted packages for a Windows PC/server with Docker Desktop. Extract one, then double-click **setup.bat**. The tracker then updates itself every few hours; AIOStreams updates when you run its setup.bat again.
 
