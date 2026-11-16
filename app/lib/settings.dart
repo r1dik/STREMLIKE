@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'addon_client.dart';
 import 'downloads.dart';
 import 'models.dart';
+import 'kids.dart';
 import 'profiles.dart';
 import 'stream_finder.dart';
 import 'stream_picker.dart';
@@ -101,7 +102,9 @@ class AppState extends ChangeNotifier {
     ..viaServer = (url) async {
       if (!usingServerBrain || !trackerFeatures.contains('addon-proxy')) return null;
       return tracker?.addonViaServer(url);
-    };
+    }
+    ..itemFilter = (item) =>
+        !kidsMode || KidsFilter.allows(item.genres, item.certification, level: activeProfile?.kidsLevel ?? 'young');
   final DownloadManager downloads = DownloadManager();
   List<Manifest> manifests = [];
   Map<String, String> addonErrors = {};
@@ -109,7 +112,31 @@ class AppState extends ChangeNotifier {
 
   TrackerClient? get tracker => trackerUrl.isEmpty || trackerToken.isEmpty
       ? null
-      : TrackerClient(trackerUrl, trackerToken, profileId: profileId);
+      : TrackerClient(trackerUrl, trackerToken, profileId: profileId, profileKey: profileKeys[profileId]);
+
+  /// Unlock keys for PIN profiles on this device (profile id -> key).
+  Map<int, String> profileKeys = {};
+
+  bool isUnlocked(Profile p) => !p.hasPin || (profileKeys[p.id]?.isNotEmpty ?? false);
+
+  Future<void> saveProfileKey(int id, String? key) async {
+    if (key == null || key.isEmpty) {
+      profileKeys.remove(id);
+    } else {
+      profileKeys[id] = key;
+    }
+    (await SharedPreferences.getInstance())
+        .setString('profileKeys', jsonEncode(profileKeys.map((k, v) => MapEntry('$k', v))));
+    final active = activeProfile;
+    lockedOut = active != null && !isUnlocked(active);
+    notifyListeners();
+  }
+
+  /// The profile on this device has a PIN this device hasn't unlocked.
+  bool lockedOut = false;
+
+  /// Kids profile active: only family-friendly titles show.
+  bool get kidsMode => activeProfile?.kids == true;
 
   bool get isConfigured => addonUrls.isNotEmpty;
 
@@ -137,6 +164,12 @@ class AppState extends ChangeNotifier {
     serverBrain = p.getBool('serverBrain') ?? true;
     trackerFeatures = p.getStringList('trackerFeatures') ?? const [];
     profileId = p.getInt('profileId') ?? 1;
+    try {
+      profileKeys = (jsonDecode(p.getString('profileKeys') ?? '{}') as Map)
+          .map((k, v) => MapEntry(int.parse('$k'), '$v'));
+    } catch (_) {
+      profileKeys = {};
+    }
     try {
       profiles = (jsonDecode(p.getString('profileList') ?? '[]') as List)
           .map((e) => Profile.fromJson(Map<String, dynamic>.from(e as Map)))
@@ -737,6 +770,9 @@ class AppState extends ChangeNotifier {
     profiles = [for (final u in list) Profile.fromJson(u)];
     (await SharedPreferences.getInstance())
         .setString('profileList', jsonEncode(profiles.map((p) => p.toJson()).toList()));
+    // This device's profile got a PIN somewhere else: ask who's watching.
+    final active = activeProfile;
+    lockedOut = active != null && !isUnlocked(active);
     if (activeProfile == null) {
       // This device's profile was removed: back to the main one.
       await switchProfile(profiles.first);
@@ -764,7 +800,11 @@ class AppState extends ChangeNotifier {
 
   /// Switch who's watching: their history, library and settings.
   Future<void> switchProfile(Profile p) async {
-    if (p.id == profileId && activeProfile != null) return;
+    lockedOut = false;
+    if (p.id == profileId && activeProfile != null) {
+      notifyListeners();
+      return;
+    }
     profileId = p.id;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt('profileId', profileId);
@@ -777,6 +817,28 @@ class AppState extends ChangeNotifier {
     lastWatched = {};
     await pullSettings(forSwitch: true);
     bumpHistory();
+    // Rows load again (kids profiles see fewer titles).
+    await reloadAddons();
+  }
+
+  /// Kids profile on/off. Turning it off may need the main profile's PIN.
+  Future<void> setKids(Profile p, bool kids, {String? level, String? mainPin}) async {
+    await tracker!.setKids(p.id, kids: kids, level: level, mainPin: mainPin);
+    await refreshProfiles();
+    await reloadAddons();
+  }
+
+  /// Set, change or remove a profile's PIN; this device stays unlocked.
+  Future<void> setPin(Profile p, String? pin, {String? currentPin}) async {
+    final key = await tracker!.setPin(p.id, pin, currentPin: currentPin);
+    await saveProfileKey(p.id, key);
+    await refreshProfiles();
+  }
+
+  /// Check a PIN and remember the unlock on this device.
+  Future<void> unlockProfile(Profile p, String pin) async {
+    final key = await tracker!.unlock(p.id, pin);
+    await saveProfileKey(p.id, key);
   }
 
   /// For a new profile: keep this device's addons and options, or start

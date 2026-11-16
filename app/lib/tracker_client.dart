@@ -12,12 +12,16 @@ class TrackerClient {
   /// Which profile's history/library/settings to use (1 = main).
   final int profileId;
 
-  TrackerClient(this.baseUrl, this.token, {this.profileId = 1});
+  /// Unlock key for a profile with a PIN.
+  final String? profileKey;
+
+  TrackerClient(this.baseUrl, this.token, {this.profileId = 1, this.profileKey});
 
   Map<String, String> get _headers => {
         'Authorization': 'Bearer $token',
         'Content-Type': 'application/json',
         if (profileId != 1) 'X-Profile': '$profileId',
+        if (profileKey != null && profileKey!.isNotEmpty) 'X-Profile-Key': profileKey!,
       };
 
   Uri _u(String path, [Map<String, String>? q]) =>
@@ -26,7 +30,7 @@ class TrackerClient {
   dynamic _decode(http.Response r) {
     if (r.statusCode == 404) return null;
     if (r.statusCode >= 400) {
-      throw Exception('Tracker error ${r.statusCode}: ${r.body}');
+      throw Exception(_detail(r));
     }
     return jsonDecode(utf8.decode(r.bodyBytes));
   }
@@ -237,6 +241,41 @@ class TrackerClient {
       Map<String, dynamic>.from(await _post('/users', {'name': name}) as Map);
 
   Future<void> renameProfile(int id, String name) => _patch('/users/$id', {'name': name});
+
+  /// Kids profile on/off and level. Turning it off may need the main
+  /// profile's PIN.
+  Future<void> setKids(int id, {required bool kids, String? level, String? mainPin}) => _patch('/users/$id', {
+        'kids': kids,
+        if (level != null) 'kids_level': level,
+        if (mainPin != null) 'main_pin': mainPin,
+      });
+
+  /// Set (pin) or remove (pin null) a profile's PIN. Returns the new key.
+  Future<String?> setPin(int id, String? pin, {String? currentPin}) async {
+    final r = await _http
+        .put(_u('/users/$id/pin'),
+            headers: _headers, body: jsonEncode({'pin': pin, if (currentPin != null) 'current_pin': currentPin}))
+        .timeout(const Duration(seconds: 15));
+    if (r.statusCode != 200) throw Exception(_detail(r));
+    return (jsonDecode(r.body) as Map)['key'] as String?;
+  }
+
+  /// Check a profile's PIN; returns the key to keep on this device.
+  Future<String> unlock(int id, String pin) async {
+    final r = await _http
+        .post(_u('/users/$id/unlock'), headers: _headers, body: jsonEncode({'pin': pin}))
+        .timeout(const Duration(seconds: 15));
+    if (r.statusCode != 200) throw Exception(_detail(r));
+    return '${(jsonDecode(r.body) as Map)['key'] ?? ''}';
+  }
+
+  static String _detail(http.Response r) {
+    try {
+      return '${(jsonDecode(r.body) as Map)['detail']}';
+    } catch (_) {
+      return 'Server returned ${r.statusCode}';
+    }
+  }
 
   Future<void> deleteProfile(int id) => _delete('/users/$id');
 

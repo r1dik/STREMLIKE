@@ -114,11 +114,12 @@ class NewEpisodeNotifier {
 
   void _syncBackground() {
     final on = app.notifyNewEpisodes && app.tracker != null && app.trackerFeatures.contains('alerts');
-    final key = '$on|${app.trackerUrl}|${app.trackerToken}|${app.profileId}';
+    final pk = app.profileKeys[app.profileId];
+    final key = '$on|${app.trackerUrl}|${app.trackerToken}|${app.profileId}|$pk';
     if (key == _bgKey) return;
     _bgKey = key;
     Device.backgroundAlerts(
-        enabled: on, url: app.trackerUrl, token: app.trackerToken, profile: app.profileId);
+        enabled: on, url: app.trackerUrl, token: app.trackerToken, profile: app.profileId, profileKey: pk);
   }
 
   /// payload: "ep|type|metaId|videoId"

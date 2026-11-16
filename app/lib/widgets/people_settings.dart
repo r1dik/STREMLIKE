@@ -100,6 +100,51 @@ class _PeopleSettingsState extends State<PeopleSettings> {
     }
   }
 
+  Future<void> _menu(Profile p, String v) async {
+    try {
+      switch (v) {
+        case 'rename':
+          await _rename(p);
+        case 'delete':
+          await _delete(p);
+        case 'pin':
+          String? current;
+          if (p.hasPin) {
+            current = await askPin(context, 'Current PIN for ${p.name}');
+            if (current == null) return;
+          }
+          if (!mounted) return;
+          final pin = await askPin(context, 'New PIN for ${p.name} (4 to 8 digits)');
+          if (pin == null) return;
+          await app.setPin(p, pin, currentPin: current);
+          _snack('PIN set. This device stays unlocked.');
+        case 'nopin':
+          final current = await askPin(context, 'Current PIN for ${p.name}');
+          if (current == null) return;
+          await app.setPin(p, null, currentPin: current);
+          _snack('PIN removed');
+        case 'kids':
+          if (p.kids) {
+            final main = app.profiles.where((x) => x.isMain).firstOrNull;
+            String? mainPin;
+            if (main != null && main.hasPin) {
+              mainPin = await askPin(context, 'PIN of ${main.name} (the main profile)');
+              if (mainPin == null) return;
+            }
+            await app.setKids(p, false, mainPin: mainPin);
+          } else {
+            await app.setKids(p, true);
+            _snack('${p.name} now only sees family-friendly titles. Add a PIN to the other profiles '
+                'so it stays that way.');
+          }
+        case 'level':
+          await app.setKids(p, true, level: p.kidsLevel == 'older' ? 'young' : 'older');
+      }
+    } catch (e) {
+      _snack('$e'.replaceFirst('Exception: ', ''));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
@@ -122,18 +167,33 @@ class _PeopleSettingsState extends State<PeopleSettings> {
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: CircleAvatar(child: Text(p.initial)),
-            title: Text(p.name),
-            subtitle: p.id == state.profileId ? const Text('Watching now') : null,
+            title: Row(children: [
+              Flexible(child: Text(p.name, overflow: TextOverflow.ellipsis)),
+              if (p.hasPin) const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.lock, size: 16)),
+              if (p.kids) const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.child_care, size: 16)),
+            ]),
+            subtitle: Text([
+              if (p.id == state.profileId) 'Watching now',
+              if (p.kids) 'Kids (${p.kidsLevel == 'older' ? 'older kids' : 'young kids'})',
+            ].join('  ·  ')),
             trailing: Row(mainAxisSize: MainAxisSize.min, children: [
               if (p.id != state.profileId)
                 TextButton(onPressed: () => switchToProfile(context, p), child: const Text('Switch')),
-              IconButton(tooltip: 'Rename', icon: const Icon(Icons.edit_outlined), onPressed: () => _rename(p)),
-              if (!p.isMain && p.id != state.profileId)
-                IconButton(
-                  tooltip: 'Delete',
-                  icon: const Icon(Icons.delete_outline),
-                  onPressed: () => _delete(p),
-                ),
+              PopupMenuButton<String>(
+                tooltip: 'More',
+                onSelected: (v) => _menu(p, v),
+                itemBuilder: (_) => [
+                  const PopupMenuItem(value: 'rename', child: Text('Rename')),
+                  PopupMenuItem(value: 'pin', child: Text(p.hasPin ? 'Change PIN' : 'Add a PIN')),
+                  if (p.hasPin) const PopupMenuItem(value: 'nopin', child: Text('Remove PIN')),
+                  PopupMenuItem(value: 'kids', child: Text(p.kids ? 'Make it a normal profile' : 'Make it a kids profile')),
+                  if (p.kids)
+                    PopupMenuItem(
+                        value: 'level',
+                        child: Text(p.kidsLevel == 'older' ? 'Kids: young kids only' : 'Kids: allow older kids (PG)')),
+                  if (!p.isMain && p.id != state.profileId) const PopupMenuItem(value: 'delete', child: Text('Delete')),
+                ],
+              ),
             ]),
           ),
         OutlinedButton.icon(
@@ -154,9 +214,48 @@ class _PeopleSettingsState extends State<PeopleSettings> {
 }
 
 /// Switch profile, and for someone new, ask how to set them up.
+/// Asks for a PIN (digits only). Null if cancelled.
+Future<String?> askPin(BuildContext context, String title, {String? error}) {
+  final c = TextEditingController();
+  return showDialog<String>(
+    context: context,
+    builder: (d) => AlertDialog(
+      title: Text(title),
+      content: TextField(
+        controller: c,
+        autofocus: true,
+        obscureText: true,
+        keyboardType: TextInputType.number,
+        maxLength: 8,
+        decoration: InputDecoration(labelText: 'PIN', errorText: error, border: const OutlineInputBorder()),
+        onSubmitted: (v) => Navigator.pop(d, v.trim()),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(d, c.text.trim()), child: const Text('OK')),
+      ],
+    ),
+  );
+}
+
 Future<void> switchToProfile(BuildContext context, Profile p) async {
   final app = context.read<AppState>();
   final messenger = ScaffoldMessenger.of(context);
+  // A PIN profile this device hasn't unlocked yet.
+  if (!app.isUnlocked(p)) {
+    String? error;
+    while (true) {
+      final pin = await askPin(context, 'PIN for ${p.name}', error: error);
+      if (pin == null || !context.mounted) return;
+      try {
+        await app.unlockProfile(p, pin);
+        break;
+      } catch (e) {
+        error = '$e'.replaceFirst('Exception: ', '');
+      }
+      if (!context.mounted) return;
+    }
+  }
   await app.switchProfile(p);
   if (!context.mounted) return;
   if (app.newProfileNeedsSettings) {
@@ -194,9 +293,13 @@ Future<void> showWhoIsWatching(BuildContext context) async {
             child: Padding(
               padding: const EdgeInsets.all(8),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-                CircleAvatar(radius: 40, child: Text(p.initial, style: const TextStyle(fontSize: 32))),
+                Stack(clipBehavior: Clip.none, children: [
+                  CircleAvatar(radius: 40, child: Text(p.initial, style: const TextStyle(fontSize: 32))),
+                  if (p.hasPin)
+                    const Positioned(right: -2, bottom: -2, child: Icon(Icons.lock, size: 20)),
+                ]),
                 const SizedBox(height: 8),
-                Text(p.name),
+                Text(p.kids ? '${p.name} (kids)' : p.name),
               ]),
             ),
           ),

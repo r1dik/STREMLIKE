@@ -37,6 +37,9 @@ class AddonClient {
   /// server, which caches them. Falls back to asking the addon directly.
   Future<Map<String, dynamic>?> Function(String url)? viaServer;
 
+  /// Hides titles from every row, search and list (kids profiles).
+  bool Function(MetaPreview item)? itemFilter;
+
   Future<Map<String, dynamic>> _getJson(String url) async {
     final proxy = viaServer;
     if (proxy != null && !url.contains('/stream/')) {
@@ -87,10 +90,11 @@ class AddonClient {
     if (genre != null) extra['genre'] = genre;
     if (skip > 0) extra['skip'] = '$skip';
     final j = await _getJson(_resourceUrl(m, 'catalog', c.type, c.id, extra));
-    return (j['metas'] as List? ?? const [])
+    final items = (j['metas'] as List? ?? const [])
         .whereType<Map<String, dynamic>>()
-        .map(MetaPreview.fromJson)
-        .toList();
+        .map(MetaPreview.fromJson);
+    final keep = itemFilter;
+    return (keep == null ? items : items.where(keep)).toList();
   }
 
   /// First addon (in your list order) that returns meta for this id wins.

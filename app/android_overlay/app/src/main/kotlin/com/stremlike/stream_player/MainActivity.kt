@@ -60,6 +60,7 @@ class MainActivity : FlutterActivity() {
                             call.argument<String>("url") ?: "",
                             call.argument<String>("token") ?: "",
                             call.argument<Int>("profile") ?: 1,
+                            call.argument<String>("key") ?: "",
                         )
                         if (call.argument<Boolean>("enabled") == true) AlertsJobService.checkSoon(this)
                         result.success(true)

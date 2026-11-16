@@ -12,6 +12,7 @@ import 'collection_screen.dart';
 import '../nav.dart';
 import '../trailer.dart';
 import '../device.dart';
+import '../kids.dart';
 import '../remote.dart';
 import '../settings.dart';
 
@@ -462,6 +463,16 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
           final meta = snap.data;
           if (meta == null) {
             return const Center(child: Text('None of your addons have details for this title.'));
+          }
+          if (app.kidsMode &&
+              !KidsFilter.allows(meta.genres, meta.certification, level: app.activeProfile?.kidsLevel ?? 'young')) {
+            return const Center(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.child_care, size: 48),
+                SizedBox(height: 12),
+                Text('This isn\'t available on a kids profile.'),
+              ]),
+            );
           }
           return _content(meta);
         },

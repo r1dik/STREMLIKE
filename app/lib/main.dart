@@ -111,6 +111,7 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> {
   int _index = 0;
   NewEpisodeNotifier? _notifier;
+  bool _askingLock = false;
   RemoteReceiver? _remote;
 
   @override
@@ -136,6 +137,14 @@ class _ShellState extends State<Shell> {
     if (Updater.supported && app.autoCheckUpdates) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _checkForUpdate(app));
     }
+    // Locked profile (PIN set on another device): pick or unlock first.
+    void checkLock() {
+      if (app.lockedOut && !_askingLock && mounted) {
+        _askingLock = true;
+        showWhoIsWatching(context).whenComplete(() => _askingLock = false);
+      }
+    }
+    app.addListener(checkLock);
     if (app.profiles.length > 1 && app.askWhoOnStart) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) showWhoIsWatching(context);

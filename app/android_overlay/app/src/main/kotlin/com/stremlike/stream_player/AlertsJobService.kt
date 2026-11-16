@@ -75,7 +75,7 @@ class AlertsJobService : JobService() {
         private const val PREFS = "alerts"
 
         /** Saves where to ask, and turns the background check on or off. */
-        fun configure(ctx: Context, enabled: Boolean, url: String, token: String, profile: Int) {
+        fun configure(ctx: Context, enabled: Boolean, url: String, token: String, profile: Int, key: String) {
             val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val changed = p.getString("url", "") != url || p.getInt("profile", 1) != profile
             val e = p.edit()
@@ -83,6 +83,7 @@ class AlertsJobService : JobService() {
                 .putString("url", url.trimEnd('/'))
                 .putString("token", token)
                 .putInt("profile", profile)
+                .putString("key", key)
             // Different server or profile: start fresh without a flood of alerts.
             if (changed) e.remove("seen").putBoolean("initialized", false)
             e.apply()
@@ -127,6 +128,8 @@ class AlertsJobService : JobService() {
             conn.readTimeout = 60_000
             conn.setRequestProperty("Authorization", "Bearer $token")
             if (profile != 1) conn.setRequestProperty("X-Profile", profile.toString())
+            val key = p.getString("key", "") ?: ""
+            if (key.isNotEmpty()) conn.setRequestProperty("X-Profile-Key", key)
             val eps: JSONArray
             try {
                 if (conn.responseCode != 200) return

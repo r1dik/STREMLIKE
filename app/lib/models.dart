@@ -1,3 +1,5 @@
+import 'kids.dart';
+
 // Data types for the Stremio addon protocol.
 // Spec: https://github.com/Stremio/stremio-addon-sdk/tree/master/docs/api
 
@@ -120,7 +122,10 @@ class MetaPreview {
   final String name;
   final String? poster;
   final String? releaseInfo;
-  MetaPreview(this.id, this.type, this.name, this.poster, this.releaseInfo);
+  final List<String> genres;
+  final String? certification;
+  MetaPreview(this.id, this.type, this.name, this.poster, this.releaseInfo,
+      {this.genres = const [], this.certification});
 
   factory MetaPreview.fromJson(Map<String, dynamic> m) => MetaPreview(
         '${m['id']}',
@@ -128,7 +133,16 @@ class MetaPreview {
         (m['name'] as String?) ?? '',
         m['poster'] as String?,
         m['releaseInfo']?.toString(),
+        genres: _genres(m),
+        certification: KidsFilter.certificationOf(m),
       );
+}
+
+List<String> _genres(Map<String, dynamic> m) {
+  final g = m['genres'] ?? m['genre'];
+  if (g is List) return [for (final x in g) '$x'];
+  if (g is String && g.isNotEmpty) return g.split(',').map((e) => e.trim()).toList();
+  return const [];
 }
 
 class Episode {
@@ -203,7 +217,11 @@ class MetaDetail {
     this.trailers = const [],
     this.cast = const [],
     this.ids = const {},
+    this.certification,
   });
+
+  /// Age rating, when the addon gives one.
+  final String? certification;
 
   factory MetaDetail.fromJson(Map<String, dynamic> m) {
     final videos = (m['videos'] as List? ?? const [])
@@ -262,6 +280,7 @@ class MetaDetail {
     if (m['moviedb_id'] != null) ids.putIfAbsent('tmdb', () => '${m['moviedb_id']}');
 
     return MetaDetail(
+      certification: KidsFilter.certificationOf(m),
       trailers: trailers,
       cast: cast,
       ids: ids,

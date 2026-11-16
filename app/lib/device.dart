@@ -101,7 +101,11 @@ class Device {
   /// New-episode alerts while the app is closed (Android checks your server
   /// every few hours).
   static Future<void> backgroundAlerts(
-      {required bool enabled, required String url, required String token, required int profile}) async {
+      {required bool enabled,
+      required String url,
+      required String token,
+      required int profile,
+      String? profileKey}) async {
     if (!android) return;
     try {
       await _ch.invokeMethod('backgroundAlerts', {
@@ -109,6 +113,7 @@ class Device {
         'url': url,
         'token': token,
         'profile': profile,
+        'key': profileKey ?? '',
       });
     } catch (_) {}
   }
