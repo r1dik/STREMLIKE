@@ -313,13 +313,21 @@ class TrackerClient {
   Future<void> removeFromLibrary(String metaId) =>
       _delete('/library/${Uri.encodeComponent(metaId)}');
 
-  Future<Map<String, dynamic>> skips(String metaId, int? season) async =>
-      Map<String, dynamic>.from(await _get('/skips/${Uri.encodeComponent(metaId)}',
-              season == null ? null : {'season': '$season'}) as Map? ??
+  Future<Map<String, dynamic>> skips(String metaId, int? season, {int? episode}) async =>
+      Map<String, dynamic>.from(await _get('/skips/${Uri.encodeComponent(metaId)}', {
+            if (season != null) 'season': '$season',
+            if (season != null && episode != null) 'episode': '$episode',
+          }) as Map? ??
           {});
 
+  /// With [episode] the time is for that one episode only.
   Future<void> saveSkip(String metaId,
-          {required String kind, int? season, required double start, double? end}) =>
-      _put('/skips/${Uri.encodeComponent(metaId)}',
-          {'kind': kind, 'season': season, 'start': start, 'end': end});
+          {required String kind, int? season, int? episode, required double start, double? end}) =>
+      _put('/skips/${Uri.encodeComponent(metaId)}', {
+        'kind': kind,
+        'season': season,
+        if (season != null && episode != null) 'episode': episode,
+        'start': start,
+        'end': end,
+      });
 }

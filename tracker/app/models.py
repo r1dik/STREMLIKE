@@ -84,7 +84,8 @@ class SkipSegment(Base):
     """Intro/outro times marked in the player. Shared by everyone.
 
     season=None means "every episode of this title"; a season number applies
-    to that season. Used when the online skip databases have nothing.
+    to that season. With an episode number it's for that one episode (recaps
+    and cold opens make the intro move around from episode to episode).
     """
 
     __tablename__ = "skips"
@@ -92,6 +93,7 @@ class SkipSegment(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     meta_id: Mapped[str] = mapped_column(String(64), index=True)
     season: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    episode: Mapped[int | None] = mapped_column(Integer, nullable=True)
     kind: Mapped[str] = mapped_column(String(16))  # "intro" | "outro"
     start: Mapped[float] = mapped_column(Float)  # seconds
     end: Mapped[float | None] = mapped_column(Float, nullable=True)  # None = until end of video

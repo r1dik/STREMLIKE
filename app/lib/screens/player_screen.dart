@@ -17,6 +17,7 @@ import '../settings.dart';
 import '../skip_service.dart';
 import '../stream_finder.dart';
 import '../stream_picker.dart';
+import '../tracker_client.dart';
 import '../watch_sync.dart';
 import '../device.dart';
 import '../party.dart';
@@ -830,7 +831,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       ]) {
         if (seg != null && seg.contains(_pos, _dur)) {
           final end = seg.end ?? _dur;
-          if (kind == 'intro' && app.autoSkipIntro && !_autoSkipped.contains(kind)) {
+          if (kind == 'intro' && app.autoSkipIntro && !seg.guess && !_autoSkipped.contains(kind)) {
             _autoSkipped.add(kind);
             player.seek(Duration(milliseconds: (end * 1000).round()));
             _showToast('Skipped intro');
@@ -1492,6 +1493,16 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     return parts.isEmpty ? 'Track $id' : parts.join(' - ');
   }
 
+  /// Saves a mark for this episode, plus a season-wide copy that other
+  /// episodes fall back on when they have no time of their own.
+  Future<void> _saveMark(TrackerClient t, ({String metaId, int? season, int? episode}) ids, String kind,
+      double start, double? end) async {
+    if (ids.season != null && ids.episode != null) {
+      await t.saveSkip(ids.metaId, kind: kind, season: ids.season, episode: ids.episode, start: start, end: end);
+    }
+    await t.saveSkip(ids.metaId, kind: kind, season: ids.season, start: start, end: end);
+  }
+
   Future<void> _showMarkSkip(BuildContext ctx) async {
     final t = app.tracker;
     if (t == null) {
@@ -1524,7 +1535,8 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
           if (isSeries)
             const Padding(
               padding: EdgeInsets.fromLTRB(24, 12, 24, 0),
-              child: Text('Saved for every episode of this season.',
+              child: Text('Saved for this episode, and used on other episodes of this '
+                  'season until they have their own time.',
                   style: TextStyle(fontSize: 12)),
             ),
         ],
@@ -1543,7 +1555,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
             _showToast('The end has to be after the start');
             return;
           }
-          await t.saveSkip(ids.metaId, kind: 'intro', season: ids.season, start: start, end: now);
+          await _saveMark(t, ids, 'intro', start, now);
           _skips = (_skips ?? SkipTimes())..intro = Segment(start, now, 'you');
           _markedIntroStart = null;
           _showToast('Intro saved');
@@ -1554,7 +1566,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
             if (m != null) _showToast(m);
           });
         case 'outro':
-          await t.saveSkip(ids.metaId, kind: 'outro', season: ids.season, start: now);
+          await _saveMark(t, ids, 'outro', now, null);
           _skips = (_skips ?? SkipTimes())..outro = Segment(now, null, 'you');
           _showToast('Credits saved');
           SkipDbShare.submit(

@@ -73,6 +73,21 @@ def test_flow():
         assert c.put("/skips/tt0903747", headers=H, json={"kind": "outro", "start": 50, "end": 40}).status_code == 422
         c.delete(f"/skips/{s2['id']}", headers=H)
         assert c.get("/skips/tt0903747?season=2", headers=H).json()["intro"]["start"] == 30
+        # One episode with a longer recap: only that episode moves.
+        c.put("/skips/tt0903747", headers=H, json={"kind": "intro", "season": 3, "start": 40, "end": 70})
+        c.put("/skips/tt0903747", headers=H,
+              json={"kind": "intro", "season": 3, "episode": 5, "start": 150, "end": 180})
+        e5 = c.get("/skips/tt0903747?season=3&episode=5", headers=H).json()["intro"]
+        assert (e5["start"], e5["scope"]) == (150, "episode")
+        e6 = c.get("/skips/tt0903747?season=3&episode=6", headers=H).json()["intro"]
+        assert (e6["start"], e6["scope"]) == (40, "season")
+        assert c.get("/skips/tt0903747?season=3", headers=H).json()["intro"]["start"] == 40
+        # Same episode saved again replaces it.
+        c.put("/skips/tt0903747", headers=H,
+              json={"kind": "intro", "season": 3, "episode": 5, "start": 151, "end": 181})
+        assert c.get("/skips/tt0903747?season=3&episode=5", headers=H).json()["intro"]["start"] == 151
+        assert c.put("/skips/tt0903747", headers=H,
+                     json={"kind": "intro", "episode": 2, "start": 1, "end": 5}).status_code == 422
 
         # Settings sync
         assert c.get("/settings/app", headers=H).status_code == 404

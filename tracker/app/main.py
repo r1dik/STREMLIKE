@@ -54,6 +54,7 @@ _NEW_COLUMNS = [
     ("user_library", "completed_at", "TIMESTAMP WITH TIME ZONE"),
     ("user_library", "returned_at", "TIMESTAMP WITH TIME ZONE"),
     ("user_library", "note", "VARCHAR(256)"),
+    ("skips", "episode", "INTEGER"),
 ]
 
 
@@ -474,44 +475,74 @@ def next_up(user: CurrentUser, limit: int = Query(20, ge=1, le=100), db: Session
 class SkipIn(BaseModel):
     kind: Literal["intro", "outro"]
     season: int | None = None
+    episode: int | None = None
     start: float = Field(..., ge=0)
     end: float | None = Field(None, ge=0)
 
 
 def skip_out(s: SkipSegment) -> dict:
-    return {"id": s.id, "meta_id": s.meta_id, "season": s.season, "kind": s.kind, "start": s.start, "end": s.end}
+    return {
+        "id": s.id,
+        "meta_id": s.meta_id,
+        "season": s.season,
+        "episode": s.episode,
+        "scope": "episode" if s.episode is not None else ("season" if s.season is not None else "show"),
+        "kind": s.kind,
+        "start": s.start,
+        "end": s.end,
+    }
 
 
 @app.get("/skips/{meta_id}")
-def get_skips(meta_id: str, user: CurrentUser, season: int | None = None, db: Session = Depends(get_db)):
+def get_skips(
+    meta_id: str, user: CurrentUser, season: int | None = None, episode: int | None = None,
+    db: Session = Depends(get_db),
+):
     """Your saved intro/outro times for a title.
 
-    With ?season=N, a season-specific entry wins over a whole-title one.
+    The most specific mark wins: this episode, then this season, then the
+    whole title. Each comes back with "scope" so the app knows how sure it is.
     """
     rows = db.scalars(select(SkipSegment).where(SkipSegment.meta_id == meta_id)).all()
-    best: dict[str, SkipSegment] = {}
+
+    def rank(s: SkipSegment) -> int | None:
+        if s.episode is not None:
+            return 3 if (s.season == season and s.episode == episode and episode is not None) else None
+        if s.season is not None:
+            return 2 if s.season == season else None
+        return 1
+
+    best: dict[str, tuple[int, SkipSegment]] = {}
     for s in rows:
-        if s.season is not None and s.season != season:
+        r = rank(s)
+        if r is None:
             continue
         cur = best.get(s.kind)
-        if cur is None or (cur.season is None and s.season is not None):
-            best[s.kind] = s
-    return {k: skip_out(v) for k, v in best.items()}
+        if cur is None or r > cur[0]:
+            best[s.kind] = (r, s)
+    return {k: skip_out(v) for k, (_, v) in best.items()}
 
 
 @app.put("/skips/{meta_id}")
 def save_skip(meta_id: str, body: SkipIn, user: CurrentUser, db: Session = Depends(get_db)):
-    """Save (or replace) an intro/outro for a title or one season of it."""
+    """Save (or replace) an intro/outro for a title, a season or one episode."""
     if body.end is not None and body.end <= body.start:
         raise HTTPException(422, "end must be after start")
+    if body.episode is not None and body.season is None:
+        raise HTTPException(422, "an episode needs a season")
+
+    def same(col, v):
+        return col.is_(None) if v is None else col == v
+
     existing = db.scalars(
         select(SkipSegment).where(
             SkipSegment.meta_id == meta_id,
             SkipSegment.kind == body.kind,
-            SkipSegment.season.is_(None) if body.season is None else SkipSegment.season == body.season,
+            same(SkipSegment.season, body.season),
+            same(SkipSegment.episode, body.episode),
         )
     ).first()
-    s = existing or SkipSegment(meta_id=meta_id, kind=body.kind, season=body.season)
+    s = existing or SkipSegment(meta_id=meta_id, kind=body.kind, season=body.season, episode=body.episode)
     s.start, s.end, s.updated_at = body.start, body.end, utcnow()
     db.add(s)
     db.commit()

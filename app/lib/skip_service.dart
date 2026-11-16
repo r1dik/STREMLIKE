@@ -10,6 +10,11 @@ class Segment {
   final String source;
   const Segment(this.start, this.end, this.source);
 
+  /// A time saved for the whole season / show and used on an episode that
+  /// has nothing better. Recaps and cold opens can move the intro, so it's
+  /// only offered as a button, never skipped automatically.
+  bool get guess => source == 'your season mark';
+
   bool contains(double t, double duration) =>
       t >= start && t < (end ?? duration) - 0.5;
 }
@@ -22,9 +27,11 @@ class SkipTimes {
 }
 
 /// Finds intro / recap / outro times from (in order):
-///   1. times you marked yourself (saved in your tracker)
-///   2. SkipDB and IntroDB for IMDb ids (TV and movies)
-///   3. AniSkip for anime ids (mal:, kitsu:, anilist:)
+///   1. times you marked yourself for this exact episode
+///   2. SkipDB and IntroDB for IMDb ids (TV and movies), per episode
+///   3. AniSkip for anime ids (mal:, kitsu:, anilist:), per episode
+///   4. times you marked for the whole season or show (a fallback: the intro
+///      often moves when an episode has a longer recap or cold open)
 class SkipService {
   static final http.Client _http = http.Client();
   static const _timeout = Duration(seconds: 6);
@@ -61,18 +68,19 @@ class SkipService {
       }
     }
 
-    // 1. Your own saved times win.
-    if (tracker != null) {
-      try {
-        final mine = await tracker.skips(metaId, season);
-        for (final kind in ['intro', 'outro']) {
-          final m = mine[kind];
-          if (m is Map) {
-            fill(kind, Segment((m['start'] as num).toDouble(),
-                (m['end'] as num?)?.toDouble(), 'you'));
-          }
-        }
-      } catch (_) {}
+    // Your own saved times: this episode's win; season-wide ones wait.
+    Map<String, dynamic> mine = const {};
+    final mineF = tracker == null
+        ? Future.value(<String, dynamic>{})
+        : tracker
+            .skips(metaId, season, episode: episode)
+            .catchError((_) => <String, dynamic>{});
+    Segment? markOf(String kind) {
+      final m = mine[kind];
+      if (m is! Map || m['start'] is! num) return null;
+      final exact = m['scope'] == 'episode' || type == 'movie';
+      return Segment((m['start'] as num).toDouble(), (m['end'] as num?)?.toDouble(),
+          exact ? 'you' : 'your season mark');
     }
 
     // Queried in parallel, applied in priority order (first value wins).
@@ -93,8 +101,17 @@ class SkipService {
       lookups.add(safe(_aniSkip(anime.group(1)!, anime.group(2)!, episode, duration)));
     }
 
+    mine = await mineF;
+    for (final kind in ['intro', 'outro']) {
+      final m = markOf(kind);
+      if (m != null && !m.guess) fill(kind, m);
+    }
     for (final r in await Future.wait(lookups)) {
       r.forEach(fill);
+    }
+    for (final kind in ['intro', 'outro']) {
+      final m = markOf(kind);
+      if (m != null && m.guess) fill(kind, m);
     }
     return out;
   }
