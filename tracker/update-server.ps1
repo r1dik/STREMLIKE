@@ -67,6 +67,9 @@ try {
     # New files in; .env, data and logs are never in the package so they stay.
     Copy-Item -Path (Join-Path $files "*") -Destination $dir -Recurse -Force
 
+    # Keep the Wake-on-LAN details current (network card may have changed).
+    try { & (Join-Path $dir "host-info.ps1") -Quiet } catch {}
+
     if ((Invoke-Docker "compose" "up" "-d" "--build") -ne 0) {
         throw "Restart failed: $($script:dockerOut | Select-Object -Last 5 | Out-String)"
     }

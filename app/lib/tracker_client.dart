@@ -195,6 +195,12 @@ class TrackerClient {
     return r is Map ? Map<String, dynamic>.from(r) : null;
   }
 
+  /// Network details for waking the server (Wake-on-LAN).
+  Future<Map<String, dynamic>?> serverInfo() async {
+    final r = await _get('/server-info');
+    return r is Map ? Map<String, dynamic>.from(r) : null;
+  }
+
   // ---------------- Play on TV ----------------
 
   /// Check in; returns commands waiting for this device.

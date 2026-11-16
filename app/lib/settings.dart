@@ -132,6 +132,23 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Remembered while the server is up, so the app can wake it later.
+  String wakeMac = '', wakeBroadcast = '', wakeLanIp = '';
+
+  Future<void> _rememberWakeInfo(TrackerClient t) async {
+    try {
+      final i = await t.serverInfo();
+      if (i == null || '${i['mac'] ?? ''}'.isEmpty) return;
+      wakeMac = '${i['mac']}';
+      wakeBroadcast = '${i['broadcast'] ?? ''}';
+      wakeLanIp = '${i['lan_ip'] ?? ''}';
+      final p = await SharedPreferences.getInstance();
+      await p.setString('wakeMac', wakeMac);
+      await p.setString('wakeBroadcast', wakeBroadcast);
+      await p.setString('wakeLanIp', wakeLanIp);
+    } catch (_) {}
+  }
+
   /// The profile on this device has a PIN this device hasn't unlocked.
   bool lockedOut = false;
 
@@ -163,6 +180,9 @@ class AppState extends ChangeNotifier {
     syncSettings = p.getBool(_kSyncOn) ?? true;
     serverBrain = p.getBool('serverBrain') ?? true;
     trackerFeatures = p.getStringList('trackerFeatures') ?? const [];
+    wakeMac = p.getString('wakeMac') ?? '';
+    wakeBroadcast = p.getString('wakeBroadcast') ?? '';
+    wakeLanIp = p.getString('wakeLanIp') ?? '';
     profileId = p.getInt('profileId') ?? 1;
     try {
       profileKeys = (jsonDecode(p.getString('profileKeys') ?? '{}') as Map)
@@ -758,6 +778,7 @@ class AppState extends ChangeNotifier {
     if (t == null) return;
     try {
       trackerFeatures = await t.features();
+      if (trackerFeatures.contains('wake')) _rememberWakeInfo(t);
       (await SharedPreferences.getInstance()).setStringList('trackerFeatures', trackerFeatures);
     } catch (_) {}
     List<Map<String, dynamic>> list;

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../nav.dart';
 import '../settings.dart';
+import '../wake.dart';
 import '../widgets/media_menu.dart';
 import '../widgets/poster.dart';
 
@@ -109,7 +110,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           future: _items,
           builder: (context, snap) {
             if (snap.hasError) {
-              return Center(child: Text('Tracker unreachable: ${snap.error}'));
+              return ServerDownCard(error: '${snap.error}'.replaceFirst('Exception: ', ''), onRetry: () => context.read<AppState>().bumpHistory());
             }
             if (!snap.hasData) return const Center(child: CircularProgressIndicator());
             if (snap.data!.isEmpty) {

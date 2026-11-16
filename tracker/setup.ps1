@@ -99,6 +99,9 @@ if (-not $line) {
 }
 Say "[ok] Using port $port (change TRACKER_PORT in .env if you need another)" "Green"
 
+# --- 3c. Wake-on-LAN details (so the app can wake this computer) --------
+& (Join-Path $PSScriptRoot "host-info.ps1")
+
 # --- 4. Build and start --------------------------------------------------
 Say "Building and starting the tracker (first time takes a few minutes)..." "Yellow"
 $ErrorActionPreference = "Continue"   # docker prints progress on stderr; don't treat it as failure

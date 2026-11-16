@@ -69,6 +69,14 @@ run `setup.bat`. The app shows the last backup in Settings.
 To go back to a backup, run **restore-backup.bat** and pick one. Anything
 recorded after that backup is lost.
 
+## Wake my server
+
+`setup.bat` saves this computer's network card (`SERVER_MAC`, `SERVER_LAN_IP`,
+`SERVER_BROADCAST` in `.env`) and turns on "wake on magic packet" for it. When the
+app can't reach the server it shows **Wake my server**, which sends a Wake-on-LAN
+packet. It works from your home network; the server also needs Wake-on-LAN on in
+its BIOS/UEFI if it's fully shut down rather than asleep.
+
 ## Automatic server updates
 
 `setup.bat` adds a Windows scheduled task ("Media Tracker updates") that runs

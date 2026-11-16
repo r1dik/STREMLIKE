@@ -7,6 +7,7 @@ import '../new_episodes.dart';
 import '../anilist.dart' show extraHomeRow;
 import '../nav.dart';
 import '../settings.dart';
+import '../wake.dart';
 import '../widgets/media_menu.dart';
 import '../widgets/poster.dart';
 import '../widgets/random_pick.dart';
@@ -246,8 +247,10 @@ class _HomeScreenState extends State<HomeScreen> {
         initialData: _continueData,
         builder: (context, snap) {
           if (snap.hasError) {
-            return const PosterRow(
-                title: 'Continue Watching', error: 'Tracker unreachable', children: []);
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: ServerDownCard(compact: true, onRetry: () => context.read<AppState>().bumpHistory()),
+            );
           }
           if (snap.hasData && snap.data!.isEmpty) return const SizedBox();
           return PosterRow(

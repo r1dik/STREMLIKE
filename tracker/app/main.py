@@ -272,7 +272,7 @@ def find_progress(db: Session, uid: int, video_id: str) -> Progress | None:
 
 @app.get("/health")
 def health():
-    features = ["profiles", "brain", "addon-proxy", "remote", "alerts", "backups"]
+    features = ["profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake"]
     if GITHUB_TOKEN:
         features.append("updates")
     return {"ok": True, "features": features}
@@ -798,6 +798,16 @@ async def new_episodes(user: CurrentUser, days: Annotated[int, Query(ge=1, le=60
 
     found = await asyncio.gather(*(one(m, t) for m, t in shows.items()))
     return sorted((e for lst in found for e in lst), key=lambda e: e["released"], reverse=True)
+
+
+@app.get("/server-info")
+def server_info(_: LoginOnly):
+    """Details devices keep so they can wake this computer when it's asleep."""
+    return {
+        "mac": os.environ.get("SERVER_MAC", "").strip(),
+        "lan_ip": os.environ.get("SERVER_LAN_IP", "").strip(),
+        "broadcast": os.environ.get("SERVER_BROADCAST", "").strip(),
+    }
 
 
 @app.get("/backups/status")
