@@ -87,29 +87,30 @@ class _PosterCardState extends State<PosterCard> {
     final small = widget.width < 130;
     final fs = small ? 10.0 : 11.0;
     final style = TextStyle(fontSize: fs, fontWeight: FontWeight.w600, color: Colors.white, height: 1.1);
-    // Anime: AniList instead of IMDb (fits the poster, and it's the score anime fans use).
-    final showImdb = r.imdb != null && r.anilist == null;
+    // Each score is its own chunk so they wrap onto a second line on narrow posters.
     final parts = <Widget>[
-      if (showImdb) ...[
-        Icon(Icons.star_rounded, size: fs + 2, color: const Color(0xFFF5C518)),
-        const SizedBox(width: 2),
-        Text(r.imdb!, style: style),
-      ],
-      if (r.anilist != null) ...[
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 2),
-          decoration: BoxDecoration(color: const Color(0xFF02A9FF), borderRadius: BorderRadius.circular(3)),
-          child: Text('AL', style: style.copyWith(fontSize: fs - 2, fontWeight: FontWeight.w800)),
-        ),
-        const SizedBox(width: 3),
-        Text('${r.anilist}%', style: style),
-      ],
-      if (r.rt != null) ...[
-        if (showImdb || r.anilist != null) const SizedBox(width: 6),
-        Text(r.rt! >= 60 ? '🍅' : '🤢', style: TextStyle(fontSize: fs, height: 1.1)),
-        const SizedBox(width: 2),
-        Text('${r.rt}%', style: style),
-      ],
+      if (r.imdb != null)
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.star_rounded, size: fs + 2, color: const Color(0xFFF5C518)),
+          const SizedBox(width: 2),
+          Text(r.imdb!, style: style),
+        ]),
+      if (r.anilist != null)
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            decoration: BoxDecoration(color: const Color(0xFF02A9FF), borderRadius: BorderRadius.circular(3)),
+            child: Text('AL', style: style.copyWith(fontSize: fs - 2, fontWeight: FontWeight.w800)),
+          ),
+          const SizedBox(width: 3),
+          Text('${r.anilist}%', style: style),
+        ]),
+      if (r.rt != null)
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          Text(r.rt! >= 60 ? '🍅' : '🤢', style: TextStyle(fontSize: fs, height: 1.1)),
+          const SizedBox(width: 2),
+          Text('${r.rt}%', style: style),
+        ]),
     ];
     return Tooltip(
       message: [
@@ -120,7 +121,8 @@ class _PosterCardState extends State<PosterCard> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
         decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.78), borderRadius: BorderRadius.circular(6)),
-        child: Row(mainAxisSize: MainAxisSize.min, children: parts),
+        constraints: BoxConstraints(maxWidth: widget.width - 16),
+        child: Wrap(spacing: 6, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: parts),
       ),
     );
   }
