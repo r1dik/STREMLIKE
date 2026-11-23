@@ -392,3 +392,69 @@ def test_parse_omdb_without_rotten_tomatoes():
 
     assert ratings.parse_omdb({"imdbRating": "N/A", "Ratings": []}) == (None, None)
     assert ratings.parse_omdb({"imdbRating": "7.1", "Ratings": [{"Source": "Metacritic", "Value": "60/100"}]}) == ("7.1", None)
+
+
+def test_browse_catalogs(monkeypatch):
+    from app import browse
+
+    browse._cache.clear()
+    tmdb_calls = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.host == "graphql.anilist.co":
+            return httpx.Response(200, json={"data": {"Page": {"pageInfo": {"hasNextPage": True}, "media": [
+                {"id": 21, "idMal": 21, "format": "TV", "seasonYear": 1999, "genres": ["Action"],
+                 "title": {"english": "One Piece", "romaji": "One Piece"},
+                 "coverImage": {"large": "https://img/op.jpg"}, "description": "Pirates"},
+                {"id": 999, "idMal": None, "format": "MOVIE", "seasonYear": 2026, "genres": [],
+                 "title": {"english": None, "romaji": "Shin Movie"}, "coverImage": {"large": "https://img/m.jpg"}},
+            ]}}})
+        assert req.url.host == "api.themoviedb.org"
+        assert req.url.params["api_key"] == "tm1"
+        tmdb_calls.append(req.url.path)
+        if req.url.path == "/3/discover/tv":
+            assert req.url.params["with_watch_providers"] == "8"
+            return httpx.Response(200, json={"total_pages": 3, "results": [
+                {"id": 66732, "name": "Stranger Things", "poster_path": "/st.jpg", "first_air_date": "2016-07-15",
+                 "genre_ids": [18, 9648], "overview": "Kids"},
+                {"id": 5, "name": "No IMDb", "poster_path": "/x.jpg"},
+                {"id": 6, "name": "No poster", "poster_path": None},
+            ]})
+        if req.url.path == "/3/tv/66732/external_ids":
+            return httpx.Response(200, json={"imdb_id": "tt4574334"})
+        if req.url.path == "/3/tv/5/external_ids":
+            return httpx.Response(200, json={"imdb_id": None})
+        raise AssertionError(req.url.path)
+
+    monkeypatch.setattr(brain, "_client", httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    with TestClient(app) as c:
+        c.put("/settings/app", headers=AUTH, json={"data": {}})
+        tabs = c.get("/browse", headers=AUTH).json()["tabs"]
+        assert tabs[0]["key"] == "anime" and any(t["name"] == "HBO Max" for t in tabs)
+        assert next(t for t in tabs if t["key"] == "netflix")["needs_tmdb"] is True
+        # Services need a TMDB key; anime doesn't.
+        assert c.get("/browse/netflix/popular_tv", headers=AUTH).status_code == 409
+        a = c.get("/browse/anime/trending", headers=AUTH).json()
+        assert a["more"] is True
+        assert [i["id"] for i in a["items"]] == ["mal:21", "anilist:999"]
+        assert a["items"][1]["type"] == "movie" and a["items"][0]["anime"]["mal"] == 21
+
+        c.put("/settings/app", headers=AUTH, json={"data": {"tmdbKey": "tm1"}})
+        r = c.get("/browse/netflix/popular_tv", headers=AUTH).json()
+        assert [i["id"] for i in r["items"]] == ["tt4574334"]  # no IMDb id / no poster: left out
+        assert r["items"][0]["type"] == "series" and r["items"][0]["genres"] == ["Drama", "Mystery"]
+        assert r["more"] is True
+        # IMDb ids are saved: a new page of the same titles doesn't look them up again.
+        browse._cache.clear()
+        n = len(tmdb_calls)
+        c.get("/browse/netflix/popular_tv", headers=AUTH)
+        assert len(tmdb_calls) == n + 1  # just the list itself
+        assert c.get("/browse/netflix/nope", headers=AUTH).status_code == 404
+
+
+def test_truehd_ranked_lower():
+    streams = [
+        {"name": "1080p", "title": "Show.S01E01.1080p.BluRay.TrueHD.x265.mkv", "url": "http://a"},
+        {"name": "1080p", "title": "Show.S01E01.1080p.BluRay.AAC.x265.mkv", "url": "http://b"},
+    ]
+    assert brain.rank(streams, brain.Prefs())[0] == 1

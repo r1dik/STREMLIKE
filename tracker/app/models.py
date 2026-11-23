@@ -145,3 +145,12 @@ class RatingCache(Base):
     anilist: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 82 (percent), anime
     source: Mapped[str | None] = mapped_column(String(16), nullable=True)  # "omdb" | "mdblist" | "none"
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class IdMap(Base):
+    """TMDB id -> IMDb id, for the Browse catalogs (they never change)."""
+
+    __tablename__ = "id_map"
+
+    key: Mapped[str] = mapped_column(String(32), primary_key=True)  # "movie:603" / "tv:1399"
+    imdb: Mapped[str | None] = mapped_column(String(16), nullable=True)

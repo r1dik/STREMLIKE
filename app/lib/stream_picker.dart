@@ -10,8 +10,12 @@ class StreamInfo {
   final bool hevc, av1;
   final bool hdr, dolbyVision;
   final bool uncached;
+  /// Dolby TrueHD audio: the player can't decode it, so it plays silent
+  /// unless the file has another audio track.
+  final bool trueHd;
   final double? sizeGb;
   StreamInfo({
+    this.trueHd = false,
     this.height,
     this.hevc = false,
     this.av1 = false,
@@ -58,6 +62,7 @@ class StreamInfo {
       av1: has(r'\bav1\b'),
       hdr: has(r'hdr'),
       dolbyVision: has(r'\bdv\b|dolby ?vision|\bdovi\b'),
+      trueHd: has(r'true ?-?hd'),
       // AIOStreams/StremThru mark uncached results with ⏳ or the word.
       uncached: t.contains('⏳') || has(r'uncached|not cached|\[download\]'),
       sizeGb: size,
@@ -257,6 +262,9 @@ List<StreamItem> rankStreams(List<StreamItem> streams, PickPrefs prefs,
       group = 5; // playable, but in another language
     } else if (prefs.avoidDolbyVisionOnly && info.dolbyVisionOnly) {
       group = 2;
+    } else if (info.trueHd) {
+      group = 2; // may have no sound here
+
     } else if (info.height != null && info.height! > maxH) {
       group = 1;
     } else {

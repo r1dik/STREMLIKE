@@ -68,6 +68,7 @@ class StreamInfo:
     hdr: bool
     dolby_vision: bool
     uncached: bool
+    true_hd: bool = False  # Dolby TrueHD audio: the app's player can't decode it
 
     @property
     def dolby_vision_only(self) -> bool:
@@ -98,6 +99,7 @@ def parse_info(s: dict) -> StreamInfo:
         hdr=has(r"hdr"),
         dolby_vision=has(r"\bdv\b|dolby ?vision|\bdovi\b"),
         uncached="⏳" in t or has(r"uncached|not cached|\[download\]"),
+        true_hd=has(r"true ?-?hd"),
     )
 
 
@@ -232,6 +234,8 @@ def rank(streams: list[dict], prefs: Prefs, memory: dict | None = None) -> list[
             group = 5
         elif prefs.avoid_dv_only and info.dolby_vision_only:
             group = 2
+        elif info.true_hd:
+            group = 2  # may have no sound in the app
         elif info.height is not None and info.height > prefs.max_height:
             group = 1
         else:

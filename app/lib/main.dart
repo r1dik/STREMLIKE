@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import 'screens/calendar_screen.dart';
 import 'screens/downloads_screen.dart';
+import 'screens/browse_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/library_screen.dart';
 import 'screens/search_screen.dart';
@@ -126,7 +127,7 @@ class _ShellState extends State<Shell> {
   void initState() {
     super.initState();
     final app = context.read<AppState>();
-    _index = app.isConfigured ? app.lastTab.clamp(0, 5) : 5;
+    _index = app.isConfigured ? app.lastTab.clamp(0, 6) : 6;
     _notifier = NewEpisodeNotifier(app, navigatorKey)..start();
     _remote = RemoteReceiver(app, navigatorKey)..start();
     // A new TV: offer the phone setup straight away.
@@ -175,7 +176,7 @@ class _ShellState extends State<Shell> {
           } else if (v == 'party') {
             showJoinParty(context);
           } else if (v == 'manage') {
-            setState(() => _index = 5);
+            setState(() => _index = 6);
           }
         },
         itemBuilder: (_) => [
@@ -271,7 +272,7 @@ class _ShellState extends State<Shell> {
         if (mounted && app.pendingRemoteSettings != null && !_askingSync) _askAboutSync(app);
       });
     }
-    final pages = const [HomeScreen(), SearchScreen(), LibraryScreen(), CalendarScreen(), DownloadsScreen(), SettingsScreen()];
+    final pages = const [HomeScreen(), BrowseScreen(), SearchScreen(), LibraryScreen(), CalendarScreen(), DownloadsScreen(), SettingsScreen()];
     void select(int i) {
       setState(() => _index = i);
       context.read<AppState>().saveLastTab(i);
@@ -305,6 +306,7 @@ class _ShellState extends State<Shell> {
             height: 64,
             destinations: const [
               NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
+              NavigationDestination(icon: Icon(Icons.explore_outlined), selectedIcon: Icon(Icons.explore), label: 'Browse'),
               NavigationDestination(icon: Icon(Icons.search), label: 'Search'),
               NavigationDestination(icon: Icon(Icons.video_library_outlined), selectedIcon: Icon(Icons.video_library), label: 'Library'),
               NavigationDestination(icon: Icon(Icons.calendar_month_outlined), selectedIcon: Icon(Icons.calendar_month), label: 'Calendar'),
@@ -326,6 +328,7 @@ class _ShellState extends State<Shell> {
             leading: _profileButton(app),
             destinations: const [
               NavigationRailDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: Text('Home')),
+              NavigationRailDestination(icon: Icon(Icons.explore_outlined), selectedIcon: Icon(Icons.explore), label: Text('Browse')),
               NavigationRailDestination(icon: Icon(Icons.search), label: Text('Search')),
               NavigationRailDestination(icon: Icon(Icons.video_library_outlined), selectedIcon: Icon(Icons.video_library), label: Text('Library')),
               NavigationRailDestination(icon: Icon(Icons.calendar_month_outlined), selectedIcon: Icon(Icons.calendar_month), label: Text('Calendar')),

@@ -349,4 +349,17 @@ class TrackerClient {
   /// Ask the server to check GitHub and install a new version now.
   Future<Map<String, dynamic>> updateNow() async =>
       Map<String, dynamic>.from(await _post('/server/update', const {}) as Map? ?? {});
+
+  /// Browse page tabs (Anime + streaming services).
+  Future<List<Map<String, dynamic>>> browseTabs() async {
+    final j = await _get('/browse');
+    return List<Map<String, dynamic>>.from((j is Map ? j['tabs'] : null) as List? ?? const []);
+  }
+
+  /// One Browse row: ({items}, more).
+  Future<(List<Map<String, dynamic>>, bool)> browseRow(String tab, String row, {int page = 1}) async {
+    final j = await _get('/browse/$tab/$row', {'page': '$page'});
+    final m = j is Map ? j : const {};
+    return (List<Map<String, dynamic>>.from(m['items'] as List? ?? const []), m['more'] == true);
+  }
 }

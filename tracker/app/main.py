@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, func, inspect, select, text
 from sqlalchemy.orm import Session
 
-from . import brain, party, ratings, seasons
+from . import brain, browse, party, ratings, seasons
 from .db import Base, SessionLocal, engine, get_db
 from .models import (OWNER_ID, HistoryItem, LibraryItem, Progress, SkipSegment, SyncedSettings, User,
                      utcnow)
@@ -314,7 +314,7 @@ def find_progress(db: Session, uid: int, video_id: str) -> Progress | None:
 
 @app.get("/health")
 def health():
-    features = ["profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings", "update-now"]
+    features = ["profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings", "update-now", "browse"]
     if GITHUB_TOKEN:
         features.append("updates")
     return {"ok": True, "features": features}
@@ -493,6 +493,32 @@ def skip_out(s: SkipSegment) -> dict:
         "start": s.start,
         "end": s.end,
     }
+
+
+async def _tmdb_key(user) -> str:
+    key = _setting_str(await asyncio.to_thread(_profile_settings, user.id), "tmdbKey")
+    if not key and user.id != OWNER_ID:
+        key = _setting_str(await asyncio.to_thread(_profile_settings, OWNER_ID), "tmdbKey")
+    return key
+
+
+@app.get("/browse")
+async def browse_tabs(user: CurrentUser):
+    """The Browse page: an Anime tab and one per streaming service."""
+    return {"tabs": browse.tabs(bool(await _tmdb_key(user))), "region": browse.REGION}
+
+
+@app.get("/browse/{tab}/{row}")
+async def browse_row(tab: str, row: str, user: CurrentUser, page: int = 1):
+    """One row of the Browse page: {"items": [...], "more": bool}."""
+    try:
+        return await browse.row(await _tmdb_key(user), tab, row, page)
+    except KeyError as e:
+        raise HTTPException(404, "No such row") from e
+    except PermissionError as e:
+        raise HTTPException(409, str(e)) from e
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"Couldn't load this row: {e}") from e
 
 
 @app.get("/ratings")

@@ -247,6 +247,13 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     _subs.add(player.stream.error.listen((e) {
       final msg = '$e'.trim();
       _lastError = msg;
+      // An audio format the player can't decode (Dolby TrueHD): the picture
+      // plays with no sound. Use another audio track or another stream.
+      final dec = RegExp(r"decoder for codec '([\w-]+)'").firstMatch(msg);
+      if (dec != null && _audioCodecNames.contains(dec.group(1)!.toLowerCase())) {
+        _badAudioCodec(dec.group(1)!.toLowerCase());
+        return;
+      }
       if (_started) {
         final net = RegExp(r'tcp|ffurl|http|tls|connection|reset|timed out', caseSensitive: false).hasMatch(msg);
         _showToast(net ? 'Connection dropped, reconnecting...' : 'Playback error: $msg');
@@ -372,6 +379,54 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   String? _lastError;
   Timer? _errorGrace;
 
+  static const _audioCodecNames = {
+    'truehd', 'mlp', 'dts', 'dca', 'eac3', 'ac3', 'aac', 'opus', 'flac', 'vorbis', 'mp3', 'alac', 'pcm_s16le', 'pcm_s24le',
+  };
+  bool _badAudio = false;
+
+  static String _codecName(String c) => switch (c) {
+        'truehd' || 'mlp' => 'Dolby TrueHD',
+        'dts' || 'dca' => 'DTS',
+        'eac3' => 'Dolby Digital Plus',
+        'ac3' => 'Dolby Digital',
+        _ => c.toUpperCase(),
+      };
+
+  void _badAudioCodec(String codec) {
+    if (_badAudio || !mounted) return;
+    _badAudio = true;
+    final name = _codecName(codec);
+    final all = player.state.tracks.audio.where((t) => t.id != 'auto' && t.id != 'no').toList();
+    final cur = player.state.track.audio;
+    bool bad(AudioTrack t) {
+      final c = (t.codec ?? '').toLowerCase();
+      return c.contains(codec) || (codec == 'truehd' && c.contains('mlp'));
+    }
+    final others = all.where((t) => t.id != cur.id && !bad(t)).toList();
+    final sameLang = others.where((t) => cur.language == null || t.language == cur.language).toList();
+    if (sameLang.isNotEmpty) {
+      final t = sameLang.first;
+      player.setAudioTrack(t);
+      _showToast('$name audio can\'t play here, switched to the ${[t.language, t.codec].whereType<String>().join(' ')} track');
+      return;
+    }
+    // Try streams without TrueHD first.
+    if (codec == 'truehd' || codec == 'mlp') {
+      final ok = _queue.where((s) => !StreamInfo.parse(s).trueHd).toList();
+      final rest = _queue.where((s) => StreamInfo.parse(s).trueHd).toList();
+      _queue
+        ..clear()
+        ..addAll([...ok, ...rest]);
+    }
+    if (_queue.isEmpty && others.isNotEmpty) {
+      final t = others.first;
+      player.setAudioTrack(t);
+      _showToast('$name audio can\'t play here, switched to the ${[t.language, t.codec].whereType<String>().join(' ')} track');
+      return;
+    }
+    _failover('its $name audio can\'t play here');
+  }
+
   void _failover(String reason, {bool manual = false}) {
     if (!mounted || _failure != null) return;
     _errorGrace?.cancel();
@@ -395,6 +450,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     _subsPicked = false;
     _pickedAudioId = _pickedSubId = null;
     _audioCount = _subCount = 0;
+    _badAudio = false;
     _reconnects = 0;
     _reconnectTimer?.cancel();
     _current = _queue.removeAt(0);

@@ -205,7 +205,9 @@ class AppState extends ChangeNotifier {
       hiddenTitles = Map<String, String>.from(jsonDecode(p.getString('hiddenTitles') ?? '{}') as Map);
     } catch (_) {}
     catchupDeclined = (p.getStringList('catchupDeclined') ?? []).toSet();
-    lastTab = p.getInt('lastTab') ?? 0;
+    // 'tabIndex' since Browse became the 2nd tab; older saved tabs move along one.
+    final oldTab = p.getInt('lastTab') ?? 0;
+    lastTab = p.getInt('tabIndex') ?? (oldTab >= 1 ? oldTab + 1 : oldTab);
     tmdbKey = p.getString('tmdbKey') ?? '';
     bgTrailers = p.getBool('bgTrailers') ?? false;
     omdbKey = p.getString('omdbKey') ?? '';
@@ -735,7 +737,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> saveLastTab(int i) async {
     lastTab = i;
-    (await SharedPreferences.getInstance()).setInt('lastTab', i);
+    (await SharedPreferences.getInstance()).setInt('tabIndex', i);
   }
 
   Future<void> setLibrarySort(String v) async {
