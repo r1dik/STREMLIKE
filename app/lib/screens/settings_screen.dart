@@ -33,8 +33,8 @@ class _Section {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   static const _sections = [
-    _Section('Server', 'Connection, backups, sync', Icons.dns_outlined),
     _Section('Profiles', 'Who watches, PINs, kids', Icons.people_outline),
+    _Section('Server', 'Connection, backups, sync', Icons.dns_outlined),
     _Section('Addons', 'Your Stremio addons', Icons.extension_outlined),
     _Section('Playback', 'Auto-play, quality, skipping', Icons.play_circle_outline),
     _Section('Audio & subtitles', 'Languages and subtitles', Icons.subtitles_outlined),
@@ -231,7 +231,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final state = app;
     final theme = Theme.of(context);
     switch (i) {
-      case 0:
+      case 1:
         return [
         Text('Your tracker server', style: theme.textTheme.titleLarge),
         const SizedBox(height: 4),
@@ -345,7 +345,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           onChanged: app.setServerBrain,
         ),
         ];
-      case 1:
+      case 0:
         return const [PeopleSettings()];
       case 2:
         return [
