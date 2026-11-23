@@ -81,7 +81,9 @@ def _has(row: RatingCache) -> bool:
 
 
 def _fresh(row: RatingCache, now: datetime, source: str) -> bool:
-    if (row.source or "omdb") != source:
+    if row.source is None:
+        return False  # saved before AniList scores existed: look it up again
+    if row.source != source:
         return False  # you switched to MDBList: look it up again there
     days = FOUND_DAYS if _has(row) else MISSING_DAYS
     return now - _aware(row.fetched_at) < timedelta(days=days)
