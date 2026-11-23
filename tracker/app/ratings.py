@@ -25,11 +25,12 @@ from .models import RatingCache
 FOUND_DAYS = 7
 MISSING_DAYS = 2
 MAX_IDS = 80
+VERSION = 2  # bump to look every saved score up again
 WAIT = 2.5  # seconds to wait for new lookups before answering with what's ready
 
 _IMDB = re.compile(r"^tt\d{5,10}")
 _blocked: dict[str, tuple[float, str]] = {}  # provider -> (until, reason)
-_ids_of: dict[str, tuple[str | None, int | None]] = {}  # meta id -> (imdb id, anilist id)
+_ids_of: dict[str, tuple[str | None, list[int]]] = {}  # meta id -> (imdb id, anilist ids)
 _inflight: set[str] = set()
 _tasks: set[asyncio.Task] = set()
 
@@ -123,25 +124,45 @@ def _block(provider: str, reason: str) -> None:
     _blocked[provider] = (time.monotonic() + 3600, reason)
 
 
-async def _ids(meta_id: str) -> tuple[str | None, int | None]:
-    """(IMDb id, AniList id) for a title."""
-    m = _IMDB.match(meta_id)
-    if m:
-        return m.group(0), None
-    if not seasons.is_anime_id(meta_id):
-        return None, None
+async def _anilist_for_imdb(imdb_id: str) -> list[int]:
+    """AniList ids for an IMDb title (one per season/movie); [] if not anime."""
+    try:
+        r = await brain.client().get("https://arm.haglund.dev/api/v2/imdb",
+                                     params={"id": imdb_id, "include": "anilist"}, timeout=15)
+        data = r.json() if r.status_code == 200 else None
+    except Exception:  # noqa: BLE001
+        return []
+    out: list[int] = []
+    for e in data if isinstance(data, list) else []:
+        al = e.get("anilist") if isinstance(e, dict) else None
+        if isinstance(al, int) and al not in out:
+            out.append(al)
+    return out
+
+
+async def _ids(meta_id: str) -> tuple[str | None, list[int]]:
+    """(IMDb id, AniList ids) for a title. Anime listed by IMDb id get all
+    their seasons' AniList ids (the badge shows their average)."""
     if meta_id in _ids_of:
         return _ids_of[meta_id]
+    m = _IMDB.match(meta_id)
+    if m:
+        imdb = m.group(0)
+        out = (imdb, await _anilist_for_imdb(imdb))
+        _ids_of[meta_id] = out
+        return out
+    if not seasons.is_anime_id(meta_id):
+        return None, []
     prefix = next(p for p in seasons._ANIME if meta_id.startswith(p))
     raw = meta_id[len(prefix):].split(":")[0]
     data = await seasons._map_ids(seasons._ARM_SOURCE[prefix], raw)
     imdb = data.get("imdb")
     imdb = imdb if isinstance(imdb, str) and _IMDB.match(imdb) else None
     al = int(raw) if prefix == "anilist:" and raw.isdigit() else data.get("anilist")
-    al = al if isinstance(al, int) else None
+    out = (imdb, [al] if isinstance(al, int) else [])
     if data or prefix == "anilist:":
-        _ids_of[meta_id] = (imdb, al)
-    return imdb, al
+        _ids_of[meta_id] = out
+    return out
 
 
 async def _omdb(key: str, imdb_id: str) -> tuple[str | None, int | None] | None:
@@ -212,29 +233,29 @@ async def _anilist_scores(ids: list[int]) -> dict[int, int]:
     return out
 
 
-async def _fetch(keys: dict[str, str], source: str, todo: list[str]) -> None:
+async def _fetch(keys: dict[str, str], provider: str, source: str, todo: list[str]) -> None:
     """Look titles up and save them (runs in the background)."""
     sem = asyncio.Semaphore(8)
     found: dict[str, dict] = {}
-    anime: dict[str, int] = {}
+    anime: dict[str, list[int]] = {}
 
     async def one(mid: str) -> None:
         async with sem:
             try:
                 imdb_id, al = await _ids(mid)
-                if al is not None:
+                if al:
                     anime[mid] = al
                 v: dict = {}
-                if imdb_id and source != "none" and not _is_blocked(source):
-                    if source == "mdblist":
-                        kinds = ("show", "movie") if (al is not None or seasons.is_anime_id(mid)) else ("movie", "show")
+                if imdb_id and provider != "none" and not _is_blocked(provider):
+                    if provider == "mdblist":
+                        kinds = ("show", "movie") if (al or seasons.is_anime_id(mid)) else ("movie", "show")
                         r = await _mdblist(keys["mdblist"], imdb_id, kinds)
                     else:
                         r = await _omdb(keys["omdb"], imdb_id)
                     if r is None:
                         return  # try again later
                     v = {k: x for k, x in (("imdb", r[0]), ("rt", r[1])) if x is not None}
-                elif imdb_id and source != "none":
+                elif imdb_id and provider != "none":
                     return  # provider blocked for now
                 found[mid] = v
             except Exception:  # noqa: BLE001
@@ -243,10 +264,11 @@ async def _fetch(keys: dict[str, str], source: str, todo: list[str]) -> None:
     try:
         await asyncio.gather(*(one(m) for m in todo))
         if anime:
-            scores = await _anilist_scores(sorted(set(anime.values())))
-            for mid, al in anime.items():
-                if al in scores:
-                    found.setdefault(mid, {})["anilist"] = scores[al]
+            scores = await _anilist_scores(sorted({a for ids in anime.values() for a in ids}))
+            for mid, ids in anime.items():
+                got = [scores[a] for a in ids if a in scores]
+                if got:
+                    found.setdefault(mid, {})["anilist"] = round(sum(got) / len(got))
         if found:
             await asyncio.to_thread(_save, found, source)
     finally:
@@ -263,7 +285,9 @@ async def lookup(keys: dict[str, str], ids: list[str]) -> tuple[dict[str, dict],
     ids = list(dict.fromkeys(i for i in ids if i))[:MAX_IDS]
     if not ids:
         return {}, []
-    source = "mdblist" if keys.get("mdblist") else ("omdb" if keys.get("omdb") else "none")
+    provider = "mdblist" if keys.get("mdblist") else ("omdb" if keys.get("omdb") else "none")
+    # The version makes scores saved by older servers get looked up again.
+    source = f"{provider}:{VERSION}"
     saved = await asyncio.to_thread(_load, ids)
     now = datetime.now(timezone.utc)
     stale = [m for m in ids if m not in saved or not _fresh(saved[m], now, source)]
@@ -271,7 +295,7 @@ async def lookup(keys: dict[str, str], ids: list[str]) -> tuple[dict[str, dict],
         new = [m for m in stale if m not in _inflight]
         if new:
             _inflight.update(new)
-            t = asyncio.create_task(_fetch(keys, source, new))
+            t = asyncio.create_task(_fetch(keys, provider, source, new))
             _tasks.add(t)
             t.add_done_callback(_tasks.discard)
         if _tasks:

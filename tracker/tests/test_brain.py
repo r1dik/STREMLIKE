@@ -308,6 +308,8 @@ def test_poster_ratings_from_omdb_are_saved(monkeypatch):
 
     def handler(req: httpx.Request) -> httpx.Response:
         if req.url.host == "arm.haglund.dev":
+            if req.url.path.endswith("/imdb"):
+                return httpx.Response(200, json=[])
             return httpx.Response(200, json={"kitsu": 1, "imdb": "tt0213338"})
         if req.url.host == "graphql.anilist.co":
             return httpx.Response(200, json={"data": {"Page": {"media": []}}})
@@ -348,9 +350,14 @@ def test_ratings_from_mdblist_and_anilist(monkeypatch):
 
     def handler(req: httpx.Request) -> httpx.Response:
         if req.url.host == "arm.haglund.dev":
+            if req.url.path.endswith("/imdb"):
+                # Black Clover-style: an anime listed by its IMDb id, two seasons.
+                return httpx.Response(200, json=[{"anilist": 97940}, {"anilist": 97941}]
+                                      if req.url.params["id"] == "tt7441658" else [None])
             return httpx.Response(200, json={"kitsu": 7442, "anilist": 16498, "imdb": "tt2560140"})
         if req.url.host == "graphql.anilist.co":
-            return httpx.Response(200, json={"data": {"Page": {"media": [{"id": 16498, "averageScore": 85}]}}})
+            return httpx.Response(200, json={"data": {"Page": {"media": [
+                {"id": 16498, "averageScore": 85}, {"id": 97940, "averageScore": 80}, {"id": 97941, "averageScore": 85}]}}})
         assert req.url.host == "api.mdblist.com" and req.url.params["apikey"] == "mdb1"
         seen.append(req.url.path)
         if req.url.path == "/imdb/movie/tt0944947":
@@ -370,8 +377,10 @@ def test_ratings_from_mdblist_and_anilist(monkeypatch):
         assert seen == []
         # With MDBList: Rotten Tomatoes for shows too, looked up again.
         c.put("/settings/app", headers=AUTH, json={"data": {"mdblistKey": "mdb1"}})
-        r = c.get("/ratings?ids=tt0944947,kitsu:7442", headers=AUTH).json()["ratings"]
+        r = c.get("/ratings?ids=tt0944947,kitsu:7442,tt7441658", headers=AUTH).json()["ratings"]
         assert r["tt0944947"] == {"imdb": "9.2", "rt": 89}
+        assert r["tt7441658"]["anilist"] == 82  # average of its seasons
+        assert r["tt7441658"]["imdb"] == "9.2"
         assert r["kitsu:7442"] == {"imdb": "9.2", "rt": 89, "anilist": 85}
         assert "/imdb/movie/tt0944947" in seen and "/imdb/show/tt0944947" in seen
         assert "/imdb/show/tt2560140" in seen  # anime tries "show" first
