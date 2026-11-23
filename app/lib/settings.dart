@@ -681,6 +681,8 @@ class AppState extends ChangeNotifier {
   // ---------------- poster badges & library info ----------------
 
   Set<String> libraryIds = {};
+  /// Library shows you've marked Completed (they get their own badge).
+  Set<String> completedIds = {};
   /// metaId -> 0..1 for something you're partway through.
   Map<String, double> progressByTitle = {};
   /// Movies you've finished (and shows with any finished episode).
@@ -700,6 +702,7 @@ class AppState extends ChangeNotifier {
         t.history().catchError((_) => <Map<String, dynamic>>[]),
       ]);
       libraryIds = {for (final e in r[0]) '${e['meta_id']}'};
+      completedIds = {for (final e in r[0]) if (e['status'] == 'completed') '${e['meta_id']}'};
       final progress = <String, double>{};
       final last = <String, DateTime>{};
       void seen(String id, dynamic when) {
@@ -890,6 +893,7 @@ class AppState extends ChangeNotifier {
     _lastPushed = null;
     newProfileNeedsSettings = false;
     libraryIds = {};
+    completedIds = {};
     progressByTitle = {};
     watchedTitles = {};
     lastWatched = {};

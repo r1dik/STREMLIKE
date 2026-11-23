@@ -134,10 +134,11 @@ class _PosterCardState extends State<PosterCard> {
 
   Widget _card(ThemeData theme) {
     final id = widget.metaId;
-    final (inLib, watched, started) = id == null
-        ? (false, false, null)
-        : context.select<AppState, (bool, bool, double?)>((a) => (
+    final (inLib, done, watched, started) = id == null
+        ? (false, false, false, null)
+        : context.select<AppState, (bool, bool, bool, double?)>((a) => (
               a.libraryIds.contains(id),
+              a.completedIds.contains(id),
               a.watchedTitles.contains(id),
               a.progressByTitle[id],
             ));
@@ -191,7 +192,9 @@ class _PosterCardState extends State<PosterCard> {
                         Positioned(
                             top: 6,
                             left: 6,
-                            child: _badge(Icons.bookmark, theme.colorScheme.primary, 'In your library')),
+                            child: done
+                                ? _badge(Icons.task_alt, Colors.lightBlueAccent, 'Completed (in your library)')
+                                : _badge(Icons.bookmark, theme.colorScheme.primary, 'In your library')),
                       if (widget.tag != null)
                         Positioned(
                           top: 6,

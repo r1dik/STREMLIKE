@@ -116,27 +116,12 @@ class _HomeScreenState extends State<HomeScreen> {
           return null;
         }
       }));
-      // 3. Shows you've marked Completed wait at the end until a new season
-      //    (anime whose next season was already added are left out: that
-      //    season shows instead).
-      final completed = [
-        for (final e in lib.entries)
-          if (status(e.key) == 'completed' && note(e.key) != 'Next season added' && '${e.value['type']}' != 'movie')
-            _NextUpItem(
-              metaId: e.key,
-              type: '${e.value['type'] ?? 'series'}',
-              name: '${e.value['title'] ?? ''}',
-              poster: e.value['poster'] as String?,
-              tag: 'Completed',
-            ),
-      ];
       final hist = (await fromHistory).whereType<_NextUpItem>().toList();
       final seq = (await sequels).whereType<_NextUpItem>().toList();
       final results = [
         ...seq,
         ...hist.where((i) => i.tag == 'New season'),
         ...hist.where((i) => i.tag != 'New season'),
-        ...completed,
       ];
       final list = results.whereType<_NextUpItem>().toList();
       if (mounted) setState(() => _nextUpData = list);
