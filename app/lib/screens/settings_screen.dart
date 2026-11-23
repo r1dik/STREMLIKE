@@ -423,6 +423,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
           value: state.skipUncached,
           onChanged: (v) => app.setStreamPrefs(skipUnc: v),
         ),
+        ListTile(
+          title: const Text('Progress bar colour'),
+          subtitle: const Text('The bar along the bottom of the player'),
+          trailing: Wrap(spacing: 6, children: [
+            for (final c in AppState.seekBarColors)
+              Tooltip(
+                message: '#${c.toRadixString(16).substring(2).toUpperCase()}',
+                child: InkResponse(
+                  onTap: () => app.setSeekBarColor(c),
+                  radius: 18,
+                  child: Container(
+                    width: 26,
+                    height: 26,
+                    decoration: BoxDecoration(
+                      color: Color(c),
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                          color: state.seekBarColor == c ? Colors.white : Colors.white24,
+                          width: state.seekBarColor == c ? 3 : 1),
+                    ),
+                  ),
+                ),
+              ),
+          ]),
+        ),
         SwitchListTile(
           title: const Text('Skip intros automatically'),
           subtitle: const Text('Otherwise a "Skip intro" button appears'),

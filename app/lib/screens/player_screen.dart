@@ -1818,8 +1818,12 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
 
   /// Phone / tablet: touch controls with swipe gestures.
   MaterialVideoControlsThemeData _mobileTheme(BuildContext ctx) => MaterialVideoControlsThemeData(
-        seekBarPositionColor: Theme.of(ctx).colorScheme.primary,
-        seekBarThumbColor: Theme.of(ctx).colorScheme.primary,
+        seekBarPositionColor: Color(app.seekBarColor),
+        seekBarThumbColor: Color(app.seekBarColor),
+        seekBarColor: Colors.white30,
+        seekBarBufferColor: Colors.white60,
+        seekBarHeight: 4,
+        seekBarThumbSize: 14,
         // Swipe left side for brightness, right side for volume, double-tap to skip.
         brightnessGesture: true,
         volumeGesture: true,
@@ -1885,8 +1889,14 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   MaterialDesktopVideoControlsThemeData _desktopTheme(BuildContext ctx) =>
       MaterialDesktopVideoControlsThemeData(
         modifyVolumeOnScroll: false,
-        seekBarPositionColor: Theme.of(ctx).colorScheme.primary,
-        seekBarThumbColor: Theme.of(ctx).colorScheme.primary,
+        // A bright bar on a dark track so it's easy to see over any picture.
+        seekBarPositionColor: Color(app.seekBarColor),
+        seekBarThumbColor: Color(app.seekBarColor),
+        seekBarColor: Colors.white24,
+        seekBarBufferColor: Colors.white54,
+        seekBarHeight: 5,
+        seekBarHoverHeight: 8,
+        seekBarThumbSize: 14,
         topButtonBar: [
           MaterialDesktopCustomButton(
             icon: const Icon(Icons.arrow_back),

@@ -52,7 +52,7 @@ class AppState extends ChangeNotifier {
     _kReleases, _kSubSize, _kSubBottom, _kSubBg, _kHomeOrder, _kHomeHidden,
     _kAniToken, _kAniClient, _kAniSync, _kNotifyNew, _kNormalize, _kAvoidDv,
     _kSkipUncached, 'skipdbShare', 'skipdbKey', 'tmdbKey', 'bgTrailers', 'showLangs', 'hiddenTitles', 'catchupDeclined',
-    'recentSearches', 'subsOnlyForeign', 'omdbKey', 'mdblistKey', 'posterRatings',
+    'recentSearches', 'subsOnlyForeign', 'omdbKey', 'mdblistKey', 'posterRatings', 'seekBarColor',
   ];
 
   String trackerUrl = '';
@@ -217,6 +217,7 @@ class AppState extends ChangeNotifier {
     addonUrls = List<String>.from(
         jsonDecode(p.getString(_kAddons) ?? '[]') as List<dynamic>);
     autoSkipIntro = p.getBool(_kAutoSkipIntro) ?? false;
+    seekBarColor = p.getInt('seekBarColor') ?? seekBarColors.first;
     autoNextEpisode = p.getBool(_kAutoNext) ?? true;
     githubToken = p.getString(_kGithubToken) ?? '';
     autoCheckUpdates = p.getBool(_kAutoUpdate) ?? true;
@@ -750,6 +751,26 @@ class AppState extends ChangeNotifier {
   Future<void> setTmdbKey(String v) async {
     tmdbKey = v.trim();
     (await SharedPreferences.getInstance()).setString('tmdbKey', tmdbKey);
+    notifyListeners();
+  }
+
+  // ---------------- Player progress bar ----------------
+
+  /// Bright colours that stand out against the grey bar and the picture.
+  static const seekBarColors = [
+    0xFF8B5CF6, // purple
+    0xFFFF1744, // red
+    0xFF2979FF, // blue
+    0xFF00E676, // green
+    0xFFFFC400, // yellow
+    0xFFFF6D00, // orange
+    0xFFFFFFFF, // white
+  ];
+  int seekBarColor = seekBarColors.first;
+
+  Future<void> setSeekBarColor(int v) async {
+    seekBarColor = v;
+    (await SharedPreferences.getInstance()).setInt('seekBarColor', v);
     notifyListeners();
   }
 

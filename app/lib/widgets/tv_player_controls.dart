@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:provider/provider.dart';
+
+import '../settings.dart';
 
 /// A button in the TV player's menu.
 class TvAction {
@@ -260,7 +263,7 @@ class _TvPlayerControlsState extends State<TvPlayerControls> {
                               widthFactor: frac,
                               child: Container(
                                 decoration: BoxDecoration(
-                                  color: focused ? Colors.white : Theme.of(context).colorScheme.primary,
+                                  color: Color(context.select<AppState, int>((a) => a.seekBarColor)),
                                   borderRadius: BorderRadius.circular(5),
                                 ),
                               ),
