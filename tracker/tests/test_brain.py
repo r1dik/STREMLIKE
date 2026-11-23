@@ -327,7 +327,9 @@ def test_poster_ratings_from_omdb_are_saved(monkeypatch):
         assert c.get("/ratings?ids=tt0133093", headers=AUTH).json()["ratings"] == {}
         assert calls == []
         c.put("/settings/app", headers=AUTH, json={"data": {"omdbKey": "k123"}})
-        r = c.get("/ratings?ids=tt0133093,kitsu:1,tt0000001,tmdb:5", headers=AUTH).json()["ratings"]
+        r = c.get("/ratings?ids=tt0133093,kitsu:1,tt0000001,tmdb:5", headers=AUTH).json()
+        assert r["pending"] == []  # quick lookups finish within the wait
+        r = r["ratings"]
         assert r["tt0133093"] == {"imdb": "8.9", "rt": 94}
         assert r["kitsu:1"] == {"imdb": "8.9", "rt": 94}  # anime mapped to its IMDb id
         assert "tt0000001" not in r and "tmdb:5" not in r

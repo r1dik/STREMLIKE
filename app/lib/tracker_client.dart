@@ -332,8 +332,13 @@ class TrackerClient {
       });
 
   /// IMDb / Rotten Tomatoes scores: {metaId: {"imdb": "7.8", "rt": 91}}.
-  Future<Map<String, dynamic>> ratings(List<String> ids) async {
+  /// Also returns the ids the server is still looking up (ask again soon).
+  Future<(Map<String, dynamic>, List<String>)> ratings(List<String> ids) async {
     final j = await _get('/ratings', {'ids': ids.join(',')});
-    return Map<String, dynamic>.from((j is Map ? j['ratings'] : null) as Map? ?? {});
+    final m = j is Map ? j : const {};
+    return (
+      Map<String, dynamic>.from(m['ratings'] as Map? ?? {}),
+      [for (final x in (m['pending'] as List? ?? const [])) '$x'],
+    );
   }
 }

@@ -503,8 +503,8 @@ async def get_ratings(user: CurrentUser, ids: str = Query("", max_length=8000)):
     key = _setting_str(settings, "omdbKey")
     if not key and user.id != OWNER_ID:
         key = _setting_str(await asyncio.to_thread(_profile_settings, OWNER_ID), "omdbKey")
-    data = await ratings.lookup(key, [i.strip() for i in ids.split(",")])
-    return {"ratings": data, "problem": ratings.status()}
+    data, pending = await ratings.lookup(key, [i.strip() for i in ids.split(",")])
+    return {"ratings": data, "pending": pending, "problem": ratings.status()}
 
 
 def _setting_str(settings: dict, name: str) -> str:

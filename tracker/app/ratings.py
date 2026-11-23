@@ -109,52 +109,72 @@ async def _omdb(key: str, imdb_id: str) -> tuple[str | None, int | None] | None:
     return parse_omdb(data)
 
 
-async def lookup(key: str, ids: list[str]) -> dict[str, dict]:
-    """Scores for these titles: saved ones right away, the rest from OMDb."""
-    ids = list(dict.fromkeys(i for i in ids if i))[:MAX_IDS]
-    if not ids:
-        return {}
-    saved = await asyncio.to_thread(_load, ids)
-    now = datetime.now(timezone.utc)
-    out: dict[str, dict] = {}
-    todo: list[str] = []
-    for mid in ids:
-        row = saved.get(mid)
-        if row is not None:
-            v = _out(row)
-            if v:
-                out[mid] = v
-            if _fresh(row, now):
-                continue
-        todo.append(mid)
-    if not todo or not key or time.monotonic() < _blocked_until:
-        return out
+_inflight: set[str] = set()
+_tasks: set[asyncio.Task] = set()
+WAIT = 2.5  # seconds to wait for new lookups before answering with what's ready
 
-    sem = asyncio.Semaphore(6)
+
+async def _fetch(key: str, todo: list[str]) -> None:
+    """Look titles up on OMDb and save them (runs in the background)."""
+    sem = asyncio.Semaphore(8)
     found: dict[str, tuple[str | None, int | None]] = {}
 
     async def one(mid: str) -> None:
         async with sem:
-            imdb_id = await _imdb_id(mid)
-            if imdb_id is None:
-                found[mid] = (None, None)
-                return
-            if time.monotonic() < _blocked_until:
-                return
-            r = await _omdb(key, imdb_id)
-            if r is not None:
-                found[mid] = r
+            try:
+                imdb_id = await _imdb_id(mid)
+                if imdb_id is None:
+                    found[mid] = (None, None)
+                    return
+                if time.monotonic() < _blocked_until:
+                    return
+                r = await _omdb(key, imdb_id)
+                if r is not None:
+                    found[mid] = r
+            except Exception:  # noqa: BLE001
+                pass
 
-    await asyncio.gather(*(one(m) for m in todo))
-    if found:
-        await asyncio.to_thread(_save, found)
-    for mid, (imdb, rt) in found.items():
-        v = {k: x for k, x in (("imdb", imdb), ("rt", rt)) if x is not None}
+    try:
+        await asyncio.gather(*(one(m) for m in todo))
+        if found:
+            await asyncio.to_thread(_save, found)
+    finally:
+        _inflight.difference_update(todo)
+
+
+async def lookup(key: str, ids: list[str]) -> tuple[dict[str, dict], list[str]]:
+    """Scores for these titles, and the ids still being looked up.
+
+    Saved scores come back right away; new ones are looked up in the
+    background and the app asks again for the pending ones.
+    """
+    ids = list(dict.fromkeys(i for i in ids if i))[:MAX_IDS]
+    if not ids:
+        return {}, []
+    saved = await asyncio.to_thread(_load, ids)
+    now = datetime.now(timezone.utc)
+    stale = [m for m in ids if m not in saved or not _fresh(saved[m], now)]
+    can_fetch = bool(key) and time.monotonic() >= _blocked_until
+    if stale and can_fetch:
+        new = [m for m in stale if m not in _inflight]
+        if new:
+            _inflight.update(new)
+            t = asyncio.create_task(_fetch(key, new))
+            _tasks.add(t)
+            t.add_done_callback(_tasks.discard)
+        # Give quick lookups a moment so most come back in one go.
+        waiting = [t for t in _tasks]
+        if waiting:
+            await asyncio.wait(waiting, timeout=WAIT)
+        saved = await asyncio.to_thread(_load, ids)
+    out: dict[str, dict] = {}
+    for mid in ids:
+        row = saved.get(mid)
+        v = _out(row) if row is not None else None
         if v:
             out[mid] = v
-        else:
-            out.pop(mid, None)
-    return out
+    pending = [m for m in ids if m in _inflight] if can_fetch else []
+    return out, pending
 
 
 def status() -> str | None:
