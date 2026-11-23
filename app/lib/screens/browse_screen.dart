@@ -159,7 +159,6 @@ class _BrowseTabState extends State<_BrowseTab> with AutomaticKeepAliveClientMix
       );
     }
     return ListView.builder(
-      key: PageStorageKey('browse-${widget.tab['key']}'),
       padding: const EdgeInsets.only(bottom: 32),
       itemCount: rows.length,
       itemBuilder: (_, i) => _BrowseRow(

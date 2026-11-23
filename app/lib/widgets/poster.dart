@@ -318,6 +318,8 @@ class _PosterRowState extends State<PosterRow> {
                       child: Stack(children: [
                         ListView(
                           controller: _scroll,
+                          // Don't share a saved scroll spot with the page around it.
+                          key: const PageStorageKey<String>('poster-row'),
                           scrollDirection: Axis.horizontal,
                           padding: const EdgeInsets.symmetric(horizontal: 16),
                           children: widget.children,
