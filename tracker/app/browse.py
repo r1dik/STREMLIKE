@@ -18,7 +18,7 @@ from typing import Any
 
 from sqlalchemy import select
 
-from . import brain
+from . import brain, seasons
 from .db import SessionLocal
 from .models import IdMap
 
@@ -238,7 +238,39 @@ async def _anime_row(row: dict, page: int) -> dict:
             "genres": ["Anime", *(m.get("genres") or [])],
             "anime": {"mal": m.get("idMal"), "anilist": m.get("id"), "title": title},
         })
+    await _add_aliases(items)
     return {"items": items, "more": bool((pg.get("pageInfo") or {}).get("hasNextPage"))}
+
+
+_aliases: dict[int, list[str]] = {}
+
+
+async def _add_aliases(items: list[dict]) -> None:
+    """The same anime's Kitsu and IMDb ids, so the app can match it with your
+    library (which uses whatever ids your metadata addon gives)."""
+    sem = asyncio.Semaphore(10)
+
+    async def one(item: dict) -> None:
+        al = (item.get("anime") or {}).get("anilist")
+        if not isinstance(al, int):
+            return
+        if al not in _aliases:
+            async with sem:
+                data = await seasons._map_ids("anilist", str(al))
+            if not data:
+                return  # try again next time
+            out = []
+            if data.get("kitsu"):
+                out.append(f"kitsu:{data['kitsu']}")
+            if isinstance(data.get("imdb"), str) and data["imdb"].startswith("tt"):
+                out.append(data["imdb"])
+            out.append(f"anilist:{al}")
+            if data.get("myanimelist"):
+                out.append(f"mal:{data['myanimelist']}")
+            _aliases[al] = out
+        item["aliases"] = [a for a in _aliases[al] if a != item["id"]]
+
+    await asyncio.gather(*(one(i) for i in items))
 
 
 # ---------------------------------------------------------------- entry

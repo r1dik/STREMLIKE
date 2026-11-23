@@ -235,14 +235,19 @@ Future<String?> syncWatchedToAniList(AppState app,
 
 /// Finds an anime from AniList in your addons and opens its page.
 Future<void> openAnime(BuildContext context, AppState app,
-    {int? malId, int? anilistId, required String title}) async {
+    {int? malId, int? anilistId, required String title, List<String> otherIds = const []}) async {
   showDialog<void>(
     context: context,
     barrierDismissible: false,
     builder: (_) => const Center(child: CircularProgressIndicator()),
   );
   String? type, id;
-  final ids = [if (malId != null) 'mal:$malId', if (anilistId != null) 'anilist:$anilistId'];
+  // Ids to try, in order (e.g. the one in your library first), each once.
+  final ids = {
+    ...otherIds,
+    if (malId != null) 'mal:$malId',
+    if (anilistId != null) 'anilist:$anilistId',
+  }.toList();
   outer:
   for (final i in ids) {
     for (final t in ['series', 'anime', 'movie']) {

@@ -401,6 +401,10 @@ def test_browse_catalogs(monkeypatch):
     tmdb_calls = []
 
     def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.host == "arm.haglund.dev":
+            if req.url.params.get("id") == "21":
+                return httpx.Response(200, json={"anilist": 21, "kitsu": 12, "myanimelist": 21, "imdb": "tt0388629"})
+            return httpx.Response(200, json={})
         if req.url.host == "graphql.anilist.co":
             return httpx.Response(200, json={"data": {"Page": {"pageInfo": {"hasNextPage": True}, "media": [
                 {"id": 21, "idMal": 21, "format": "TV", "seasonYear": 1999, "genres": ["Action"],
@@ -438,6 +442,8 @@ def test_browse_catalogs(monkeypatch):
         assert a["more"] is True
         assert [i["id"] for i in a["items"]] == ["mal:21", "anilist:999"]
         assert a["items"][1]["type"] == "movie" and a["items"][0]["anime"]["mal"] == 21
+        # Other ids for the same show, to match your library.
+        assert a["items"][0]["aliases"] == ["kitsu:12", "tt0388629", "anilist:21"]
 
         c.put("/settings/app", headers=AUTH, json={"data": {"tmdbKey": "tm1"}})
         r = c.get("/browse/netflix/popular_tv", headers=AUTH).json()

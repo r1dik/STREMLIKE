@@ -18,6 +18,8 @@ class BrowseItem {
   final List<String> genres;
   final int? malId;
   final int? anilistId;
+  /// The same anime's other ids (Kitsu, IMDb...), to match your library.
+  final List<String> aliases;
 
   BrowseItem.fromJson(Map<String, dynamic> m)
       : id = '${m['id']}',
@@ -27,15 +29,34 @@ class BrowseItem {
         year = '${m['year'] ?? ''}',
         genres = [for (final g in (m['genres'] as List? ?? const [])) '$g'],
         malId = ((m['anime'] as Map?)?['mal'] as num?)?.toInt(),
-        anilistId = ((m['anime'] as Map?)?['anilist'] as num?)?.toInt();
+        anilistId = ((m['anime'] as Map?)?['anilist'] as num?)?.toInt(),
+        aliases = [for (final a in (m['aliases'] as List? ?? const [])) '$a'];
 
   bool get isAnime => malId != null || anilistId != null;
+
+  /// The id this title has in your library, if it's there (under any id).
+  String? libraryId(AppState app) =>
+      app.libraryIds.contains(id) ? id : aliases.where(app.libraryIds.contains).firstOrNull;
+
+  /// The id to use for this title: your library's, else the Kitsu id your
+  /// metadata addon understands, else the one Browse gave.
+  String bestId(AppState app) =>
+      libraryId(app) ?? (isAnime ? aliases.where((a) => a.startsWith('kitsu:')).firstOrNull : null) ?? id;
 }
 
 void _open(BuildContext context, BrowseItem item) {
+  final app = context.read<AppState>();
+  final lib = item.libraryId(app);
   if (item.isAnime) {
-    // Finds it in your metadata addon (episodes, details) like the Calendar does.
-    openAnime(context, context.read<AppState>(), malId: item.malId, anilistId: item.anilistId, title: item.name);
+    // Finds it in your metadata addon (episodes, details) like the Calendar
+    // does: your library's id first, then Kitsu, MAL, AniList.
+    openAnime(context, app, malId: item.malId, anilistId: item.anilistId, title: item.name, otherIds: [
+      if (lib != null) lib,
+      ...item.aliases.where((a) => a.startsWith('kitsu:')),
+      ...item.aliases,
+    ]);
+  } else if (lib != null) {
+    openDetails(context, item.type, lib);
   } else {
     openDetails(context, item.type, item.id);
   }
@@ -50,18 +71,24 @@ List<BrowseItem> _visible(AppState app, List<BrowseItem> items) {
   return out;
 }
 
-Widget _poster(BuildContext context, BrowseItem item, {double width = 150}) => PosterCard(
-      metaId: item.id,
-      width: width,
-      title: item.name,
-      subtitle: item.year.isEmpty ? null : item.year,
-      imageUrl: item.poster,
-      onTap: () => _open(context, item),
-      onMenu: item.isAnime
-          ? null
-          : (pos) => showMediaMenu(context, pos,
-              MediaRef(type: item.type, metaId: item.id, name: item.name, poster: item.poster)),
-    );
+Widget _poster(BuildContext context, BrowseItem item, {double width = 150}) {
+  final app = context.read<AppState>();
+  final id = item.bestId(app);
+  // Anime only get a menu once we know an id your addons understand.
+  final menuOk = !item.isAnime || id.startsWith('kitsu:') || id != item.id;
+  return PosterCard(
+    metaId: id,
+    width: width,
+    title: item.name,
+    subtitle: item.year.isEmpty ? null : item.year,
+    imageUrl: item.poster,
+    onTap: () => _open(context, item),
+    onMenu: !menuOk
+        ? null
+        : (pos) => showMediaMenu(context, pos,
+            MediaRef(type: item.type, metaId: id, name: item.name, poster: item.poster)),
+  );
+}
 
 /// Browse: Anime and every big streaming service, from your server.
 class BrowseScreen extends StatefulWidget {
