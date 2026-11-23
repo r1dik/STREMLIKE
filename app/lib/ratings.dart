@@ -6,8 +6,11 @@ import 'tracker_client.dart';
 
 class Rating {
   final String? imdb; // "7.8"
-  final int? rt; // percent
-  const Rating(this.imdb, this.rt);
+  final int? rt; // Rotten Tomatoes percent
+  final int? anilist; // AniList percent (anime)
+  const Rating(this.imdb, this.rt, [this.anilist]);
+
+  bool get isEmpty => imdb == null && rt == null && anilist == null;
 }
 
 /// IMDb and Rotten Tomatoes scores for posters, from your server.
@@ -57,7 +60,7 @@ class Ratings {
         for (final id in batch) {
           final v = found[id];
           if (v is Map) {
-            _known[id] = Rating(v['imdb'] as String?, (v['rt'] as num?)?.toInt());
+            _known[id] = Rating(v['imdb'] as String?, (v['rt'] as num?)?.toInt(), (v['anilist'] as num?)?.toInt());
             gotAny = true;
           } else if (again.contains(id) && (_tries[id] = (_tries[id] ?? 0) + 1) < 15) {
             _queued.add(id); // still being looked up

@@ -1,8 +1,12 @@
-"""IMDb and Rotten Tomatoes scores for posters, from OMDb (free key at
-omdbapi.com, 1,000 lookups a day). Results are saved in the database for a
-week, so a normal Home screen only costs a few lookups a day.
+"""Scores for posters: IMDb, Rotten Tomatoes and (for anime) AniList.
 
-Anime ids (kitsu: / mal: / anilist:) are mapped to the show's IMDb id.
+IMDb / Rotten Tomatoes come from MDBList when you've added its key (it has
+Rotten Tomatoes for TV shows too), otherwise from OMDb. Both are free keys
+with 1,000 lookups a day. AniList needs no key. Results are saved in the
+database for a week, so a normal Home screen only costs a few lookups a day.
+
+Anime ids (kitsu: / mal: / anilist:) are mapped to the show's IMDb and
+AniList ids.
 """
 
 from __future__ import annotations
@@ -21,12 +25,18 @@ from .models import RatingCache
 FOUND_DAYS = 7
 MISSING_DAYS = 2
 MAX_IDS = 80
+WAIT = 2.5  # seconds to wait for new lookups before answering with what's ready
 
 _IMDB = re.compile(r"^tt\d{5,10}")
-_blocked_until = 0.0  # set when OMDb says the key is bad or the daily limit is used up
-_blocked_reason = ""
-_imdb_of: dict[str, str | None] = {}
+_blocked: dict[str, tuple[float, str]] = {}  # provider -> (until, reason)
+_ids_of: dict[str, tuple[str | None, int | None]] = {}  # meta id -> (imdb id, anilist id)
+_inflight: set[str] = set()
+_tasks: set[asyncio.Task] = set()
 
+_ANILIST_QUERY = "query ($ids: [Int]) { Page(perPage: 50) { media(id_in: $ids) { id averageScore } } }"
+
+
+# ---------------------------------------------------------------- parsing
 
 def parse_omdb(data: dict) -> tuple[str | None, int | None]:
     """(imdb rating, Rotten Tomatoes percent) from an OMDb reply."""
@@ -41,19 +51,45 @@ def parse_omdb(data: dict) -> tuple[str | None, int | None]:
     return imdb, rt
 
 
+def parse_mdblist(data: dict) -> tuple[str | None, int | None]:
+    """(imdb rating, Rotten Tomatoes percent) from an MDBList title."""
+    imdb = rt = None
+    for r in data.get("ratings") or []:
+        if not isinstance(r, dict):
+            continue
+        src = str(r.get("source") or "").lower().replace(" ", "").replace("_", "")
+        v = r.get("value")
+        if v is None:
+            v = r.get("score")
+        if not isinstance(v, (int, float)) or v <= 0:
+            continue
+        if src == "imdb":
+            imdb = f"{float(v):.1f}"
+        elif src in ("tomatoes", "rottentomatoes", "tomatometer"):
+            rt = int(round(v))
+    return imdb, rt
+
+
+# ---------------------------------------------------------------- database
+
 def _aware(d: datetime) -> datetime:
     return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
 
 
-def _fresh(row: RatingCache, now: datetime) -> bool:
-    days = FOUND_DAYS if (row.imdb or row.rt is not None) else MISSING_DAYS
+def _has(row: RatingCache) -> bool:
+    return bool(row.imdb) or row.rt is not None or row.anilist is not None
+
+
+def _fresh(row: RatingCache, now: datetime, source: str) -> bool:
+    if (row.source or "omdb") != source:
+        return False  # you switched to MDBList: look it up again there
+    days = FOUND_DAYS if _has(row) else MISSING_DAYS
     return now - _aware(row.fetched_at) < timedelta(days=days)
 
 
 def _out(row: RatingCache) -> dict | None:
-    if row.imdb is None and row.rt is None:
-        return None
-    return {k: v for k, v in (("imdb", row.imdb), ("rt", row.rt)) if v is not None}
+    v = {k: x for k, x in (("imdb", row.imdb), ("rt", row.rt), ("anilist", row.anilist)) if x is not None}
+    return v or None
 
 
 def _load(ids: list[str]) -> dict[str, RatingCache]:
@@ -63,35 +99,51 @@ def _load(ids: list[str]) -> dict[str, RatingCache]:
     return {r.meta_id: r for r in rows}
 
 
-def _save(found: dict[str, tuple[str | None, int | None]]) -> None:
+def _save(found: dict[str, dict], source: str) -> None:
     now = datetime.now(timezone.utc)
     with SessionLocal() as db:
-        for mid, (imdb, rt) in found.items():
+        for mid, v in found.items():
             row = db.get(RatingCache, mid) or RatingCache(meta_id=mid)
-            row.imdb, row.rt, row.fetched_at = imdb, rt, now
+            row.imdb, row.rt, row.anilist = v.get("imdb"), v.get("rt"), v.get("anilist")
+            row.source, row.fetched_at = source, now
             db.add(row)
         db.commit()
 
 
-async def _imdb_id(meta_id: str) -> str | None:
+# ---------------------------------------------------------------- lookups
+
+def _is_blocked(provider: str) -> bool:
+    b = _blocked.get(provider)
+    return bool(b and time.monotonic() < b[0])
+
+
+def _block(provider: str, reason: str) -> None:
+    _blocked[provider] = (time.monotonic() + 3600, reason)
+
+
+async def _ids(meta_id: str) -> tuple[str | None, int | None]:
+    """(IMDb id, AniList id) for a title."""
     m = _IMDB.match(meta_id)
     if m:
-        return m.group(0)
+        return m.group(0), None
     if not seasons.is_anime_id(meta_id):
-        return None
-    if meta_id in _imdb_of:
-        return _imdb_of[meta_id]
+        return None, None
+    if meta_id in _ids_of:
+        return _ids_of[meta_id]
     prefix = next(p for p in seasons._ANIME if meta_id.startswith(p))
     raw = meta_id[len(prefix):].split(":")[0]
-    found = (await seasons._map_ids(seasons._ARM_SOURCE[prefix], raw)).get("imdb")
-    out = found if isinstance(found, str) and _IMDB.match(found) else None
-    _imdb_of[meta_id] = out
-    return out
+    data = await seasons._map_ids(seasons._ARM_SOURCE[prefix], raw)
+    imdb = data.get("imdb")
+    imdb = imdb if isinstance(imdb, str) and _IMDB.match(imdb) else None
+    al = int(raw) if prefix == "anilist:" and raw.isdigit() else data.get("anilist")
+    al = al if isinstance(al, int) else None
+    if data or prefix == "anilist:":
+        _ids_of[meta_id] = (imdb, al)
+    return imdb, al
 
 
 async def _omdb(key: str, imdb_id: str) -> tuple[str | None, int | None] | None:
     """None when the lookup couldn't be done (try again later)."""
-    global _blocked_until, _blocked_reason
     try:
         r = await brain.client().get("https://www.omdbapi.com/", params={"apikey": key, "i": imdb_id}, timeout=10)
         data = r.json()
@@ -102,80 +154,132 @@ async def _omdb(key: str, imdb_id: str) -> tuple[str | None, int | None] | None:
     if data.get("Response") == "False":
         err = str(data.get("Error") or "")
         if "limit" in err.lower() or "api key" in err.lower():
-            _blocked_until = time.monotonic() + 3600
-            _blocked_reason = err
+            _block("omdb", f"OMDb: {err}")
             return None
-        return (None, None)  # not found: remember that for a while
+        return (None, None)
     return parse_omdb(data)
 
 
-_inflight: set[str] = set()
-_tasks: set[asyncio.Task] = set()
-WAIT = 2.5  # seconds to wait for new lookups before answering with what's ready
+async def _mdblist(key: str, imdb_id: str, kinds: tuple[str, ...]) -> tuple[str | None, int | None] | None:
+    """MDBList wants movie or show; try the likely one first."""
+    for kind in kinds:
+        try:
+            r = await brain.client().get(f"https://api.mdblist.com/imdb/{kind}/{imdb_id}",
+                                         params={"apikey": key}, timeout=10)
+        except Exception:  # noqa: BLE001
+            return None
+        if r.status_code in (401, 403, 429):
+            _block("mdblist", "MDBList: daily limit reached" if r.status_code == 429 else "MDBList: the key didn't work")
+            return None
+        if r.status_code == 404:
+            continue
+        try:
+            data = r.json()
+        except ValueError:
+            return None
+        if not isinstance(data, dict):
+            continue
+        err = str(data.get("error") or "")
+        if err:
+            if "limit" in err.lower() or "key" in err.lower():
+                _block("mdblist", f"MDBList: {err}")
+                return None
+            continue
+        if data.get("ratings"):
+            return parse_mdblist(data)
+    return (None, None)
 
 
-async def _fetch(key: str, todo: list[str]) -> None:
-    """Look titles up on OMDb and save them (runs in the background)."""
+async def _anilist_scores(ids: list[int]) -> dict[int, int]:
+    out: dict[int, int] = {}
+    if _is_blocked("anilist"):
+        return out
+    for i in range(0, len(ids), 50):
+        try:
+            r = await brain.client().post("https://graphql.anilist.co", timeout=15, json={
+                "query": _ANILIST_QUERY, "variables": {"ids": ids[i:i + 50]}})
+            if r.status_code == 429:
+                _blocked["anilist"] = (time.monotonic() + 90, "AniList is busy")
+                break
+            media = ((r.json().get("data") or {}).get("Page") or {}).get("media") or []
+        except Exception:  # noqa: BLE001
+            continue
+        for m in media:
+            if isinstance(m, dict) and isinstance(m.get("averageScore"), int):
+                out[m["id"]] = m["averageScore"]
+    return out
+
+
+async def _fetch(keys: dict[str, str], source: str, todo: list[str]) -> None:
+    """Look titles up and save them (runs in the background)."""
     sem = asyncio.Semaphore(8)
-    found: dict[str, tuple[str | None, int | None]] = {}
+    found: dict[str, dict] = {}
+    anime: dict[str, int] = {}
 
     async def one(mid: str) -> None:
         async with sem:
             try:
-                imdb_id = await _imdb_id(mid)
-                if imdb_id is None:
-                    found[mid] = (None, None)
-                    return
-                if time.monotonic() < _blocked_until:
-                    return
-                r = await _omdb(key, imdb_id)
-                if r is not None:
-                    found[mid] = r
+                imdb_id, al = await _ids(mid)
+                if al is not None:
+                    anime[mid] = al
+                v: dict = {}
+                if imdb_id and source != "none" and not _is_blocked(source):
+                    if source == "mdblist":
+                        kinds = ("show", "movie") if (al is not None or seasons.is_anime_id(mid)) else ("movie", "show")
+                        r = await _mdblist(keys["mdblist"], imdb_id, kinds)
+                    else:
+                        r = await _omdb(keys["omdb"], imdb_id)
+                    if r is None:
+                        return  # try again later
+                    v = {k: x for k, x in (("imdb", r[0]), ("rt", r[1])) if x is not None}
+                elif imdb_id and source != "none":
+                    return  # provider blocked for now
+                found[mid] = v
             except Exception:  # noqa: BLE001
                 pass
 
     try:
         await asyncio.gather(*(one(m) for m in todo))
+        if anime:
+            scores = await _anilist_scores(sorted(set(anime.values())))
+            for mid, al in anime.items():
+                if al in scores:
+                    found.setdefault(mid, {})["anilist"] = scores[al]
         if found:
-            await asyncio.to_thread(_save, found)
+            await asyncio.to_thread(_save, found, source)
     finally:
         _inflight.difference_update(todo)
 
 
-async def lookup(key: str, ids: list[str]) -> tuple[dict[str, dict], list[str]]:
+async def lookup(keys: dict[str, str], ids: list[str]) -> tuple[dict[str, dict], list[str]]:
     """Scores for these titles, and the ids still being looked up.
 
-    Saved scores come back right away; new ones are looked up in the
-    background and the app asks again for the pending ones.
+    keys: {"mdblist": ..., "omdb": ...} (either may be empty). Saved scores
+    come back right away; new ones are looked up in the background and the
+    app asks again for the pending ones.
     """
     ids = list(dict.fromkeys(i for i in ids if i))[:MAX_IDS]
     if not ids:
         return {}, []
+    source = "mdblist" if keys.get("mdblist") else ("omdb" if keys.get("omdb") else "none")
     saved = await asyncio.to_thread(_load, ids)
     now = datetime.now(timezone.utc)
-    stale = [m for m in ids if m not in saved or not _fresh(saved[m], now)]
-    can_fetch = bool(key) and time.monotonic() >= _blocked_until
-    if stale and can_fetch:
+    stale = [m for m in ids if m not in saved or not _fresh(saved[m], now, source)]
+    if stale:
         new = [m for m in stale if m not in _inflight]
         if new:
             _inflight.update(new)
-            t = asyncio.create_task(_fetch(key, new))
+            t = asyncio.create_task(_fetch(keys, source, new))
             _tasks.add(t)
             t.add_done_callback(_tasks.discard)
-        # Give quick lookups a moment so most come back in one go.
-        waiting = [t for t in _tasks]
-        if waiting:
-            await asyncio.wait(waiting, timeout=WAIT)
+        if _tasks:
+            await asyncio.wait(list(_tasks), timeout=WAIT)
         saved = await asyncio.to_thread(_load, ids)
-    out: dict[str, dict] = {}
-    for mid in ids:
-        row = saved.get(mid)
-        v = _out(row) if row is not None else None
-        if v:
-            out[mid] = v
-    pending = [m for m in ids if m in _inflight] if can_fetch else []
+    out = {mid: v for mid in ids if mid in saved and (v := _out(saved[mid]))}
+    pending = [m for m in ids if m in _inflight]
     return out, pending
 
 
 def status() -> str | None:
-    return _blocked_reason if time.monotonic() < _blocked_until else None
+    reasons = [r for p, (until, r) in _blocked.items() if time.monotonic() < until and p != "anilist"]
+    return reasons[0] if reasons else None

@@ -55,6 +55,8 @@ _NEW_COLUMNS = [
     ("user_library", "returned_at", "TIMESTAMP WITH TIME ZONE"),
     ("user_library", "note", "VARCHAR(256)"),
     ("skips", "episode", "INTEGER"),
+    ("ratings", "anilist", "INTEGER"),
+    ("ratings", "source", "VARCHAR(16)"),
 ]
 
 
@@ -495,15 +497,17 @@ def skip_out(s: SkipSegment) -> dict:
 
 @app.get("/ratings")
 async def get_ratings(user: CurrentUser, ids: str = Query("", max_length=8000)):
-    """IMDb and Rotten Tomatoes scores for posters: {meta_id: {"imdb": "7.8", "rt": 91}}.
+    """Poster scores: {meta_id: {"imdb": "7.8", "rt": 91, "anilist": 82}}.
 
-    Uses the OMDb key saved in this profile's settings (or the main profile's).
+    Uses the MDBList / OMDb key saved in this profile's settings (or the main
+    profile's). AniList scores for anime need no key.
     """
     settings = await asyncio.to_thread(_profile_settings, user.id)
-    key = _setting_str(settings, "omdbKey")
-    if not key and user.id != OWNER_ID:
-        key = _setting_str(await asyncio.to_thread(_profile_settings, OWNER_ID), "omdbKey")
-    data, pending = await ratings.lookup(key, [i.strip() for i in ids.split(",")])
+    keys = {"mdblist": _setting_str(settings, "mdblistKey"), "omdb": _setting_str(settings, "omdbKey")}
+    if not any(keys.values()) and user.id != OWNER_ID:
+        owner = await asyncio.to_thread(_profile_settings, OWNER_ID)
+        keys = {"mdblist": _setting_str(owner, "mdblistKey"), "omdb": _setting_str(owner, "omdbKey")}
+    data, pending = await ratings.lookup(keys, [i.strip() for i in ids.split(",")])
     return {"ratings": data, "pending": pending, "problem": ratings.status()}
 
 

@@ -83,25 +83,45 @@ class _PosterCardState extends State<PosterCard> {
       );
 
   Widget _ratingBadge(Rating? r) {
-    if (r == null || (r.imdb == null && r.rt == null)) return const SizedBox();
+    if (r == null || r.isEmpty) return const SizedBox();
     final small = widget.width < 130;
-    final style = TextStyle(fontSize: small ? 10 : 11, fontWeight: FontWeight.w600, color: Colors.white, height: 1.1);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
-      decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.78), borderRadius: BorderRadius.circular(6)),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        if (r.imdb != null) ...[
-          Icon(Icons.star_rounded, size: small ? 12 : 13, color: const Color(0xFFF5C518)),
-          const SizedBox(width: 2),
-          Text(r.imdb!, style: style),
-        ],
-        if (r.imdb != null && r.rt != null) const SizedBox(width: 6),
-        if (r.rt != null) ...[
-          Text(r.rt! >= 60 ? '🍅' : '🤢', style: TextStyle(fontSize: small ? 10 : 11, height: 1.1)),
-          const SizedBox(width: 2),
-          Text('${r.rt}%', style: style),
-        ],
-      ]),
+    final fs = small ? 10.0 : 11.0;
+    final style = TextStyle(fontSize: fs, fontWeight: FontWeight.w600, color: Colors.white, height: 1.1);
+    // Anime: AniList instead of IMDb (fits the poster, and it's the score anime fans use).
+    final showImdb = r.imdb != null && r.anilist == null;
+    final parts = <Widget>[
+      if (showImdb) ...[
+        Icon(Icons.star_rounded, size: fs + 2, color: const Color(0xFFF5C518)),
+        const SizedBox(width: 2),
+        Text(r.imdb!, style: style),
+      ],
+      if (r.anilist != null) ...[
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 2),
+          decoration: BoxDecoration(color: const Color(0xFF02A9FF), borderRadius: BorderRadius.circular(3)),
+          child: Text('AL', style: style.copyWith(fontSize: fs - 2, fontWeight: FontWeight.w800)),
+        ),
+        const SizedBox(width: 3),
+        Text('${r.anilist}%', style: style),
+      ],
+      if (r.rt != null) ...[
+        if (showImdb || r.anilist != null) const SizedBox(width: 6),
+        Text(r.rt! >= 60 ? '🍅' : '🤢', style: TextStyle(fontSize: fs, height: 1.1)),
+        const SizedBox(width: 2),
+        Text('${r.rt}%', style: style),
+      ],
+    ];
+    return Tooltip(
+      message: [
+        if (r.imdb != null) 'IMDb ${r.imdb}',
+        if (r.rt != null) 'Rotten Tomatoes ${r.rt}%',
+        if (r.anilist != null) 'AniList ${r.anilist}%',
+      ].join('  ·  '),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+        decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.78), borderRadius: BorderRadius.circular(6)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: parts),
+      ),
     );
   }
 

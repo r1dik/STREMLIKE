@@ -134,12 +134,14 @@ class HistoryItem(Base):
 
 
 class RatingCache(Base):
-    """IMDb and Rotten Tomatoes scores for posters, saved so OMDb's free
-    daily limit goes a long way. Shared by every profile."""
+    """IMDb / Rotten Tomatoes / AniList scores for posters, saved so the free
+    daily limits go a long way. Shared by every profile."""
 
     __tablename__ = "ratings"
 
     meta_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     imdb: Mapped[str | None] = mapped_column(String(8), nullable=True)  # "7.8"
     rt: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 91 (percent)
+    anilist: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 82 (percent), anime
+    source: Mapped[str | None] = mapped_column(String(16), nullable=True)  # "omdb" | "mdblist" | "none"
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

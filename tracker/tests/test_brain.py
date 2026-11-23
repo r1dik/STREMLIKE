@@ -309,6 +309,8 @@ def test_poster_ratings_from_omdb_are_saved(monkeypatch):
     def handler(req: httpx.Request) -> httpx.Response:
         if req.url.host == "arm.haglund.dev":
             return httpx.Response(200, json={"kitsu": 1, "imdb": "tt0213338"})
+        if req.url.host == "graphql.anilist.co":
+            return httpx.Response(200, json={"data": {"Page": {"media": []}}})
         assert req.url.host == "www.omdbapi.com"
         assert req.url.params["apikey"] == "k123"
         i = req.url.params["i"]
@@ -337,6 +339,43 @@ def test_poster_ratings_from_omdb_are_saved(monkeypatch):
         # Saved: asking again doesn't use up lookups (not-found ones too).
         again = c.get("/ratings?ids=tt0133093,tt0000001", headers=AUTH).json()["ratings"]
         assert again["tt0133093"]["rt"] == 94 and len(calls) == n
+
+
+def test_ratings_from_mdblist_and_anilist(monkeypatch):
+    from app import ratings
+
+    seen = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.host == "arm.haglund.dev":
+            return httpx.Response(200, json={"kitsu": 7442, "anilist": 16498, "imdb": "tt2560140"})
+        if req.url.host == "graphql.anilist.co":
+            return httpx.Response(200, json={"data": {"Page": {"media": [{"id": 16498, "averageScore": 85}]}}})
+        assert req.url.host == "api.mdblist.com" and req.url.params["apikey"] == "mdb1"
+        seen.append(req.url.path)
+        if req.url.path == "/imdb/movie/tt0944947":
+            return httpx.Response(404, json={"error": "Not found"})
+        return httpx.Response(200, json={"title": "x", "ratings": [
+            {"source": "imdb", "value": 9.2, "score": 92},
+            {"source": "tomatoes", "value": 89, "score": 89},
+            {"source": "metacritic", "value": None},
+        ]})
+
+    monkeypatch.setattr(brain, "_client", httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    with TestClient(app) as c:
+        # No keys at all: anime still get their AniList score.
+        c.put("/settings/app", headers=AUTH, json={"data": {}})
+        r = c.get("/ratings?ids=kitsu:7442", headers=AUTH).json()["ratings"]
+        assert r["kitsu:7442"] == {"anilist": 85}
+        assert seen == []
+        # With MDBList: Rotten Tomatoes for shows too, looked up again.
+        c.put("/settings/app", headers=AUTH, json={"data": {"mdblistKey": "mdb1"}})
+        r = c.get("/ratings?ids=tt0944947,kitsu:7442", headers=AUTH).json()["ratings"]
+        assert r["tt0944947"] == {"imdb": "9.2", "rt": 89}
+        assert r["kitsu:7442"] == {"imdb": "9.2", "rt": 89, "anilist": 85}
+        assert "/imdb/movie/tt0944947" in seen and "/imdb/show/tt0944947" in seen
+        assert "/imdb/show/tt2560140" in seen  # anime tries "show" first
+        assert "/imdb/movie/tt2560140" not in seen
 
 
 def test_parse_omdb_without_rotten_tomatoes():

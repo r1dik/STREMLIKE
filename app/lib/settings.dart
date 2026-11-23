@@ -52,7 +52,7 @@ class AppState extends ChangeNotifier {
     _kReleases, _kSubSize, _kSubBottom, _kSubBg, _kHomeOrder, _kHomeHidden,
     _kAniToken, _kAniClient, _kAniSync, _kNotifyNew, _kNormalize, _kAvoidDv,
     _kSkipUncached, 'skipdbShare', 'skipdbKey', 'tmdbKey', 'bgTrailers', 'showLangs', 'hiddenTitles', 'catchupDeclined',
-    'recentSearches', 'subsOnlyForeign', 'omdbKey', 'posterRatings',
+    'recentSearches', 'subsOnlyForeign', 'omdbKey', 'mdblistKey', 'posterRatings',
   ];
 
   String trackerUrl = '';
@@ -209,6 +209,7 @@ class AppState extends ChangeNotifier {
     tmdbKey = p.getString('tmdbKey') ?? '';
     bgTrailers = p.getBool('bgTrailers') ?? false;
     omdbKey = p.getString('omdbKey') ?? '';
+    mdblistKey = p.getString('mdblistKey') ?? '';
     posterRatings = p.getBool('posterRatings') ?? true;
     librarySort = p.getString('librarySort') ?? 'added';
     trackerUrl = p.getString(_kTrackerUrl) ?? '';
@@ -756,7 +757,15 @@ class AppState extends ChangeNotifier {
 
   /// OMDb key: your server uses it to look up IMDb and Rotten Tomatoes scores.
   String omdbKey = '';
+  /// MDBList key (preferred over OMDb: it has Rotten Tomatoes for shows too).
+  String mdblistKey = '';
   bool posterRatings = true;
+
+  Future<void> setMdblistKey(String v) async {
+    mdblistKey = v.trim();
+    (await SharedPreferences.getInstance()).setString('mdblistKey', mdblistKey);
+    notifyListeners();
+  }
 
   Future<void> setOmdbKey(String v) async {
     omdbKey = v.trim();
@@ -770,9 +779,10 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Ratings badges are on and the server can provide them.
+  /// Ratings badges are on and the server can provide them (AniList scores
+  /// for anime work without a key).
   bool get ratingsReady =>
-      posterRatings && omdbKey.isNotEmpty && tracker != null && trackerFeatures.contains('ratings');
+      posterRatings && trackerUrl.isNotEmpty && trackerToken.isNotEmpty && trackerFeatures.contains('ratings');
 
   /// Netflix-style muted trailers behind title pages (off by default).
   bool bgTrailers = false;

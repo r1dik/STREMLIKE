@@ -7,7 +7,7 @@ import 'package:provider/provider.dart';
 import '../ratings.dart';
 import '../settings.dart';
 
-/// Settings section: IMDb and Rotten Tomatoes scores on posters.
+/// Settings section: IMDb, Rotten Tomatoes and AniList scores on posters.
 class RatingsSettings extends StatefulWidget {
   const RatingsSettings({super.key});
 
@@ -17,50 +17,63 @@ class RatingsSettings extends StatefulWidget {
 
 class _RatingsSettingsState extends State<RatingsSettings> {
   late final AppState app;
-  late final TextEditingController _key;
+  late final TextEditingController _mdb;
+  late final TextEditingController _omdb;
   String? _status;
   bool _ok = false;
-  bool _busy = false;
+  String? _busy;
 
   @override
   void initState() {
     super.initState();
     app = context.read<AppState>();
-    _key = TextEditingController(text: app.omdbKey);
+    _mdb = TextEditingController(text: app.mdblistKey);
+    _omdb = TextEditingController(text: app.omdbKey);
   }
 
   @override
   void dispose() {
-    _key.dispose();
+    _mdb.dispose();
+    _omdb.dispose();
     super.dispose();
   }
 
-  Future<void> _save() async {
-    final k = _key.text.trim();
-    if (k.isEmpty) {
-      await app.setOmdbKey('');
-      Ratings.instance.reset();
-      setState(() {
-        _ok = true;
-        _status = 'Removed';
-      });
-      return;
+  // Both are tested with The Shawshank Redemption.
+  Future<void> _testMdblist(String k) async {
+    final r = await http
+        .get(Uri.https('api.mdblist.com', '/imdb/movie/tt0111161', {'apikey': k}))
+        .timeout(const Duration(seconds: 12));
+    if (r.statusCode == 401 || r.statusCode == 403) throw Exception('MDBList didn\'t accept that key');
+    if (r.statusCode == 429) throw Exception('MDBList says today\'s limit is used up. Try tomorrow.');
+    final j = jsonDecode(utf8.decode(r.bodyBytes));
+    if (j is! Map || j['ratings'] == null) {
+      throw Exception(j is Map && j['error'] != null ? 'MDBList: ${j['error']}' : 'MDBList returned ${r.statusCode}');
     }
-    setState(() => _busy = true);
+  }
+
+  Future<void> _testOmdb(String k) async {
+    final r = await http
+        .get(Uri.https('www.omdbapi.com', '/', {'apikey': k, 'i': 'tt0111161'}))
+        .timeout(const Duration(seconds: 10));
+    final j = jsonDecode(utf8.decode(r.bodyBytes));
+    if (j is! Map || j['Response'] != 'True') {
+      throw Exception(j is Map && j['Error'] != null ? 'OMDb: ${j['Error']}' : 'OMDb returned ${r.statusCode}');
+    }
+  }
+
+  Future<void> _save(String which) async {
+    final c = which == 'mdblist' ? _mdb : _omdb;
+    final k = c.text.trim();
+    setState(() => _busy = which);
     try {
-      // Test it with The Shawshank Redemption.
-      final r = await http
-          .get(Uri.https('www.omdbapi.com', '/', {'apikey': k, 'i': 'tt0111161'}))
-          .timeout(const Duration(seconds: 10));
-      final j = jsonDecode(utf8.decode(r.bodyBytes));
-      if (j is! Map || j['Response'] != 'True') {
-        throw Exception(j is Map && j['Error'] != null ? '${j['Error']}' : 'OMDb returned ${r.statusCode}');
-      }
-      await app.setOmdbKey(k);
+      if (k.isNotEmpty) await (which == 'mdblist' ? _testMdblist(k) : _testOmdb(k));
+      await (which == 'mdblist' ? app.setMdblistKey(k) : app.setOmdbKey(k));
       Ratings.instance.reset();
       setState(() {
         _ok = true;
-        _status = 'Working. Scores show up on posters as you browse.';
+        _status = k.isEmpty
+            ? 'Removed'
+            : 'Working. Scores fill in as you browse (the first time takes a minute for a big library).';
       });
     } catch (e) {
       setState(() {
@@ -68,9 +81,28 @@ class _RatingsSettingsState extends State<RatingsSettings> {
         _status = '$e'.replaceFirst('Exception: ', '');
       });
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _busy = null);
     }
   }
+
+  Widget _keyRow(String which, TextEditingController c, String label) => Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: Row(children: [
+          Expanded(
+            child: TextField(
+              controller: c,
+              obscureText: true,
+              decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
+              onSubmitted: (_) => _save(which),
+            ),
+          ),
+          const SizedBox(width: 12),
+          FilledButton(
+            onPressed: _busy != null ? null : () => _save(which),
+            child: Text(_busy == which ? 'Testing...' : 'Save & test'),
+          ),
+        ]),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -81,9 +113,11 @@ class _RatingsSettingsState extends State<RatingsSettings> {
       Text('Ratings on posters', style: theme.textTheme.titleLarge),
       const SizedBox(height: 4),
       Text(
-        'Shows the IMDb score and Rotten Tomatoes score on posters. Needs a free OMDb key: '
-        'omdbapi.com → API Key → FREE (1,000 lookups a day). Your server saves the scores, '
-        'so that\'s plenty, and every device and profile uses the same key.',
+        'Anime get their AniList score with no setup. For IMDb and Rotten Tomatoes, add a free key: '
+        'MDBList is best (Rotten Tomatoes for shows too): mdblist.com → log in → Preferences → API Access. '
+        'OMDb also works (mostly movies): omdbapi.com → API Key → FREE. '
+        'If you add both, MDBList is used. Your server saves the scores, so the free limits are plenty, '
+        'and every device and profile uses the same keys.',
         style: theme.textTheme.bodyMedium,
       ),
       if (!serverOk)
@@ -97,18 +131,8 @@ class _RatingsSettingsState extends State<RatingsSettings> {
         value: state.posterRatings,
         onChanged: app.setPosterRatings,
       ),
-      Row(children: [
-        Expanded(
-          child: TextField(
-            controller: _key,
-            obscureText: true,
-            decoration: const InputDecoration(labelText: 'OMDb API key', border: OutlineInputBorder()),
-            onSubmitted: (_) => _save(),
-          ),
-        ),
-        const SizedBox(width: 12),
-        FilledButton(onPressed: _busy ? null : _save, child: Text(_busy ? 'Testing...' : 'Save & test')),
-      ]),
+      _keyRow('mdblist', _mdb, 'MDBList API key (recommended)'),
+      _keyRow('omdb', _omdb, 'OMDb API key'),
       if (_status != null)
         Padding(
           padding: const EdgeInsets.only(top: 8),
