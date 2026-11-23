@@ -54,7 +54,11 @@ class PlayerArgs {
     this.season,
     this.episode,
     this.party,
+    this.fullscreen = false,
   });
+
+  /// Open straight into fullscreen (the episode before was fullscreen).
+  final bool fullscreen;
 
   /// Watching together with others.
   final PartyClient? party;
@@ -166,6 +170,13 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     app = context.read<AppState>();
     RemoteTarget.current = this;
     if (a.party != null) WidgetsBinding.instance.addPostFrameCallback((_) => _partyStartPolling());
+    if (a.fullscreen) {
+      // Next episode: stay fullscreen. Wait for the player to be on screen.
+      Future.delayed(const Duration(milliseconds: 350), () {
+        final v = _videoKey.currentState;
+        if (mounted && v != null && !v.isFullscreen()) v.enterFullscreen();
+      });
+    }
     if (Device.touch) {
       // Phones: sideways and edge to edge while watching.
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
@@ -1209,6 +1220,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     final match = alternatives.firstOrNull;
     if (!mounted) return;
 
+    final full = _videoKey.currentState?.isFullscreen() ?? false;
     final route = match != null
         ? MaterialPageRoute(
             builder: (_) => PlayerScreen(
@@ -1219,11 +1231,12 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
                       meta: a.meta,
                       stream: match,
                       alternatives: alternatives,
-                      party: _party),
+                      party: _party,
+                      fullscreen: full),
                 ))
         : MaterialPageRoute(
             builder: (_) =>
-                StreamsScreen(type: a.type, metaId: a.metaId, videoId: next.id));
+                StreamsScreen(type: a.type, metaId: a.metaId, videoId: next.id, fullscreen: full));
     // Leave fullscreen first if we're in it, then swap this player out.
     final nav = Navigator.of(context);
     final self = ModalRoute.of(context);

@@ -17,12 +17,15 @@ class StreamsScreen extends StatefulWidget {
   final String videoId;
   /// False when coming back from a stream that failed, so we don't loop.
   final bool allowAutoPlay;
+  /// Coming from a fullscreen episode: open the player fullscreen too.
+  final bool fullscreen;
   const StreamsScreen(
       {super.key,
       required this.type,
       required this.metaId,
       required this.videoId,
-      this.allowAutoPlay = true});
+      this.allowAutoPlay = true,
+      this.fullscreen = false});
 
   @override
   State<StreamsScreen> createState() => _StreamsScreenState();
@@ -134,6 +137,7 @@ class _StreamsScreenState extends State<StreamsScreen> {
           meta: _meta,
           stream: s,
           alternatives: _ranked ?? const [],
+          fullscreen: widget.fullscreen,
         ),
       ),
     ));
