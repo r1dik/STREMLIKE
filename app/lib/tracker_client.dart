@@ -67,8 +67,8 @@ class TrackerClient {
   Future<List<Map<String, dynamic>>> continueWatchingAll() async =>
       List<Map<String, dynamic>>.from(await _get('/continue-watching', {'limit': '100'}) as List? ?? []);
 
-  Future<List<Map<String, dynamic>>> nextUp() async =>
-      List<Map<String, dynamic>>.from(await _get('/next-up') as List? ?? []);
+  Future<List<Map<String, dynamic>>> nextUp({int limit = 20}) async =>
+      List<Map<String, dynamic>>.from(await _get('/next-up', {'limit': '$limit'}) as List? ?? []);
 
   Future<Map<String, dynamic>?> progress(String videoId) async =>
       await _get('/progress/${Uri.encodeComponent(videoId)}') as Map<String, dynamic>?;

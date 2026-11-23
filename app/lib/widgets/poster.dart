@@ -15,6 +15,9 @@ class PosterCard extends StatefulWidget {
   /// Right-click (or long-press) handler; gets the pointer position.
   final void Function(Offset globalPosition)? onMenu;
   final double width;
+  /// A small label on the poster, e.g. "New season" or "Completed".
+  final String? tag;
+  final Color? tagColor;
   /// When set, shows watched / in-library / progress badges for this title.
   final String? metaId;
 
@@ -28,6 +31,8 @@ class PosterCard extends StatefulWidget {
     this.onMenu,
     this.width = 150,
     this.metaId,
+    this.tag,
+    this.tagColor,
   });
 
   @override
@@ -187,7 +192,23 @@ class _PosterCardState extends State<PosterCard> {
                             top: 6,
                             left: 6,
                             child: _badge(Icons.bookmark, theme.colorScheme.primary, 'In your library')),
-                      if (watched)
+                      if (widget.tag != null)
+                        Positioned(
+                          top: 6,
+                          right: 6,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: widget.tagColor ?? theme.colorScheme.primary,
+                              borderRadius: BorderRadius.circular(5),
+                              boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 4)],
+                            ),
+                            child: Text(widget.tag!.toUpperCase(),
+                                style: const TextStyle(
+                                    color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.4)),
+                          ),
+                        )
+                      else if (watched)
                         Positioned(
                             top: 6,
                             right: 6,

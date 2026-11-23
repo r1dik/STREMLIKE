@@ -21,10 +21,19 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
+/// A Next Up entry: the episode to watch next, or (for shows you've marked
+/// Completed) just the show, tagged.
 class _NextUpItem {
-  final MetaDetail meta;
-  final Episode video;
-  _NextUpItem(this.meta, this.video);
+  final String metaId;
+  final String type;
+  final String name;
+  final String? poster;
+  final Episode? video;
+  final String? tag; // 'New season' / 'Completed'
+  _NextUpItem({required this.metaId, required this.type, required this.name, this.poster, this.video, this.tag});
+
+  factory _NextUpItem.of(MetaDetail meta, Episode video, {String? tag}) => _NextUpItem(
+      metaId: meta.id, type: meta.type, name: meta.name, poster: meta.poster, video: video, tag: tag);
 }
 
 class _HomeScreenState extends State<HomeScreen> {
@@ -61,23 +70,74 @@ class _HomeScreenState extends State<HomeScreen> {
     _continue = cw;
     _nextUp = () async {
       final inProgress = (await cw.catchError((_) => <Map<String, dynamic>>[]))
-          .map((e) => e['meta_id'])
+          .map((e) => '${e['meta_id']}')
           .toSet();
-      final items = await t.nextUp();
-      final results = await Future.wait(items
-          .where((i) => !inProgress.contains(i['meta_id']))
-          .take(12)
+      final got = await Future.wait([
+        t.nextUp(limit: 40),
+        t.library().catchError((_) => <Map<String, dynamic>>[]),
+      ]);
+      final items = got[0];
+      final lib = {for (final e in got[1]) '${e['meta_id']}': e};
+      final withHistory = items.map((i) => '${i['meta_id']}').toSet();
+      String status(String id) => '${lib[id]?['status'] ?? ''}';
+      String note(String id) => '${lib[id]?['note'] ?? ''}';
+
+      // 1. Shows you're working through: the episode after your furthest one.
+      //    It starts a new season? Tag it.
+      final fromHistory = Future.wait(items
+          .where((i) => !inProgress.contains('${i['meta_id']}') && status('${i['meta_id']}') != 'completed')
+          .take(20)
           .map((i) async {
         try {
           final meta = await app.addons
               .meta(app.manifests, '${i['type'] ?? 'series'}', '${i['meta_id']}');
-          final next = meta?.nextAfter(
-              (i['last_season'] as num?)?.toInt() ?? 0, (i['last_episode'] as num?)?.toInt() ?? 0);
-          return meta == null || next == null ? null : _NextUpItem(meta, next);
+          final lastSeason = (i['last_season'] as num?)?.toInt() ?? 0;
+          final next = meta?.nextAfter(lastSeason, (i['last_episode'] as num?)?.toInt() ?? 0);
+          if (meta == null || next == null) return null;
+          return _NextUpItem.of(meta, next, tag: (next.season ?? 0) > lastSeason ? 'New season' : null);
         } catch (_) {
           return null;
         }
       }));
+      // 2. Anime listed season by season: the next season your server added
+      //    to your library ("New season of ...") starts at episode 1.
+      final sequels = Future.wait(lib.entries
+          .where((e) =>
+              status(e.key) != 'completed' &&
+              note(e.key).startsWith('New season') &&
+              !withHistory.contains(e.key) &&
+              !inProgress.contains(e.key))
+          .map((e) async {
+        try {
+          final meta = await app.addons.meta(app.manifests, '${e.value['type'] ?? 'series'}', e.key);
+          final first = meta?.nextAfter(0, 0);
+          return meta == null || first == null ? null : _NextUpItem.of(meta, first, tag: 'New season');
+        } catch (_) {
+          return null;
+        }
+      }));
+      // 3. Shows you've marked Completed wait at the end until a new season
+      //    (anime whose next season was already added are left out: that
+      //    season shows instead).
+      final completed = [
+        for (final e in lib.entries)
+          if (status(e.key) == 'completed' && note(e.key) != 'Next season added' && '${e.value['type']}' != 'movie')
+            _NextUpItem(
+              metaId: e.key,
+              type: '${e.value['type'] ?? 'series'}',
+              name: '${e.value['title'] ?? ''}',
+              poster: e.value['poster'] as String?,
+              tag: 'Completed',
+            ),
+      ];
+      final hist = (await fromHistory).whereType<_NextUpItem>().toList();
+      final seq = (await sequels).whereType<_NextUpItem>().toList();
+      final results = [
+        ...seq,
+        ...hist.where((i) => i.tag == 'New season'),
+        ...hist.where((i) => i.tag != 'New season'),
+        ...completed,
+      ];
       final list = results.whereType<_NextUpItem>().toList();
       if (mounted) setState(() => _nextUpData = list);
       return list;
@@ -206,11 +266,15 @@ class _HomeScreenState extends State<HomeScreen> {
         initialData: _newData,
         builder: (context, snap) {
           if (snap.hasError || (snap.hasData && snap.data!.isEmpty)) return const SizedBox();
+          // Episodes already in Next Up aren't repeated here.
+          final inNextUp = {for (final n in _nextUpData ?? const <_NextUpItem>[]) if (n.video != null) n.video!.id};
+          final shown = (snap.data ?? const <NewEpisode>[]).where((n) => !inNextUp.contains(n.episode.id)).toList();
+          if (snap.hasData && shown.isEmpty) return const SizedBox();
           return PosterRow(
             title: 'New Episodes',
             loading: !snap.hasData,
             children: [
-              for (final n in snap.data ?? const <NewEpisode>[])
+              for (final n in shown)
                 PosterCard(
                   metaId: n.meta.id,
                   title: n.meta.name,
@@ -302,23 +366,28 @@ class _HomeScreenState extends State<HomeScreen> {
             children: [
               for (final n in snap.data ?? const <_NextUpItem>[])
                 PosterCard(
-                  metaId: n.meta.id,
-                  title: n.meta.name,
-                  subtitle: '${episodeLabel(n.video.season, n.video.episode)}  ${n.video.title}',
-                  imageUrl: n.meta.poster,
-                  onTap: () => openStreams(context,
-                      type: n.meta.type, metaId: n.meta.id, videoId: n.video.id),
+                  metaId: n.metaId,
+                  title: n.name,
+                  subtitle: n.video == null
+                      ? 'Waiting for a new season'
+                      : '${episodeLabel(n.video!.season, n.video!.episode)}  ${n.video!.title}',
+                  imageUrl: n.poster,
+                  tag: n.tag,
+                  tagColor: n.tag == 'Completed' ? Colors.blueGrey.shade700 : Colors.green.shade700,
+                  onTap: () => n.video == null
+                      ? openDetails(context, n.type, n.metaId)
+                      : openStreams(context, type: n.type, metaId: n.metaId, videoId: n.video!.id),
                   onMenu: (pos) => showMediaMenu(
                       context,
                       pos,
                       MediaRef(
-                        type: n.meta.type,
-                        metaId: n.meta.id,
-                        name: n.meta.name,
-                        poster: n.meta.poster,
-                        videoId: n.video.id,
-                        season: n.video.season,
-                        episode: n.video.episode,
+                        type: n.type,
+                        metaId: n.metaId,
+                        name: n.name,
+                        poster: n.poster,
+                        videoId: n.video?.id,
+                        season: n.video?.season,
+                        episode: n.video?.episode,
                       )),
                 ),
             ],
