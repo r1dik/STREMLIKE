@@ -458,3 +458,5 @@ def test_truehd_ranked_lower():
         {"name": "1080p", "title": "Show.S01E01.1080p.BluRay.AAC.x265.mkv", "url": "http://b"},
     ]
     assert brain.rank(streams, brain.Prefs())[0] == 1
+    # A device that plays TrueHD keeps the addon's order.
+    assert brain.rank(streams, brain.Prefs(avoid_truehd=False))[0] == 0

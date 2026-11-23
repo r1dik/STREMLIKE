@@ -50,6 +50,7 @@ Future<FoundStreams> _fromServer(
     videoId,
     metaId: metaId,
     maxHeight: app.pickPrefs.effectiveMaxHeight,
+    trueHdOk: canPlayTrueHd,
     preferBinge: prefer?.bingeGroup,
     preferGroup: prefer?.group,
     preferHeight: prefer?.height,

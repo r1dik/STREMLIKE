@@ -641,6 +641,8 @@ async def brain_streams(
     prefer_binge: Annotated[str | None, Query(max_length=256)] = None,
     prefer_group: Annotated[str | None, Query(max_length=64)] = None,
     prefer_height: Annotated[int | None, Query()] = None,
+    # The device's player can decode Dolby TrueHD (Windows app 83+).
+    truehd: bool = False,
 ):
     """Ask this profile's addons for streams and rank them with its
     languages, quality rules and the release it used last time. The device
@@ -649,7 +651,7 @@ async def brain_streams(
     prefer = None
     if prefer_binge or prefer_group:
         prefer = {"b": prefer_binge, "g": prefer_group, "h": prefer_height}
-    return await brain.find_streams(settings, type, id, meta_id, max_height, prefer)
+    return await brain.find_streams(settings, type, id, meta_id, max_height, prefer, truehd_ok=truehd)
 
 
 @app.get("/brain/addon")

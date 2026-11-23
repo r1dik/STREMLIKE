@@ -217,6 +217,7 @@ class Prefs:
     skip_uncached: bool = True
     audio: str = ""
     subs: str = ""
+    avoid_truehd: bool = True  # the device's player can't decode Dolby TrueHD
 
 
 def rank(streams: list[dict], prefs: Prefs, memory: dict | None = None) -> list[int]:
@@ -234,8 +235,8 @@ def rank(streams: list[dict], prefs: Prefs, memory: dict | None = None) -> list[
             group = 5
         elif prefs.avoid_dv_only and info.dolby_vision_only:
             group = 2
-        elif info.true_hd:
-            group = 2  # may have no sound in the app
+        elif info.true_hd and prefs.avoid_truehd:
+            group = 2  # this device would play it with no sound
         elif info.height is not None and info.height > prefs.max_height:
             group = 1
         else:
@@ -348,10 +349,11 @@ async def _addon_streams(url: str, type_: str, video_id: str) -> dict | None:
 
 
 async def find_streams(settings: dict, type_: str, video_id: str, meta_id: str | None, max_height: int,
-                       prefer: dict | None = None) -> dict:
+                       prefer: dict | None = None, truehd_ok: bool = False) -> dict:
     """prefer: {"b", "g", "h"} release to stick to (e.g. the episode playing
     now), instead of the one saved for the show."""
     addons, prefs, memory = profile_setup(settings, meta_id, max_height)
+    prefs.avoid_truehd = not truehd_ok
     if prefer:
         memory = prefer
     results = await asyncio.gather(*(_addon_streams(normalize_url(u), type_, video_id) for u in addons))

@@ -1,3 +1,4 @@
+import 'dart:io' show Platform;
 import 'dart:ui' show PlatformDispatcher;
 
 import 'languages.dart';
@@ -5,6 +6,10 @@ import 'models.dart';
 
 /// What we can tell about a stream from the text your addon shows
 /// (AIOStreams puts resolution, codec, HDR, size and cache status there).
+/// The Windows app has the full mpv engine (Dolby TrueHD and friends);
+/// the Android one doesn't yet.
+final bool canPlayTrueHd = Platform.isWindows;
+
 class StreamInfo {
   final int? height; // 2160, 1080, ...
   final bool hevc, av1;
@@ -262,8 +267,8 @@ List<StreamItem> rankStreams(List<StreamItem> streams, PickPrefs prefs,
       group = 5; // playable, but in another language
     } else if (prefs.avoidDolbyVisionOnly && info.dolbyVisionOnly) {
       group = 2;
-    } else if (info.trueHd) {
-      group = 2; // may have no sound here
+    } else if (info.trueHd && !canPlayTrueHd) {
+      group = 2; // this device would play it with no sound
 
     } else if (info.height != null && info.height! > maxH) {
       group = 1;

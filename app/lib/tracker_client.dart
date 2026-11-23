@@ -159,7 +159,8 @@ class TrackerClient {
 
   /// Streams found and ranked by the server with this profile's settings.
   Future<Map<String, dynamic>> brainStreams(String type, String videoId,
-      {String? metaId, required int maxHeight, String? preferBinge, String? preferGroup, int? preferHeight}) async {
+      {String? metaId, required int maxHeight, String? preferBinge, String? preferGroup, int? preferHeight,
+      bool trueHdOk = false}) async {
     final r = await _http
         .get(
             _u('/brain/streams', {
@@ -170,6 +171,7 @@ class TrackerClient {
               if (preferBinge != null) 'prefer_binge': preferBinge,
               if (preferGroup != null) 'prefer_group': preferGroup,
               if (preferHeight != null) 'prefer_height': '$preferHeight',
+              if (trueHdOk) 'truehd': 'true',
             }),
             headers: _headers)
         // Addons can take up to 25s each; they're asked in parallel.
