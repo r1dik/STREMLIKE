@@ -24,7 +24,29 @@ class SettingsScreen extends StatefulWidget {
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
+class _Section {
+  final String title;
+  final String blurb;
+  final IconData icon;
+  const _Section(this.title, this.blurb, this.icon);
+}
+
 class _SettingsScreenState extends State<SettingsScreen> {
+  static const _sections = [
+    _Section('Server', 'Connection, backups, sync', Icons.dns_outlined),
+    _Section('Profiles', 'Who watches, PINs, kids', Icons.people_outline),
+    _Section('Addons', 'Your Stremio addons', Icons.extension_outlined),
+    _Section('Playback', 'Auto-play, quality, skipping', Icons.play_circle_outline),
+    _Section('Audio & subtitles', 'Languages and subtitles', Icons.subtitles_outlined),
+    _Section('Home & posters', 'Rows, hidden titles, ratings', Icons.home_outlined),
+    _Section('Connected services', 'AniList, TMDB, skip times', Icons.link),
+    _Section('This device', 'Downloads', Icons.devices_outlined),
+    _Section('Updates', 'App version', Icons.system_update_alt),
+  ];
+
+  /// Open category; on phones null means the list of categories.
+  int? _open;
+
   Future<Map<String, dynamic>?>? _backup;
   String? _backupFor;
 
@@ -118,51 +140,100 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final state = context.watch<AppState>();
+    context.watch<AppState>();
     final theme = Theme.of(context);
-    return ListView(
-      padding: const EdgeInsets.all(24),
-      children: [
-        Text('Settings', style: theme.textTheme.headlineMedium),
-        const SizedBox(height: 24),
-        Text('Addons', style: theme.textTheme.titleLarge),
-        const SizedBox(height: 4),
-        Text(
-          'Paste each addon\'s manifest link (from AIOStreams, AIOMetadata, StremThru, ...). '
-          'Order matters: the first addon with details for a title is used.',
-          style: theme.textTheme.bodyMedium,
-        ),
-        const SizedBox(height: 12),
-        Row(children: [
-          Expanded(
-            child: TextField(
-              controller: _addon,
-              decoration: const InputDecoration(
-                labelText: 'Manifest URL',
-                hintText: 'https://.../manifest.json',
-                border: OutlineInputBorder(),
+    return LayoutBuilder(builder: (context, box) {
+      final wide = box.maxWidth >= 760;
+      if (wide) {
+        final i = _open ?? 0;
+        return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          SizedBox(
+            width: 260,
+            child: ListView(padding: const EdgeInsets.fromLTRB(12, 24, 12, 24), children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+                child: Text('Settings', style: theme.textTheme.headlineMedium),
               ),
-              onSubmitted: (_) => _addAddon(),
+              for (var n = 0; n < _sections.length; n++) _sectionTile(n, selected: n == i),
+            ]),
+          ),
+          const VerticalDivider(width: 1),
+          Expanded(
+            child: ListView(
+              key: PageStorageKey('settings-$i'),
+              padding: const EdgeInsets.all(24),
+              children: [
+                Text(_sections[i].title, style: theme.textTheme.headlineSmall),
+                const SizedBox(height: 16),
+                ..._body(i, context),
+              ],
             ),
           ),
-          const SizedBox(width: 12),
-          FilledButton.icon(
-              onPressed: _addAddon, icon: const Icon(Icons.add), label: const Text('Add')),
-        ]),
-        const SizedBox(height: 12),
-        if (state.loading) const LinearProgressIndicator(),
-        ReorderableListView(
-          shrinkWrap: true,
-          buildDefaultDragHandles: true,
-          physics: const NeverScrollableScrollPhysics(),
-          onReorder: (from, to) => app.moveAddon(from, to > from ? to - 1 : to),
+        ]);
+      }
+      final i = _open;
+      if (i == null) {
+        return ListView(padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 8), children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Text('Settings', style: theme.textTheme.headlineMedium),
+          ),
+          for (var n = 0; n < _sections.length; n++) _sectionTile(n),
+        ]);
+      }
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) setState(() => _open = null);
+        },
+        child: ListView(
+          key: PageStorageKey('settings-$i'),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
           children: [
-            for (final url in state.addonUrls)
-              _addonTile(state, url, key: ValueKey(url)),
+            Row(children: [
+              IconButton(
+                tooltip: 'All settings',
+                icon: const Icon(Icons.arrow_back),
+                onPressed: () => setState(() => _open = null),
+              ),
+              const SizedBox(width: 8),
+              Expanded(child: Text(_sections[i].title, style: theme.textTheme.headlineSmall)),
+            ]),
+            const SizedBox(height: 12),
+            ..._body(i, context),
           ],
         ),
-        const Divider(height: 48),
-        Text('Tracker', style: theme.textTheme.titleLarge),
+      );
+    });
+  }
+
+  Widget _sectionTile(int n, {bool selected = false}) {
+    final s = _sections[n];
+    return ListTile(
+      autofocus: Device.isTv && n == 0,
+      selected: selected,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      leading: Icon(s.icon),
+      title: Text(s.title),
+      subtitle: Text(n == 7 && Desktop.supported ? 'Downloads, Windows' : s.blurb,
+          maxLines: 1, overflow: TextOverflow.ellipsis),
+      trailing: selected ? null : const Icon(Icons.chevron_right),
+      onTap: () => setState(() => _open = n),
+    );
+  }
+
+  Widget _heading(String text) => Padding(
+        padding: const EdgeInsets.only(top: 24, bottom: 4),
+        child: Text(text, style: Theme.of(context).textTheme.titleLarge),
+      );
+
+  List<Widget> _body(int i, BuildContext context) {
+    final state = app;
+    final theme = Theme.of(context);
+    switch (i) {
+      case 0:
+        return [
+        Text('Your tracker server', style: theme.textTheme.titleLarge),
         const SizedBox(height: 4),
         Text('Your self-hosted tracker for Continue Watching, library and watched episodes.',
             style: theme.textTheme.bodyMedium),
@@ -262,32 +333,59 @@ class _SettingsScreenState extends State<SettingsScreen> {
           value: state.syncSettings,
           onChanged: app.setSyncSettings,
         ),
-        const Divider(height: 48),
-        Text('Playback', style: theme.textTheme.titleLarge),
         SwitchListTile(
-          title: const Text('Skip intros automatically'),
-          subtitle: const Text('Otherwise a "Skip intro" button appears'),
-          value: state.autoSkipIntro,
-          onChanged: app.setAutoSkipIntro,
+          title: const Text('Let my server do the work'),
+          subtitle: Text(!state.trackerFeatures.contains('brain')
+              ? 'Update your tracker (server release) to use this'
+              : !state.syncSettings
+                  ? 'Needs "Sync settings between my devices" on'
+                  : 'Your server talks to your addons: same picks on every device, and Home, search and '
+                      'title pages load from its cache. Falls back to this device if the server can\'t be reached.'),
+          value: state.serverBrain,
+          onChanged: app.setServerBrain,
         ),
-        SwitchListTile(
-          title: const Text('Play next episode automatically'),
-          subtitle: const Text('Uses a stream from the same source when possible'),
-          value: state.autoNextEpisode,
-          onChanged: app.setAutoNextEpisode,
+        ];
+      case 1:
+        return const [PeopleSettings()];
+      case 2:
+        return [
+        Text(
+          'Paste each addon\'s manifest link (from AIOStreams, AIOMetadata, StremThru, ...). '
+          'Order matters: the first addon with details for a title is used.',
+          style: theme.textTheme.bodyMedium,
         ),
-        SwitchListTile(
-          title: const Text('Background trailers on title pages'),
-          subtitle: const Text('Netflix-style: a muted trailer plays behind the artwork (uses more data)'),
-          value: state.bgTrailers,
-          onChanged: app.setBgTrailers,
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(
+            child: TextField(
+              controller: _addon,
+              decoration: const InputDecoration(
+                labelText: 'Manifest URL',
+                hintText: 'https://.../manifest.json',
+                border: OutlineInputBorder(),
+              ),
+              onSubmitted: (_) => _addAddon(),
+            ),
+          ),
+          const SizedBox(width: 12),
+          FilledButton.icon(
+              onPressed: _addAddon, icon: const Icon(Icons.add), label: const Text('Add')),
+        ]),
+        const SizedBox(height: 12),
+        if (state.loading) const LinearProgressIndicator(),
+        ReorderableListView(
+          shrinkWrap: true,
+          buildDefaultDragHandles: true,
+          physics: const NeverScrollableScrollPhysics(),
+          onReorder: (from, to) => app.moveAddon(from, to > from ? to - 1 : to),
+          children: [
+            for (final url in state.addonUrls)
+              _addonTile(state, url, key: ValueKey(url)),
+          ],
         ),
-        SwitchListTile(
-          title: const Text('Even out loud scenes'),
-          subtitle: const Text('Turns down sudden loud moments and lifts quiet dialogue'),
-          value: state.normalizeAudio,
-          onChanged: app.setNormalizeAudio,
-        ),
+        ];
+      case 3:
+        return [
         SwitchListTile(
           title: const Text('Auto-play the best stream'),
           subtitle: const Text('Starts the best match for this device after a short countdown'),
@@ -312,17 +410,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
         SwitchListTile(
-          title: const Text('Let my server do the work'),
-          subtitle: Text(!state.trackerFeatures.contains('brain')
-              ? 'Update your tracker (server release) to use this'
-              : !state.syncSettings
-                  ? 'Needs "Sync settings between my devices" on'
-                  : 'Your server talks to your addons: same picks on every device, and Home, search and '
-                      'title pages load from its cache. Falls back to this device if the server can\'t be reached.'),
-          value: state.serverBrain,
-          onChanged: app.setServerBrain,
-        ),
-        SwitchListTile(
           title: const Text('Avoid Dolby Vision-only streams'),
           subtitle: const Text('They show wrong colours on most PC screens; DV + HDR is fine'),
           value: state.avoidDvOnly,
@@ -334,6 +421,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
           value: state.skipUncached,
           onChanged: (v) => app.setStreamPrefs(skipUnc: v),
         ),
+        SwitchListTile(
+          title: const Text('Skip intros automatically'),
+          subtitle: const Text('Otherwise a "Skip intro" button appears'),
+          value: state.autoSkipIntro,
+          onChanged: app.setAutoSkipIntro,
+        ),
+        SwitchListTile(
+          title: const Text('Play next episode automatically'),
+          subtitle: const Text('Uses a stream from the same source when possible'),
+          value: state.autoNextEpisode,
+          onChanged: app.setAutoNextEpisode,
+        ),
+        SwitchListTile(
+          title: const Text('Even out loud scenes'),
+          subtitle: const Text('Turns down sudden loud moments and lifts quiet dialogue'),
+          value: state.normalizeAudio,
+          onChanged: app.setNormalizeAudio,
+        ),
+        ];
+      case 4:
+        return [
         ListTile(
           title: const Text('Preferred audio language'),
           subtitle: const Text('Picked automatically when a video has it'),
@@ -368,72 +476,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
           value: state.subsOnlyForeign,
           onChanged: app.setSubsOnlyForeign,
         ),
-        const Divider(height: 48),
-        Text('Downloads', style: theme.textTheme.titleLarge),
-        const SizedBox(height: 8),
-        if (Device.android)
-          Text('Downloads are saved in Stream Player\'s own storage on this device and play from the '
-              'Downloads tab. Removing the app removes them too.',
-              style: theme.textTheme.bodyMedium)
-        else ...[
-        Row(children: [
-          Expanded(
-            child: TextField(
-              controller: _dlFolder,
-              decoration: InputDecoration(
-                labelText: 'Download folder',
-                hintText: DownloadManager.defaultFolder,
-                border: const OutlineInputBorder(),
-              ),
-              onSubmitted: app.setDownloadFolder,
-            ),
-          ),
-          const SizedBox(width: 12),
-          FilledButton(
-            onPressed: () {
-              app.setDownloadFolder(_dlFolder.text);
-              ScaffoldMessenger.of(context)
-                  .showSnackBar(const SnackBar(content: Text('Download folder saved')));
-            },
-            child: const Text('Save'),
-          ),
-          const SizedBox(width: 8),
-          OutlinedButton(onPressed: () => app.downloads.openFolder(), child: const Text('Open')),
-        ]),
-        const SizedBox(height: 4),
-        Text('Leave empty for ${DownloadManager.defaultFolder}. Applies to new downloads.',
-            style: theme.textTheme.bodySmall),
-        ],
-        if (Desktop.supported) ...[
-          const Divider(height: 48),
-          Text('Windows', style: theme.textTheme.titleLarge),
-          StatefulBuilder(
-            builder: (context, setLocal) => Column(children: [
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Keep running in the tray when closed'),
-                subtitle: const Text(
-                    'The X button hides the window; downloads and new-episode alerts keep going. Quit from the tray icon.'),
-                value: Desktop.instance.closeToTray,
-                onChanged: (v) async {
-                  await Desktop.instance.setCloseToTray(v);
-                  setLocal(() {});
-                },
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Start with Windows'),
-                subtitle: const Text('Starts quietly in the tray when you sign in'),
-                value: Desktop.instance.startWithWindows,
-                onChanged: (v) async {
-                  await Desktop.instance.setStartWithWindows(v);
-                  setLocal(() {});
-                },
-              ),
-            ]),
-          ),
-        ],
-        const Divider(height: 48),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Per-show languages'),
+          subtitle: Text(state.showLangs.isEmpty
+              ? 'Change audio or subtitles while watching a show and it\'s remembered for that show'
+              : 'Remembered for ${state.showLangs.length} shows'),
+          trailing: state.showLangs.isEmpty
+              ? null
+              : TextButton(onPressed: () => app.clearShowLangs(), child: const Text('Reset all')),
+        ),
+        ];
+      case 5:
+        return [
         Text('Home', style: theme.textTheme.titleLarge),
         ListTile(
           contentPadding: EdgeInsets.zero,
@@ -481,15 +536,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   child: const Text('Manage'),
                 ),
         ),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Per-show languages'),
-          subtitle: Text(state.showLangs.isEmpty
-              ? 'Change audio or subtitles while watching a show and it\'s remembered for that show'
-              : 'Remembered for ${state.showLangs.length} shows'),
-          trailing: state.showLangs.isEmpty
-              ? null
-              : TextButton(onPressed: () => app.clearShowLangs(), child: const Text('Reset all')),
+        SwitchListTile(
+          title: const Text('Background trailers on title pages'),
+          subtitle: const Text('Netflix-style: a muted trailer plays behind the artwork (uses more data)'),
+          value: state.bgTrailers,
+          onChanged: app.setBgTrailers,
         ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
@@ -500,18 +551,84 @@ class _SettingsScreenState extends State<SettingsScreen> {
           onChanged: app.setNotifyNewEpisodes,
         ),
         const Divider(height: 48),
-        const PeopleSettings(),
-        const Divider(height: 48),
-        const AniListSettings(),
-        const Divider(height: 48),
-        const TmdbSettings(),
-        const Divider(height: 48),
         const RatingsSettings(),
-        const Divider(height: 48),
-        const SkipShareSettings(),
-        const Divider(height: 48),
-        Text('Updates', style: theme.textTheme.titleLarge),
+        ];
+      case 6:
+        return const [
+          AniListSettings(),
+          Divider(height: 48),
+          TmdbSettings(),
+          Divider(height: 48),
+          SkipShareSettings(),
+        ];
+      case 7:
+        return [
+        Text('Downloads', style: theme.textTheme.titleLarge),
+        const SizedBox(height: 8),
+        if (Device.android)
+          Text('Downloads are saved in Stream Player\'s own storage on this device and play from the '
+              'Downloads tab. Removing the app removes them too.',
+              style: theme.textTheme.bodyMedium)
+        else ...[
+        Row(children: [
+          Expanded(
+            child: TextField(
+              controller: _dlFolder,
+              decoration: InputDecoration(
+                labelText: 'Download folder',
+                hintText: DownloadManager.defaultFolder,
+                border: const OutlineInputBorder(),
+              ),
+              onSubmitted: app.setDownloadFolder,
+            ),
+          ),
+          const SizedBox(width: 12),
+          FilledButton(
+            onPressed: () {
+              app.setDownloadFolder(_dlFolder.text);
+              ScaffoldMessenger.of(context)
+                  .showSnackBar(const SnackBar(content: Text('Download folder saved')));
+            },
+            child: const Text('Save'),
+          ),
+          const SizedBox(width: 8),
+          OutlinedButton(onPressed: () => app.downloads.openFolder(), child: const Text('Open')),
+        ]),
         const SizedBox(height: 4),
+        Text('Leave empty for ${DownloadManager.defaultFolder}. Applies to new downloads.',
+            style: theme.textTheme.bodySmall),
+        ],
+        if (Desktop.supported) ...[
+          _heading('Windows'),
+          StatefulBuilder(
+            builder: (context, setLocal) => Column(children: [
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Keep running in the tray when closed'),
+                subtitle: const Text(
+                    'The X button hides the window; downloads and new-episode alerts keep going. Quit from the tray icon.'),
+                value: Desktop.instance.closeToTray,
+                onChanged: (v) async {
+                  await Desktop.instance.setCloseToTray(v);
+                  setLocal(() {});
+                },
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Start with Windows'),
+                subtitle: const Text('Starts quietly in the tray when you sign in'),
+                value: Desktop.instance.startWithWindows,
+                onChanged: (v) async {
+                  await Desktop.instance.setStartWithWindows(v);
+                  setLocal(() {});
+                },
+              ),
+            ]),
+          ),
+        ],
+        ];
+      default:
+        return [
         Text(kBuildNumber > 0 ? 'You have build $kBuildNumber.' : 'Development build (updates off).',
             style: theme.textTheme.bodyMedium),
         SwitchListTile(
@@ -538,8 +655,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(width: 16),
           if (_updateStatus != null) Expanded(child: Text(_updateStatus!)),
         ]),
-      ],
-    );
+        ];
+    }
   }
 
   Widget _addonTile(AppState state, String url, {required Key key}) {

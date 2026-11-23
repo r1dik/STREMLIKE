@@ -152,8 +152,6 @@ class _PeopleSettingsState extends State<PeopleSettings> {
     final theme = Theme.of(context);
 
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('Profiles', style: theme.textTheme.titleLarge),
-      const SizedBox(height: 4),
       Text('Everyone gets their own history, Continue Watching, library and settings. '
           'Profiles are saved on your server, so they show up on every device.',
           style: theme.textTheme.bodyMedium),
