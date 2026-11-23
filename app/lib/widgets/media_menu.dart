@@ -41,29 +41,39 @@ Future<void> showMediaMenu(BuildContext context, Offset position, MediaRef ref) 
   final tracker = app.tracker;
   final messenger = ScaffoldMessenger.of(context);
 
-  // Look up the current state so the menu says the right thing.
-  bool? inLibrary;
-  bool completed = false;
-  bool? watched;
-  if (tracker != null) {
-    try {
-      final results = await Future.wait([
-        tracker.library(),
-        tracker.watched(ref.metaId),
-      ]).timeout(const Duration(seconds: 3));
-      final mine = (results[0] as List<Map<String, dynamic>>).where((e) => e['meta_id'] == ref.metaId);
-      inLibrary = mine.isNotEmpty;
-      completed = mine.any((e) => e['status'] == 'completed');
-      final target = ref.targetVideo;
-      if (target != null) watched = (results[1] as Set<String>).contains(target);
-    } catch (_) {}
+  // What the menu says (in library? watched?) comes from what we already
+  // know, so it opens straight away; your server is asked in the background
+  // and the labels update when it answers.
+  // Each profile (and server) has its own library.
+  final who = '${app.trackerUrl}|${app.profileId}';
+  if (_cacheFor != who) {
+    _cacheFor = who;
+    _library = null;
+    _watchedOf.clear();
+  }
+  final st = ValueNotifier<_MenuState>(_MenuState.cached(ref));
+  final fresh = tracker == null ? Future<void>.value() : _refresh(tracker, ref, st);
+  // Nothing known about this title yet: give the server a moment.
+  if (st.value.unknown && tracker != null) {
+    await Future.any([fresh, Future<void>.delayed(const Duration(milliseconds: 150))]);
   }
   if (!context.mounted) return;
-
+  final inLibraryAtOpen = st.value.inLibrary == true;
   final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
   PopupMenuItem<String> item(String value, IconData icon, String label) => PopupMenuItem(
         value: value,
         child: Row(children: [Icon(icon, size: 20), const SizedBox(width: 12), Text(label)]),
+      );
+
+  PopupMenuItem<String> live(String value, ValueNotifier<_MenuState> n, IconData Function(_MenuState) icon,
+          String Function(_MenuState) label) =>
+      PopupMenuItem(
+        value: value,
+        child: ValueListenableBuilder<_MenuState>(
+          valueListenable: n,
+          builder: (_, m, __) =>
+              Row(children: [Icon(icon(m), size: 20), const SizedBox(width: 12), Text(label(m))]),
+        ),
       );
 
   final choice = await showMenu<String>(
@@ -76,14 +86,14 @@ Future<void> showMediaMenu(BuildContext context, Offset position, MediaRef ref) 
         item('play', Icons.play_arrow, ref.inContinueWatching ? 'Resume' : 'Play'),
       if (tracker != null) ...[
         const PopupMenuDivider(),
-        item('library', inLibrary == true ? Icons.bookmark_remove : Icons.bookmark_add_outlined,
-            inLibrary == true ? 'Remove from library' : 'Add to library'),
-        if (inLibrary == true && ref.type != 'movie')
-          item('completed', completed ? Icons.replay : Icons.task_alt,
-              completed ? 'Move back to watching' : 'Mark as completed'),
+        live('library', st, (m) => m.inLibrary == true ? Icons.bookmark_remove : Icons.bookmark_add_outlined,
+            (m) => m.inLibrary == true ? 'Remove from library' : 'Add to library'),
+        if (inLibraryAtOpen && ref.type != 'movie')
+          live('completed', st, (m) => m.completed ? Icons.replay : Icons.task_alt,
+              (m) => m.completed ? 'Move back to watching' : 'Mark as completed'),
         if (ref.targetVideo != null)
-          item('watched', watched == true ? Icons.remove_done : Icons.check_circle_outline,
-              watched == true ? 'Mark as unwatched' : 'Mark as watched')
+          live('watched', st, (m) => m.watched == true ? Icons.remove_done : Icons.check_circle_outline,
+              (m) => m.watched == true ? 'Mark as unwatched' : 'Mark as watched')
         else
           item('watchedAll', Icons.done_all, 'Mark all episodes watched'),
         if (ref.inContinueWatching)
@@ -101,6 +111,17 @@ Future<void> showMediaMenu(BuildContext context, Offset position, MediaRef ref) 
   );
   if (choice == null || !context.mounted) return;
 
+  // Act on the real state (the server has usually answered by now).
+  if (choice == 'library' || choice == 'completed' || choice == 'watched') {
+    try {
+      await fresh.timeout(const Duration(seconds: 3));
+    } catch (_) {}
+  }
+  final inLibrary = st.value.inLibrary;
+  final completed = st.value.completed;
+  final watched = st.value.watched;
+  if (!context.mounted) return;
+
   void toast(String msg) => messenger.showSnackBar(SnackBar(content: Text(msg)));
 
   try {
@@ -112,14 +133,17 @@ Future<void> showMediaMenu(BuildContext context, Offset position, MediaRef ref) 
       case 'library':
         if (inLibrary == true) {
           await tracker!.removeFromLibrary(ref.metaId);
+          _library?.remove(ref.metaId);
           toast('Removed ${ref.name} from your library');
         } else {
           await tracker!.addToLibrary(ref.metaId, ref.type, ref.name, ref.poster);
+          _library?[ref.metaId] = 'watching';
           toast('Added ${ref.name} to your library');
         }
         app.bumpHistory();
       case 'completed':
         await tracker!.setLibraryStatus(ref.metaId, completed ? 'watching' : 'completed');
+        _library?[ref.metaId] = completed ? 'watching' : 'completed';
         toast(completed
             ? '${ref.name} is back in your library'
             : '${ref.name} moved to Completed. It comes back by itself when a new season airs.');
@@ -128,6 +152,7 @@ Future<void> showMediaMenu(BuildContext context, Offset position, MediaRef ref) 
         final v = ref.targetVideo!;
         if (watched == true) {
           await tracker!.markUnwatched(v);
+          _watchedOf[ref.metaId]?.remove(v);
           toast('Marked as unwatched');
         } else {
           await tracker!.markWatched(
@@ -139,6 +164,7 @@ Future<void> showMediaMenu(BuildContext context, Offset position, MediaRef ref) 
             title: ref.name,
             poster: ref.poster,
           );
+          _watchedOf[ref.metaId]?.add(v);
           toast('Marked as watched');
           reportWatched(app,
                   metaId: ref.metaId, type: ref.type, season: ref.season, episode: ref.episode)
@@ -149,6 +175,7 @@ Future<void> showMediaMenu(BuildContext context, Offset position, MediaRef ref) 
         app.bumpHistory();
       case 'watchedAll':
         final n = await _markAllWatched(app, tracker!, ref);
+        _watchedOf.remove(ref.metaId);
         toast(n == 0 ? 'Everything was already marked watched' : 'Marked $n episodes as watched');
         app.bumpHistory();
       case 'download':
@@ -198,4 +225,48 @@ Future<int> _markAllWatched(AppState app, TrackerClient tracker, MediaRef ref) a
         )));
   }
   return todo.length;
+}
+
+
+// ---------------------------------------------------------------- menu state
+
+/// Your library (meta id -> status) and watched episodes per title, as last
+/// seen. Kept so the menu can open instantly; refreshed each time it opens.
+Map<String, String>? _library;
+String? _cacheFor;
+final Map<String, Set<String>> _watchedOf = {};
+
+class _MenuState {
+  final bool? inLibrary;
+  final bool completed;
+  final bool? watched;
+  const _MenuState(this.inLibrary, this.completed, this.watched);
+
+  bool get unknown => inLibrary == null;
+
+  factory _MenuState.cached(MediaRef ref) {
+    final lib = _library;
+    final status = lib?[ref.metaId];
+    final w = _watchedOf[ref.metaId];
+    final target = ref.targetVideo;
+    return _MenuState(
+      lib == null ? null : status != null,
+      status == 'completed',
+      target == null || w == null ? null : w.contains(target),
+    );
+  }
+}
+
+Future<void> _refresh(TrackerClient tracker, MediaRef ref, ValueNotifier<_MenuState> st) async {
+  try {
+    final results = await Future.wait([
+      tracker.library(),
+      tracker.watched(ref.metaId),
+    ]).timeout(const Duration(seconds: 6));
+    _library = {
+      for (final e in results[0] as List<Map<String, dynamic>>) '${e['meta_id']}': '${e['status'] ?? 'watching'}',
+    };
+    _watchedOf[ref.metaId] = Set<String>.from(results[1] as Set<String>);
+    st.value = _MenuState.cached(ref);
+  } catch (_) {}
 }
