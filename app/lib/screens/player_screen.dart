@@ -18,6 +18,7 @@ import '../skip_service.dart';
 import '../stream_finder.dart';
 import '../stream_picker.dart';
 import '../tracker_client.dart';
+import '../widgets/episode_panel.dart';
 import '../watch_sync.dart';
 import '../device.dart';
 import '../party.dart';
@@ -1206,17 +1207,37 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
 
   Future<void> _goNext() async {
     final next = _nextVideo;
+    if (next == null) return;
+    await _playEpisode(next);
+  }
+
+  /// The episode list beside the player.
+  bool get _hasEpisodes => a.type != 'movie' && (a.meta?.videos.length ?? 0) > 1;
+
+  void _showEpisodes(BuildContext ctx) {
+    final meta = a.meta;
+    if (meta == null) return;
+    if (_party != null && !_party!.isHost) {
+      _showToast('Only the person who started watch together can change the episode');
+      return;
+    }
+    showEpisodePanel(ctx, meta: meta, currentId: a.videoId, tracker: app.tracker, onPick: _playEpisode);
+  }
+
+  /// Switch to another episode of this show (next, or one picked from the list).
+  Future<void> _playEpisode(Episode next) async {
     // Watching together: the host moves everyone on.
     if (_party != null && !_party!.isHost) return;
-    if (next == null || _goingNext) return;
+    if (_goingNext) return;
     _goingNext = true;
-    _showToast('Finding next episode...');
+    final isNext = next.id == _nextVideo?.id;
+    _showToast(isNext ? 'Finding next episode...' : 'Finding episode ${next.episode ?? ''}...');
     await _saveProgress();
 
     _stopCountdown();
     // Same ranking as the Streams page: your audio language first, then the
     // same source/release as this episode. Usually already fetched.
-    final alternatives = await (_prefetch ?? _fetchNext(next));
+    final alternatives = await ((isNext ? _prefetch : null) ?? _fetchNext(next));
     final match = alternatives.firstOrNull;
     if (!mounted) return;
 
@@ -1779,6 +1800,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
         actions: [
           TvAction('Audio & subtitles', Icons.subtitles_outlined, () => _showTracks(ctx)),
           if (_nextVideo != null) TvAction('Next episode', Icons.skip_next, _goNext),
+          if (_hasEpisodes) TvAction('Episodes', Icons.video_library_outlined, () => _showEpisodes(ctx)),
           TvAction('Other stream', Icons.swap_horiz, () {
             if (_queue.isNotEmpty) {
               _failover('', manual: true);
@@ -1816,6 +1838,11 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(color: Colors.white, fontSize: 16)),
           ),
+          if (_hasEpisodes)
+            MaterialCustomButton(
+              icon: const Icon(Icons.video_library_outlined),
+              onPressed: () => _showEpisodes(ctx),
+            ),
           MaterialCustomButton(
             icon: Icon(_party != null ? Icons.groups : Icons.groups_outlined),
             onPressed: () => _partyButton(ctx),
@@ -1877,6 +1904,11 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
           const MaterialDesktopVolumeButton(),
           const MaterialDesktopPositionIndicator(),
           const Spacer(),
+          if (_hasEpisodes)
+            MaterialDesktopCustomButton(
+              icon: const Icon(Icons.video_library_outlined),
+              onPressed: () => _showEpisodes(ctx),
+            ),
           MaterialDesktopCustomButton(
             icon: Icon(_party != null ? Icons.groups : Icons.groups_outlined),
             onPressed: () => _partyButton(ctx),
