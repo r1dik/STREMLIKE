@@ -330,4 +330,10 @@ class TrackerClient {
         'start': start,
         'end': end,
       });
+
+  /// IMDb / Rotten Tomatoes scores: {metaId: {"imdb": "7.8", "rt": 91}}.
+  Future<Map<String, dynamic>> ratings(List<String> ids) async {
+    final j = await _get('/ratings', {'ids': ids.join(',')});
+    return Map<String, dynamic>.from((j is Map ? j['ratings'] : null) as Map? ?? {});
+  }
 }

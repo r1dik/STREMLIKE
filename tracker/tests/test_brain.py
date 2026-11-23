@@ -299,3 +299,46 @@ def test_completed_shows_and_new_seasons(monkeypatch):
         # Doesn't add it twice
         again = c.post("/library/recheck", headers=h, params={"force": True}).json()["changes"]
         assert not any(x.get("add") for x in again)
+
+
+def test_poster_ratings_from_omdb_are_saved(monkeypatch):
+    from app import ratings
+
+    calls = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.host == "arm.haglund.dev":
+            return httpx.Response(200, json={"kitsu": 1, "imdb": "tt0213338"})
+        assert req.url.host == "www.omdbapi.com"
+        assert req.url.params["apikey"] == "k123"
+        i = req.url.params["i"]
+        calls.append(i)
+        if i == "tt0000001":
+            return httpx.Response(200, json={"Response": "False", "Error": "Incorrect IMDb ID."})
+        return httpx.Response(200, json={
+            "Response": "True", "imdbRating": "8.9",
+            "Ratings": [{"Source": "Internet Movie Database", "Value": "8.9/10"},
+                        {"Source": "Rotten Tomatoes", "Value": "94%"}],
+        })
+
+    monkeypatch.setattr(brain, "_client", httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    with TestClient(app) as c:
+        # No key yet: nothing, and OMDb isn't asked.
+        assert c.get("/ratings?ids=tt0133093", headers=AUTH).json()["ratings"] == {}
+        assert calls == []
+        c.put("/settings/app", headers=AUTH, json={"data": {"omdbKey": "k123"}})
+        r = c.get("/ratings?ids=tt0133093,kitsu:1,tt0000001,tmdb:5", headers=AUTH).json()["ratings"]
+        assert r["tt0133093"] == {"imdb": "8.9", "rt": 94}
+        assert r["kitsu:1"] == {"imdb": "8.9", "rt": 94}  # anime mapped to its IMDb id
+        assert "tt0000001" not in r and "tmdb:5" not in r
+        n = len(calls)
+        # Saved: asking again doesn't use up lookups (not-found ones too).
+        again = c.get("/ratings?ids=tt0133093,tt0000001", headers=AUTH).json()["ratings"]
+        assert again["tt0133093"]["rt"] == 94 and len(calls) == n
+
+
+def test_parse_omdb_without_rotten_tomatoes():
+    from app import ratings
+
+    assert ratings.parse_omdb({"imdbRating": "N/A", "Ratings": []}) == (None, None)
+    assert ratings.parse_omdb({"imdbRating": "7.1", "Ratings": [{"Source": "Metacritic", "Value": "60/100"}]}) == ("7.1", None)

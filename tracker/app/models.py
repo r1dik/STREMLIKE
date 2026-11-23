@@ -131,3 +131,15 @@ class HistoryItem(Base):
     watched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     # Length in seconds when known (for stats); older rows are estimated.
     duration: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+
+class RatingCache(Base):
+    """IMDb and Rotten Tomatoes scores for posters, saved so OMDb's free
+    daily limit goes a long way. Shared by every profile."""
+
+    __tablename__ = "ratings"
+
+    meta_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    imdb: Mapped[str | None] = mapped_column(String(8), nullable=True)  # "7.8"
+    rt: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 91 (percent)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

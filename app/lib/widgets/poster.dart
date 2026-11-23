@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../device.dart';
+import '../ratings.dart';
 import '../settings.dart';
 
 class PosterCard extends StatefulWidget {
@@ -81,6 +82,29 @@ class _PosterCardState extends State<PosterCard> {
         ),
       );
 
+  Widget _ratingBadge(Rating? r) {
+    if (r == null || (r.imdb == null && r.rt == null)) return const SizedBox();
+    final small = widget.width < 130;
+    final style = TextStyle(fontSize: small ? 10 : 11, fontWeight: FontWeight.w600, color: Colors.white, height: 1.1);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+      decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.78), borderRadius: BorderRadius.circular(6)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        if (r.imdb != null) ...[
+          Icon(Icons.star_rounded, size: small ? 12 : 13, color: const Color(0xFFF5C518)),
+          const SizedBox(width: 2),
+          Text(r.imdb!, style: style),
+        ],
+        if (r.imdb != null && r.rt != null) const SizedBox(width: 6),
+        if (r.rt != null) ...[
+          Text(r.rt! >= 60 ? '🍅' : '🤢', style: TextStyle(fontSize: small ? 10 : 11, height: 1.1)),
+          const SizedBox(width: 2),
+          Text('${r.rt}%', style: style),
+        ],
+      ]),
+    );
+  }
+
   Widget _card(ThemeData theme) {
     final id = widget.metaId;
     final (inLib, watched, started) = id == null
@@ -91,6 +115,7 @@ class _PosterCardState extends State<PosterCard> {
               a.progressByTitle[id],
             ));
     final bar = progress ?? started;
+    final showRatings = context.select<AppState, bool>((a) => a.ratingsReady);
     return InkWell(
         onTap: widget.onTap,
         onFocusChange: (f) => setState(() => _focused = f),
@@ -145,6 +170,18 @@ class _PosterCardState extends State<PosterCard> {
                             top: 6,
                             right: 6,
                             child: _badge(Icons.check, Colors.greenAccent, 'Watched')),
+                      if (id != null && showRatings)
+                        Positioned(
+                          left: 4,
+                          bottom: bar != null && bar > 0 ? 8 : 4,
+                          child: ValueListenableBuilder<int>(
+                            valueListenable: Ratings.instance.changed,
+                            builder: (context, _, __) {
+                              final t = context.read<AppState>().tracker;
+                              return t == null ? const SizedBox() : _ratingBadge(Ratings.instance.of(id, t));
+                            },
+                          ),
+                        ),
                       if (bar != null && bar > 0)
                         Positioned(
                           left: 0,

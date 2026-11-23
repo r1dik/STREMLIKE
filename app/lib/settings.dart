@@ -52,7 +52,7 @@ class AppState extends ChangeNotifier {
     _kReleases, _kSubSize, _kSubBottom, _kSubBg, _kHomeOrder, _kHomeHidden,
     _kAniToken, _kAniClient, _kAniSync, _kNotifyNew, _kNormalize, _kAvoidDv,
     _kSkipUncached, 'skipdbShare', 'skipdbKey', 'tmdbKey', 'bgTrailers', 'showLangs', 'hiddenTitles', 'catchupDeclined',
-    'recentSearches', 'subsOnlyForeign',
+    'recentSearches', 'subsOnlyForeign', 'omdbKey', 'posterRatings',
   ];
 
   String trackerUrl = '';
@@ -208,6 +208,8 @@ class AppState extends ChangeNotifier {
     lastTab = p.getInt('lastTab') ?? 0;
     tmdbKey = p.getString('tmdbKey') ?? '';
     bgTrailers = p.getBool('bgTrailers') ?? false;
+    omdbKey = p.getString('omdbKey') ?? '';
+    posterRatings = p.getBool('posterRatings') ?? true;
     librarySort = p.getString('librarySort') ?? 'added';
     trackerUrl = p.getString(_kTrackerUrl) ?? '';
     trackerToken = p.getString(_kTrackerToken) ?? '';
@@ -749,6 +751,28 @@ class AppState extends ChangeNotifier {
     (await SharedPreferences.getInstance()).setString('tmdbKey', tmdbKey);
     notifyListeners();
   }
+
+  // ---------------- Ratings on posters ----------------
+
+  /// OMDb key: your server uses it to look up IMDb and Rotten Tomatoes scores.
+  String omdbKey = '';
+  bool posterRatings = true;
+
+  Future<void> setOmdbKey(String v) async {
+    omdbKey = v.trim();
+    (await SharedPreferences.getInstance()).setString('omdbKey', omdbKey);
+    notifyListeners();
+  }
+
+  Future<void> setPosterRatings(bool v) async {
+    posterRatings = v;
+    (await SharedPreferences.getInstance()).setBool('posterRatings', v);
+    notifyListeners();
+  }
+
+  /// Ratings badges are on and the server can provide them.
+  bool get ratingsReady =>
+      posterRatings && omdbKey.isNotEmpty && tracker != null && trackerFeatures.contains('ratings');
 
   /// Netflix-style muted trailers behind title pages (off by default).
   bool bgTrailers = false;

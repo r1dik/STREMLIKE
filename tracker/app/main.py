@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, func, inspect, select, text
 from sqlalchemy.orm import Session
 
-from . import brain, party, seasons
+from . import brain, party, ratings, seasons
 from .db import Base, SessionLocal, engine, get_db
 from .models import (OWNER_ID, HistoryItem, LibraryItem, Progress, SkipSegment, SyncedSettings, User,
                      utcnow)
@@ -312,7 +312,7 @@ def find_progress(db: Session, uid: int, video_id: str) -> Progress | None:
 
 @app.get("/health")
 def health():
-    features = ["profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed"]
+    features = ["profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings"]
     if GITHUB_TOKEN:
         features.append("updates")
     return {"ok": True, "features": features}
@@ -491,6 +491,30 @@ def skip_out(s: SkipSegment) -> dict:
         "start": s.start,
         "end": s.end,
     }
+
+
+@app.get("/ratings")
+async def get_ratings(user: CurrentUser, ids: str = Query("", max_length=8000)):
+    """IMDb and Rotten Tomatoes scores for posters: {meta_id: {"imdb": "7.8", "rt": 91}}.
+
+    Uses the OMDb key saved in this profile's settings (or the main profile's).
+    """
+    settings = await asyncio.to_thread(_profile_settings, user.id)
+    key = _setting_str(settings, "omdbKey")
+    if not key and user.id != OWNER_ID:
+        key = _setting_str(await asyncio.to_thread(_profile_settings, OWNER_ID), "omdbKey")
+    data = await ratings.lookup(key, [i.strip() for i in ids.split(",")])
+    return {"ratings": data, "problem": ratings.status()}
+
+
+def _setting_str(settings: dict, name: str) -> str:
+    v = settings.get(name)
+    if isinstance(v, str):
+        v = v.strip()
+        if v.startswith('"') and v.endswith('"'):
+            v = v[1:-1]
+        return v.strip()
+    return ""
 
 
 @app.get("/skips/{meta_id}")
