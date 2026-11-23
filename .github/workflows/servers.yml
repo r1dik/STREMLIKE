@@ -42,3 +42,11 @@ jobs:
           - **AIOStreams-Server.zip**: your own private AIOStreams. Each person should run their own with their own debrid accounts.
           NOTES
           )"
+          # Make sure it's published (not left as a draft), or servers can't see it.
+          gh release edit server --draft=false --prerelease
+          for i in 1 2 3 4 5; do
+            if gh api repos/${{ github.repository }}/releases/tags/server --jq .tag_name; then exit 0; fi
+            sleep 5
+            gh release edit server --draft=false --prerelease || true
+          done
+          echo "The server release isn't visible" && exit 1

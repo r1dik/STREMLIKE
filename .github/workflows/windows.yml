@@ -128,6 +128,28 @@ jobs:
           CL: /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
         run: flutter build windows --release --build-name 0.1.${{ github.run_number }} --build-number ${{ github.run_number }} --dart-define=BUILD_NUMBER=${{ github.run_number }} --dart-define=REPO=${{ github.repository }}
 
+      # media_kit's own libmpv leaves out some audio formats (Dolby TrueHD
+      # plays silent). Swap in a full mpv build (shinchiro, the usual
+      # Windows mpv builds). If anything goes wrong, keep the bundled one.
+      - name: Use the full mpv engine
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $out = "build/windows/x64/runner/Release"
+          if (-not (Test-Path "$out/libmpv-2.dll")) { throw "No libmpv-2.dll in the build to replace" }
+          $rel = gh api repos/shinchiro/mpv-winbuild-cmake/releases/latest | ConvertFrom-Json
+          $asset = $rel.assets | Where-Object { $_.name -match '^mpv-dev-x86_64-\d{8}-git-.*\.7z$' } | Select-Object -First 1
+          if (-not $asset) { throw "No mpv-dev x86_64 build in $($rel.tag_name)" }
+          Write-Host "Using $($asset.name)"
+          Invoke-WebRequest $asset.browser_download_url -OutFile mpv-full.7z
+          7z x mpv-full.7z -ompv-full -y | Out-Null
+          $dll = Get-ChildItem mpv-full -Recurse -Filter libmpv-2.dll | Select-Object -First 1
+          if (-not $dll) { throw "libmpv-2.dll not found in $($asset.name)" }
+          Copy-Item $dll.FullName "$out/libmpv-2.dll" -Force
+          Set-Content "$out/mpv-engine.txt" "Full mpv: $($asset.name)"
+          Write-Host "Swapped in the full libmpv ($([math]::Round($dll.Length / 1MB)) MB)"
+
       - name: Package
         run: |
           $out = "build/windows/x64/runner/Release"
