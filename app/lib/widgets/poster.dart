@@ -260,7 +260,9 @@ class PosterRow extends StatefulWidget {
 }
 
 class _PosterRowState extends State<PosterRow> {
-  final _scroll = ScrollController();
+  // Rows always start at the beginning (and never pick up a saved scroll
+  // spot from the page around them).
+  final _scroll = ScrollController(keepScrollOffset: false);
   bool _hover = false;
 
   @override
@@ -318,8 +320,6 @@ class _PosterRowState extends State<PosterRow> {
                       child: Stack(children: [
                         ListView(
                           controller: _scroll,
-                          // Don't share a saved scroll spot with the page around it.
-                          key: const PageStorageKey<String>('poster-row'),
                           scrollDirection: Axis.horizontal,
                           padding: const EdgeInsets.symmetric(horizontal: 16),
                           children: widget.children,
