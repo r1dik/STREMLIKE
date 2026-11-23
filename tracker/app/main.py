@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, Security
-from fastapi.responses import StreamingResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, func, inspect, select, text
@@ -314,7 +314,7 @@ def find_progress(db: Session, uid: int, video_id: str) -> Progress | None:
 
 @app.get("/health")
 def health():
-    features = ["profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings"]
+    features = ["profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings", "update-now"]
     if GITHUB_TOKEN:
         features.append("updates")
     return {"ok": True, "features": features}
@@ -1115,6 +1115,81 @@ def party_end(party_id: str, x_party_token: Annotated[str | None, Header()] = No
         p.members.pop(mid, None)
         p.tokens = {t: m for t, m in p.tokens.items() if m != mid}
     return {"ok": True}
+
+
+CONTROL_DIR = Path(os.environ.get("CONTROL_DIR", "/control"))
+HELPER_FRESH = 60  # seconds: update-watch.ps1 checks in every 5
+
+
+def _version() -> str:
+    try:
+        return (Path(__file__).parent / "VERSION").read_text().strip()
+    except OSError:
+        return ""
+
+
+def _update_state() -> dict:
+    status: dict = {}
+    try:
+        status = json.loads((CONTROL_DIR / "update-status.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        pass
+    helper = False
+    try:
+        # Written by Windows as UTC like 2026-11-23T08:05:00.1234567Z: seconds are plenty.
+        raw = (CONTROL_DIR / "watcher-alive").read_text(encoding="utf-8-sig").strip()[:19]
+        beat = datetime.strptime(raw, "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
+        helper = (utcnow() - beat).total_seconds() < HELPER_FRESH
+    except (OSError, ValueError):
+        pass
+    if not CONTROL_DIR.is_dir():
+        note = "Almost there: run the \"Media Tracker updates\" task on the server once more to turn this on."
+    elif not helper:
+        note = ("The update helper on the server isn't running. It starts when you sign in to the server, "
+                "or run the \"Media Tracker updates\" task once.")
+    else:
+        note = ""
+    return {
+        "version": _version(),
+        "status": status if isinstance(status, dict) else {},
+        "helper": helper,
+        "helper_note": note,
+        "requested": (CONTROL_DIR / "update-requested").exists(),
+    }
+
+
+@app.get("/server/update")
+def update_status(_: LoginOnly):
+    """Where "Update now" is up to, and whether the server can do it."""
+    return _update_state()
+
+
+@app.post("/server/update")
+def update_now(_: LoginOnly):
+    """Ask the server to check GitHub and install a new version now."""
+    st = _update_state()
+    if not st["helper"]:
+        raise HTTPException(503, st["helper_note"])
+    try:
+        (CONTROL_DIR / "update-requested").write_text(utcnow().isoformat())
+    except OSError as e:
+        raise HTTPException(503, f"Couldn't ask the server to update: {e}") from e
+    st["requested"] = True
+    return st
+
+
+_SERVER_PAGE = (Path(__file__).parent / "server_page.html")
+
+
+@app.get("/server", include_in_schema=False, response_class=HTMLResponse)
+def server_page():
+    """A small page with the server's status and an Update now button."""
+    return HTMLResponse(_SERVER_PAGE.read_text(encoding="utf-8"))
+
+
+@app.get("/", include_in_schema=False)
+def root():
+    return RedirectResponse("/server")
 
 
 @app.get("/server-info")

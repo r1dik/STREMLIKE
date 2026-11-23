@@ -23,7 +23,8 @@ jobs:
 
       - name: Zip packages
         run: |
-          (cd tracker && zip -qr ../MediaTracker-Server.zip . -x "tests/*" "*__pycache__*" ".env" "*.db" ".server-version" "update.log")
+          echo "$(date -u '+%Y-%m-%d %H:%M') UTC ($(git rev-parse --short HEAD))" > tracker/app/VERSION
+          (cd tracker && zip -qr ../MediaTracker-Server.zip . -x "tests/*" "*__pycache__*" ".env" "*.db" ".server-version" "update.log" "control/*")
           (cd aiostreams && zip -qr ../AIOStreams-Server.zip . -x ".env" "data/*")
 
       - name: Publish the "server" release

@@ -11,6 +11,8 @@ services:
       - "${TRACKER_PORT:-8080}:8080"
     volumes:
       - ./backups:/backups:ro
+      # "Update now": the tracker leaves a note here for update-watch.ps1
+      - ./control:/control
     depends_on:
       db:
         condition: service_healthy

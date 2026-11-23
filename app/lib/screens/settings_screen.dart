@@ -14,6 +14,7 @@ import '../widgets/anilist_settings.dart';
 import '../widgets/people_settings.dart';
 import '../widgets/tmdb_settings.dart';
 import '../widgets/ratings_settings.dart';
+import '../widgets/server_update.dart';
 import '../widgets/skip_share_settings.dart';
 import '../widgets/update_dialog.dart';
 
@@ -290,6 +291,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             },
           ),
         ],
+        if (state.tracker != null && state.trackerFeatures.contains('update-now')) const ServerUpdateTile(),
         const SizedBox(height: 12),
         TextField(
           controller: _url,

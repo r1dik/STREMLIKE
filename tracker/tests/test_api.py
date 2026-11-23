@@ -133,3 +133,29 @@ def test_stats_and_durations():
         y = s["years"][0]
         assert c.get("/stats", headers=sh, params={"year": y}).json()["hours"] == s["hours"]
         assert c.get("/stats", headers=sh, params={"year": 1999}).json()["hours"] == 0
+
+
+def test_update_now_button(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+
+    from app import main as m
+
+    monkeypatch.setattr(m, "CONTROL_DIR", tmp_path / "control")
+    with TestClient(app) as c:
+        assert "Update now" in c.get("/server").text
+        assert c.get("/server/update").status_code in (401, 403)
+        # Old setup: no control folder yet.
+        st = c.get("/server/update", headers=H).json()
+        assert st["helper"] is False and "once more" in st["helper_note"]
+        assert c.post("/server/update", headers=H).status_code == 503
+        # Helper running (checked in just now), last check said up to date.
+        (tmp_path / "control").mkdir()
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.1234567Z")
+        (tmp_path / "control" / "watcher-alive").write_text(now)
+        (tmp_path / "control" / "update-status.json").write_text(
+            '﻿{"state": "up-to-date", "message": "Already up to date", "at": "' + now + '"}', encoding="utf-8")
+        st = c.get("/server/update", headers=H).json()
+        assert st["helper"] is True and st["status"]["state"] == "up-to-date"
+        st = c.post("/server/update", headers=H).json()
+        assert st["requested"] is True
+        assert (tmp_path / "control" / "update-requested").exists()

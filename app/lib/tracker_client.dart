@@ -341,4 +341,12 @@ class TrackerClient {
       [for (final x in (m['pending'] as List? ?? const [])) '$x'],
     );
   }
+
+  /// "Update now": where the server's update is up to.
+  Future<Map<String, dynamic>> updateStatus() async =>
+      Map<String, dynamic>.from(await _get('/server/update') as Map? ?? {});
+
+  /// Ask the server to check GitHub and install a new version now.
+  Future<Map<String, dynamic>> updateNow() async =>
+      Map<String, dynamic>.from(await _post('/server/update', const {}) as Map? ?? {});
 }
