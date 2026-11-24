@@ -10,7 +10,6 @@ import '../settings.dart';
 import '../wake.dart';
 import '../widgets/media_menu.dart';
 import '../widgets/poster.dart';
-import '../widgets/random_pick.dart';
 import 'catalog_screen.dart';
 import 'customize_home_screen.dart';
 
@@ -195,8 +194,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 icon: const Icon(Icons.dashboard_customize_outlined),
                 label: const Text('Customize'),
               ),
-              const SizedBox(width: 8),
-              const SurpriseButton(),
             ]),
           ),
           ...rows,

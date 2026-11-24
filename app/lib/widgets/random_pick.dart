@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models.dart';
-import '../nav.dart';
+import '../screens/browse_screen.dart';
 import '../settings.dart';
 
 enum PickKind { any, movie, series, anime }
@@ -31,7 +31,7 @@ class SurpriseButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return PopupMenuButton<PickKind>(
-      tooltip: 'Pick something random from popular titles',
+      tooltip: 'Pick something random from Browse',
       onSelected: (k) => showRandomPick(context, k),
       itemBuilder: (_) => [
         for (final k in PickKind.values)
@@ -55,6 +55,14 @@ Future<void> showRandomPick(BuildContext context, PickKind kind) {
   return showDialog<void>(context: context, builder: (_) => _RandomPickDialog(kind: kind));
 }
 
+// Browse rows to draw from, per kind. Services: (row, how many pages deep).
+const _movieRows = ['popular_movies', 'top_movies', 'new_movies'];
+const _showRows = ['popular_tv', 'top_tv', 'new_tv'];
+const _animeRows = [
+  'trending', 'airing', 'season', 'popular', 'top', 'movies', 'isekai', 'action', 'romance', 'comedy',
+  'fantasy', 'slice', 'scifi', 'sports', 'mystery', 'horror',
+];
+
 class _RandomPickDialog extends StatefulWidget {
   final PickKind kind;
   const _RandomPickDialog({required this.kind});
@@ -66,9 +74,9 @@ class _RandomPickDialog extends StatefulWidget {
 class _RandomPickDialogState extends State<_RandomPickDialog> {
   final _rand = Random();
   late final AppState app;
-  final List<MetaPreview> _pool = [];
+  final List<BrowseItem> _pool = [];
   final Set<String> _shown = {};
-  MetaPreview? _pick;
+  BrowseItem? _pick;
   Future<MetaDetail?>? _meta;
   String? _error;
   bool _loading = true;
@@ -80,59 +88,80 @@ class _RandomPickDialogState extends State<_RandomPickDialog> {
     _start();
   }
 
-  bool _isAnime(CatalogDecl c) =>
-      c.type == 'anime' || '${c.name} ${c.id}'.toLowerCase().contains('anime');
-
-  bool _fits(CatalogDecl c) => switch (widget.kind) {
-        PickKind.any => c.type == 'movie' || c.type == 'series' || c.type == 'anime',
-        PickKind.movie => c.type == 'movie' && !_isAnime(c),
-        PickKind.series => c.type == 'series' && !_isAnime(c),
-        PickKind.anime => _isAnime(c),
-      };
-
-  /// Popular/trending catalogs that match the chosen kind (any matching
-  /// catalog if none is labelled that way).
-  List<(Manifest, CatalogDecl)> _catalogs() {
-    final all = [
-      for (final m in app.manifests)
-        for (final c in m.catalogs.where((c) => !c.hasRequiredExtra && _fits(c))) (m, c),
+  /// A few random (tab, row, page) spots in Browse for this kind.
+  Future<List<(String, String, int)>> _spots() async {
+    final t = app.tracker!;
+    final tabs = await t.browseTabs();
+    final services = [
+      for (final tab in tabs)
+        if (tab['key'] != 'anime' && tab['needs_tmdb'] != true) '${tab['key']}',
     ];
-    final popular = all.where((e) {
-      final n = '${e.$2.name} ${e.$2.id}'.toLowerCase();
-      return n.contains('popular') || n.contains('trending') || n.contains('top');
-    }).toList();
-    return popular.isNotEmpty ? popular : all;
+    (String, String, int) service(List<String> rows) =>
+        (services[_rand.nextInt(services.length)], rows[_rand.nextInt(rows.length)], 1 + _rand.nextInt(5));
+    (String, String, int) anime() => ('anime', _animeRows[_rand.nextInt(_animeRows.length)], 1 + _rand.nextInt(3));
+    final out = <(String, String, int)>[];
+    for (var i = 0; i < 4; i++) {
+      switch (widget.kind) {
+        case PickKind.anime:
+          out.add(anime());
+        case PickKind.movie:
+          if (services.isNotEmpty) out.add(service(_movieRows));
+        case PickKind.series:
+          if (services.isNotEmpty) out.add(service(_showRows));
+        case PickKind.any:
+          final r = _rand.nextInt(3);
+          if (r == 0 || services.isEmpty) {
+            out.add(anime());
+          } else {
+            out.add(service(r == 1 ? _movieRows : _showRows));
+          }
+      }
+    }
+    return out;
   }
 
+  bool _fits(BrowseItem i) => switch (widget.kind) {
+        PickKind.movie => i.type == 'movie' && !i.isAnime,
+        PickKind.series => i.type == 'series' && !i.isAnime,
+        PickKind.anime => i.isAnime,
+        PickKind.any => true,
+      };
+
   Future<void> _start() async {
-    final cats = _catalogs()..shuffle(_rand);
-    if (cats.isEmpty) {
+    final t = app.tracker;
+    if (t == null || !app.trackerFeatures.contains('browse')) {
       setState(() {
         _loading = false;
-        _error = 'None of your addons have a ${widget.kind.label.toLowerCase()} catalog.';
+        _error = 'Surprise me picks from Browse. Connect and update your server to use it.';
       });
       return;
     }
-    final seen = <String>{};
-    // A few catalogs, sometimes a deeper page, so picks aren't always the top 10.
-    await Future.wait(cats.take(3).map((e) async {
-      final (m, c) = e;
-      try {
-        final first = await app.addons.catalog(m, c);
-        var items = first;
-        if (c.supportsExtra('skip') && first.isNotEmpty && _rand.nextBool()) {
-          final deeper = await app.addons.catalog(m, c, skip: first.length);
-          if (deeper.isNotEmpty) items = [...first, ...deeper];
-        }
-        for (final i in items) {
-          if (app.hiddenTitles.containsKey(i.id)) continue;
-          if (seen.add('${i.type}:${i.id}')) _pool.add(i);
-        }
-      } catch (_) {}
-    }));
+    try {
+      final spots = await _spots();
+      if (spots.isEmpty) {
+        setState(() {
+          _loading = false;
+          _error = 'Add your free TMDB key in Settings → Connected services for movies and shows.';
+        });
+        return;
+      }
+      final seen = <String>{};
+      await Future.wait(spots.map((s) async {
+        try {
+          var (items, _) = await t.browseRow(s.$1, s.$2, page: s.$3);
+          // Asked too deep for a short row: use its first page.
+          if (items.isEmpty && s.$3 > 1) (items, _) = await t.browseRow(s.$1, s.$2);
+          for (final i in visibleBrowseItems(app, items.map(BrowseItem.fromJson).toList())) {
+            if (_fits(i) && seen.add(i.id)) _pool.add(i);
+          }
+        } catch (_) {}
+      }));
+    } catch (e) {
+      _error = 'Couldn\'t load Browse: $e';
+    }
     if (!mounted) return;
     setState(() => _loading = false);
-    _next();
+    if (_error == null) _next();
   }
 
   void _next() {
@@ -149,7 +178,9 @@ class _RandomPickDialogState extends State<_RandomPickDialog> {
     _shown.add(p.id);
     setState(() {
       _pick = p;
-      _meta = app.addons.meta(app.manifests, p.type, p.id);
+      // Runtime and rating from your metadata addon (regular titles only;
+      // anime details load when you open it).
+      _meta = p.isAnime ? Future.value(null) : app.addons.meta(app.manifests, p.type, p.id);
     });
   }
 
@@ -169,7 +200,7 @@ class _RandomPickDialogState extends State<_RandomPickDialog> {
         child: _loading
             ? const Center(child: CircularProgressIndicator())
             : _error != null
-                ? Center(child: Text(_error!))
+                ? Center(child: Text(_error!, textAlign: TextAlign.center))
                 : p == null
                     ? const SizedBox()
                     : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -194,10 +225,14 @@ class _RandomPickDialogState extends State<_RandomPickDialog> {
                             builder: (context, snap) {
                               final m = snap.data;
                               final info = [
-                                m?.releaseInfo ?? p.releaseInfo,
+                                m?.releaseInfo ?? (p.year.isEmpty ? null : p.year),
                                 m?.runtime,
                                 if (m?.imdbRating != null) '★ ${m!.imdbRating}',
                               ].whereType<String>().where((s) => s.isNotEmpty).join('  ·  ');
+                              final genres = (m != null && m.genres.isNotEmpty ? m.genres : p.genres)
+                                  .where((g) => g != 'Anime')
+                                  .take(4);
+                              final about = m?.description ?? (p.description.isEmpty ? null : p.description);
                               return SingleChildScrollView(
                                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                                   Text(p.name, style: theme.textTheme.headlineSmall),
@@ -205,17 +240,17 @@ class _RandomPickDialogState extends State<_RandomPickDialog> {
                                     const SizedBox(height: 6),
                                     Text(info, style: theme.textTheme.bodyMedium),
                                   ],
-                                  if (m != null && m.genres.isNotEmpty) ...[
+                                  if (genres.isNotEmpty) ...[
                                     const SizedBox(height: 4),
-                                    Text(m.genres.take(4).join(', '),
+                                    Text(genres.join(', '),
                                         style: theme.textTheme.bodySmall
                                             ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
                                   ],
                                   const SizedBox(height: 12),
                                   if (snap.connectionState != ConnectionState.done)
                                     const LinearProgressIndicator()
-                                  else if (m?.description != null)
-                                    Text(m!.description!, style: theme.textTheme.bodyMedium),
+                                  else if (about != null)
+                                    Text(about, style: theme.textTheme.bodyMedium),
                                 ]),
                               );
                             },
@@ -237,7 +272,7 @@ class _RandomPickDialogState extends State<_RandomPickDialog> {
                   final nav = Navigator.of(context);
                   final outer = nav.context;
                   nav.pop();
-                  openDetails(outer, p.type, p.id);
+                  openBrowseItem(outer, p);
                 },
           icon: const Icon(Icons.open_in_new),
           label: const Text('Open'),

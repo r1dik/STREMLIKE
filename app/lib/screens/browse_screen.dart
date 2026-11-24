@@ -7,6 +7,7 @@ import '../nav.dart';
 import '../settings.dart';
 import '../widgets/media_menu.dart';
 import '../widgets/poster.dart';
+import '../widgets/random_pick.dart';
 
 /// A title on the Browse page (from your server's own catalogs).
 class BrowseItem {
@@ -15,6 +16,7 @@ class BrowseItem {
   final String name;
   final String? poster;
   final String year;
+  final String description;
   final List<String> genres;
   final int? malId;
   final int? anilistId;
@@ -27,6 +29,7 @@ class BrowseItem {
         name = '${m['name'] ?? ''}',
         poster = m['poster'] as String?,
         year = '${m['year'] ?? ''}',
+        description = '${m['description'] ?? ''}',
         genres = [for (final g in (m['genres'] as List? ?? const [])) '$g'],
         malId = ((m['anime'] as Map?)?['mal'] as num?)?.toInt(),
         anilistId = ((m['anime'] as Map?)?['anilist'] as num?)?.toInt(),
@@ -43,6 +46,8 @@ class BrowseItem {
   String bestId(AppState app) =>
       libraryId(app) ?? (isAnime ? aliases.where((a) => a.startsWith('kitsu:')).firstOrNull : null) ?? id;
 }
+
+void openBrowseItem(BuildContext context, BrowseItem item) => _open(context, item);
 
 void _open(BuildContext context, BrowseItem item) {
   final app = context.read<AppState>();
@@ -61,6 +66,8 @@ void _open(BuildContext context, BrowseItem item) {
     openDetails(context, item.type, item.id);
   }
 }
+
+List<BrowseItem> visibleBrowseItems(AppState app, List<BrowseItem> items) => _visible(app, items);
 
 List<BrowseItem> _visible(AppState app, List<BrowseItem> items) {
   var out = items.where((i) => !app.hiddenTitles.containsKey(i.id)).toList();
@@ -140,7 +147,10 @@ class _BrowseScreenState extends State<BrowseScreen> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-              child: Text('Browse', style: theme.textTheme.headlineMedium),
+              child: Row(children: [
+                Expanded(child: Text('Browse', style: theme.textTheme.headlineMedium)),
+                const SurpriseButton(),
+              ]),
             ),
             TabBar(
               isScrollable: true,
