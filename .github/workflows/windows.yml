@@ -25,14 +25,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # On the home server, "bash" would otherwise be the WSL launcher in
-      # System32 (no Linux installed), which breaks flutter-action. Put Git's
-      # bash first for the rest of the job.
-      - name: Use Git's bash
+      # The home server (nucbox) lacks a few things GitHub's machines have:
+      # "bash" there is the WSL launcher in System32 (no Linux installed), and
+      # flutter-action needs jq. Put Git's bash first and keep a copy of jq in
+      # the runner's tool cache.
+      - name: Prepare the home server
         run: |
           $gitBin = "C:\Program Files\Git\bin"
           if (-not (Test-Path "$gitBin\bash.exe")) { throw "Git for Windows isn't installed on this runner ($gitBin\bash.exe missing)." }
           $gitBin >> $env:GITHUB_PATH
+          $jqDir = Join-Path $env:RUNNER_TOOL_CACHE "jq"
+          if (-not (Test-Path "$jqDir\jq.exe")) {
+            New-Item -ItemType Directory -Force -Path $jqDir | Out-Null
+            Invoke-WebRequest "https://github.com/jqlang/jq/releases/latest/download/jq-windows-amd64.exe" -OutFile "$jqDir\jq.exe"
+          }
+          & "$jqDir\jq.exe" --version
+          $jqDir >> $env:GITHUB_PATH
 
       - uses: subosito/flutter-action@v2
         with:
