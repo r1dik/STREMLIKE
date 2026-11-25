@@ -41,6 +41,9 @@ jobs:
           }
           & "$jqDir\jq.exe" --version
           $jqDir >> $env:GITHUB_PATH
+          # 7-Zip installs outside PATH; the mpv engine swap needs 7z.
+          $sevenZip = "C:\Program Files\7-Zip"
+          if (Test-Path "$sevenZip\7z.exe") { $sevenZip >> $env:GITHUB_PATH } else { Write-Host "::warning::7-Zip not found; the build will keep media_kit's own mpv." }
 
       - uses: subosito/flutter-action@v2
         with:
