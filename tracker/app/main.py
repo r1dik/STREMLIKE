@@ -534,7 +534,7 @@ async def get_ratings(user: CurrentUser, ids: str = Query("", max_length=8000)):
         owner = await asyncio.to_thread(_profile_settings, OWNER_ID)
         keys = {"mdblist": _setting_str(owner, "mdblistKey"), "omdb": _setting_str(owner, "omdbKey")}
     data, pending = await ratings.lookup(keys, [i.strip() for i in ids.split(",")])
-    return {"ratings": data, "pending": pending, "problem": ratings.status()}
+    return {"ratings": data, "pending": pending, "problem": ratings.status(keys)}
 
 
 def _setting_str(settings: dict, name: str) -> str:

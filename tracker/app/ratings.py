@@ -85,7 +85,9 @@ def _fresh(row: RatingCache, now: datetime, source: str) -> bool:
     if row.source is None:
         return False  # saved before AniList scores existed: look it up again
     if row.source != source:
-        return False  # you switched to MDBList: look it up again there
+        # Looked up by the backup provider (or you switched providers): keep
+        # it for a day, then ask the main one again.
+        return row.source.endswith(f":{VERSION}") and now - _aware(row.fetched_at) < timedelta(days=1)
     days = FOUND_DAYS if _has(row) else MISSING_DAYS
     return now - _aware(row.fetched_at) < timedelta(days=days)
 
@@ -233,10 +235,17 @@ async def _anilist_scores(ids: list[int]) -> dict[int, int]:
     return out
 
 
+def _providers(keys: dict[str, str]) -> list[str]:
+    """MDBList first (Rotten Tomatoes for shows too), OMDb as the backup."""
+    return [p for p in ("mdblist", "omdb") if keys.get(p)]
+
+
 async def _fetch(keys: dict[str, str], provider: str, source: str, todo: list[str]) -> None:
-    """Look titles up and save them (runs in the background)."""
+    """Look titles up and save them (runs in the background). When MDBList's
+    daily limit runs out, OMDb (if you added it too) takes over."""
     sem = asyncio.Semaphore(8)
     found: dict[str, dict] = {}
+    used: dict[str, str] = {}  # meta id -> provider that answered
     anime: dict[str, list[int]] = {}
 
     async def one(mid: str) -> None:
@@ -246,17 +255,28 @@ async def _fetch(keys: dict[str, str], provider: str, source: str, todo: list[st
                 if al:
                     anime[mid] = al
                 v: dict = {}
-                if imdb_id and provider != "none" and not _is_blocked(provider):
-                    if provider == "mdblist":
-                        kinds = ("show", "movie") if (al or seasons.is_anime_id(mid)) else ("movie", "show")
-                        r = await _mdblist(keys["mdblist"], imdb_id, kinds)
-                    else:
-                        r = await _omdb(keys["omdb"], imdb_id)
+                if imdb_id and provider != "none":
+                    r = None
+                    for p in _providers(keys):
+                        if _is_blocked(p):
+                            continue
+                        if p == "mdblist":
+                            hint = browse_kind(imdb_id)
+                            if hint == "movie":
+                                kinds: tuple[str, ...] = ("movie",)
+                            elif hint == "tv" or al or seasons.is_anime_id(mid):
+                                kinds = ("show", "movie")
+                            else:
+                                kinds = ("movie", "show")
+                            r = await _mdblist(keys["mdblist"], imdb_id, kinds)
+                        else:
+                            r = await _omdb(keys["omdb"], imdb_id)
+                        if r is not None:
+                            used[mid] = p
+                            break
                     if r is None:
-                        return  # try again later
+                        return  # every provider is out for now: try again later
                     v = {k: x for k, x in (("imdb", r[0]), ("rt", r[1])) if x is not None}
-                elif imdb_id and provider != "none":
-                    return  # provider blocked for now
                 found[mid] = v
             except Exception:  # noqa: BLE001
                 pass
@@ -270,7 +290,14 @@ async def _fetch(keys: dict[str, str], provider: str, source: str, todo: list[st
                 if got:
                     found.setdefault(mid, {})["anilist"] = round(sum(got) / len(got))
         if found:
-            await asyncio.to_thread(_save, found, source)
+            # Saved under the provider that answered (a backup answer gets
+            # replaced by MDBList's after a day).
+            groups: dict[str, dict[str, dict]] = {}
+            for mid, v in found.items():
+                src = f"{used[mid]}:{VERSION}" if mid in used else source
+                groups.setdefault(src, {})[mid] = v
+            for src, part in groups.items():
+                await asyncio.to_thread(_save, part, src)
     finally:
         _inflight.difference_update(todo)
 
@@ -306,6 +333,18 @@ async def lookup(keys: dict[str, str], ids: list[str]) -> tuple[dict[str, dict],
     return out, pending
 
 
-def status() -> str | None:
-    reasons = [r for p, (until, r) in _blocked.items() if time.monotonic() < until and p != "anilist"]
-    return reasons[0] if reasons else None
+def browse_kind(imdb_id: str) -> str | None:
+    """"movie" / "tv" when Browse already knows (saves a lookup)."""
+    from . import browse  # avoids a circular import at load time
+
+    return browse.KIND_OF.get(imdb_id)
+
+
+def status(keys: dict[str, str] | None = None) -> str | None:
+    """Why scores can't be looked up right now: only when every provider you
+    set up is out (e.g. MDBList's and OMDb's daily limits are both used up)."""
+    provs = _providers(keys) if keys is not None else [p for p in _blocked if p != "anilist"]
+    if not provs or not all(_is_blocked(p) for p in provs):
+        return None
+    reasons = [_blocked[p][1] for p in provs if p in _blocked]
+    return " · ".join(reasons) or None

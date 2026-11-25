@@ -466,3 +466,26 @@ def test_truehd_ranked_lower():
     assert brain.rank(streams, brain.Prefs())[0] == 1
     # A device that plays TrueHD keeps the addon's order.
     assert brain.rank(streams, brain.Prefs(avoid_truehd=False))[0] == 0
+
+
+def test_ratings_fall_back_to_omdb_when_mdblist_runs_out(monkeypatch):
+    from app import ratings
+
+    ratings._blocked.clear()
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.host == "arm.haglund.dev":
+            return httpx.Response(200, json=[])
+        if req.url.host == "api.mdblist.com":
+            return httpx.Response(429, json={"error": "API Limit Reached!"})
+        assert req.url.host == "www.omdbapi.com"
+        return httpx.Response(200, json={"Response": "True", "imdbRating": "7.0",
+                                          "Ratings": [{"Source": "Rotten Tomatoes", "Value": "70%"}]})
+
+    monkeypatch.setattr(brain, "_client", httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    with TestClient(app) as c:
+        c.put("/settings/app", headers=AUTH, json={"data": {"mdblistKey": "m", "omdbKey": "o"}})
+        r = c.get("/ratings?ids=tt0111111", headers=AUTH).json()
+        assert r["ratings"]["tt0111111"] == {"imdb": "7.0", "rt": 70}
+        assert r["problem"] is None  # OMDb still works
+    ratings._blocked.clear()

@@ -133,6 +133,17 @@ class _RatingsSettingsState extends State<RatingsSettings> {
       ),
       _keyRow('mdblist', _mdb, 'MDBList API key (recommended)'),
       _keyRow('omdb', _omdb, 'OMDb API key'),
+      ValueListenableBuilder<String?>(
+        valueListenable: Ratings.instance.problem,
+        builder: (_, p, __) => p == null
+            ? const SizedBox()
+            : Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text('Lookups paused: $p. Saved scores still show; the rest fill in when it resets '
+                    '(MDBList and OMDb reset daily). Adding both keys doubles how many you get.',
+                    style: const TextStyle(color: Colors.amber)),
+              ),
+      ),
       if (_status != null)
         Padding(
           padding: const EdgeInsets.only(top: 8),

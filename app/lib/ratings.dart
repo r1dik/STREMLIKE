@@ -28,6 +28,13 @@ class Ratings {
   Timer? _timer;
   TrackerClient? _tracker;
 
+  /// Titles to ask about again once lookups resume.
+  final Set<String> _later = {};
+  Timer? _laterTimer;
+
+  /// Why scores can't be looked up right now (null when all is well).
+  final ValueNotifier<String?> problem = ValueNotifier(null);
+
   /// Bumped when new scores arrive (posters listen to this).
   final ValueNotifier<int> changed = ValueNotifier(0);
 
@@ -55,7 +62,8 @@ class Ratings {
     var gotAny = false;
     await Future.wait(batches.map((batch) async {
       try {
-        final (found, pending) = await t.ratings(batch);
+        final (found, pending, paused) = await t.ratings(batch);
+        problem.value = paused;
         final again = pending.toSet();
         for (final id in batch) {
           final v = found[id];
@@ -64,6 +72,8 @@ class Ratings {
             gotAny = true;
           } else if (again.contains(id) && (_tries[id] = (_tries[id] ?? 0) + 1) < 15) {
             _queued.add(id); // still being looked up
+          } else if (paused != null) {
+            _later.add(id); // lookups paused (daily limit): ask again later
           } else {
             _known[id] = null; // no score for this one
           }
@@ -82,6 +92,14 @@ class Ratings {
     _asking.removeAll(ids);
     if (gotAny) changed.value++;
     if (_queued.isNotEmpty) _schedule(const Duration(seconds: 4));
+    if (_later.isNotEmpty) {
+      _laterTimer ??= Timer(const Duration(minutes: 15), () {
+        _laterTimer = null;
+        _queued.addAll(_later);
+        _later.clear();
+        _schedule(const Duration(milliseconds: 10));
+      });
+    }
   }
 
   /// After changing the key: ask again for everything.

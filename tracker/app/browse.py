@@ -81,6 +81,7 @@ TMDB_GENRES = {
 }
 
 _cache: dict[tuple, tuple[float, dict]] = {}
+KIND_OF: dict[str, str] = {}  # IMDb id -> "movie" / "tv" (helps rating lookups)
 
 
 def tabs(has_tmdb: bool) -> list[dict]:
@@ -174,6 +175,7 @@ async def _service_row(key: str, service: dict, row: dict, page: int) -> dict:
         tt = imdb.get(r["id"])
         if not tt:
             continue
+        KIND_OF[tt] = kind
         when = r.get("first_air_date") if kind == "tv" else r.get("release_date")
         items.append({
             "id": tt,
