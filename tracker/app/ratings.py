@@ -87,7 +87,8 @@ def _fresh(row: RatingCache, now: datetime, source: str) -> bool:
     if row.source != source:
         # Looked up by the backup provider (or you switched providers): keep
         # it for a day, then ask the main one again.
-        return row.source.endswith(f":{VERSION}") and now - _aware(row.fetched_at) < timedelta(days=1)
+        backup = row.source in (f"omdb:{VERSION}", f"mdblist:{VERSION}")
+        return backup and source != f"none:{VERSION}" and now - _aware(row.fetched_at) < timedelta(days=1)
     days = FOUND_DAYS if _has(row) else MISSING_DAYS
     return now - _aware(row.fetched_at) < timedelta(days=days)
 
