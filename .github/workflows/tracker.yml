@@ -6,6 +6,11 @@ on:
     paths: ["tracker/**", ".github/workflows/tracker.yml"]
   workflow_dispatch:
 
+# A newer push cancels the tests still running for an older one.
+concurrency:
+  group: test-tracker-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
