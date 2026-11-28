@@ -56,10 +56,19 @@ jobs:
           Remove-Item -Recurse -Force test -ErrorAction SilentlyContinue
           Copy-Item assets/app_icon.ico windows/runner/resources/app_icon.ico -Force
           $main = "windows/runner/main.cpp"
-          (Get-Content $main -Raw) `
+          # One window at a time (bring the open one to the front), and a
+          # "New window" task on the taskbar for when you want another.
+          Copy-Item windows_overlay/single_instance.h windows/runner/single_instance.h -Force
+          $src = (Get-Content $main -Raw) `
             -replace 'L"stream_player"', 'L"Stream Player"' `
-            -replace 'Win32Window::Size size\(\d+, \d+\)', 'Win32Window::Size size(1400, 860)' |
-            Set-Content $main
+            -replace 'Win32Window::Size size\(\d+, \d+\)', 'Win32Window::Size size(1400, 860)'
+          $src = $src -replace '(#include <windows\.h>)', "`$1`r`n#include `"single_instance.h`""
+          $src = [regex]::Replace($src, '(wWinMain\([^)]*\)\s*\{)', "`$1`r`n  if (StreamPlayerAlreadyRunning(command_line)) return EXIT_SUCCESS;")
+          $src = $src -replace '(::CoInitializeEx\(nullptr, COINIT_APARTMENTTHREADED\);)', "`$1`r`n  StreamPlayerAddJumpList();"
+          foreach ($need in 'single_instance.h', 'StreamPlayerAlreadyRunning', 'StreamPlayerAddJumpList') {
+            if ($src -notmatch $need) { throw "Couldn't add the single-window code to main.cpp ($need)" }
+          }
+          Set-Content $main $src
 
       - name: Get packages
         run: flutter pub get

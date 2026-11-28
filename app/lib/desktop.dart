@@ -49,6 +49,7 @@ class Desktop with WindowListener, TrayListener {
       await trayManager.setToolTip('Stream Player');
       await trayManager.setContextMenu(Menu(items: [
         MenuItem(key: 'show', label: 'Open Stream Player'),
+        MenuItem(key: 'new', label: 'New window'),
         MenuItem.separator(),
         MenuItem(key: 'restart', label: 'Restart'),
         MenuItem(key: 'quit', label: 'Quit'),
@@ -71,10 +72,22 @@ class Desktop with WindowListener, TrayListener {
     await windowManager.focus();
   }
 
+  /// The app opens one window; this flag (also on the taskbar's
+  /// right-click menu) opens another anyway.
+  static const newWindowFlag = '--new-window';
+
+  /// Another Stream Player window.
+  Future<void> newWindow() async {
+    if (!supported) return;
+    await Process.start(Platform.resolvedExecutable, const [newWindowFlag], mode: ProcessStartMode.detached);
+  }
+
   /// Close and open again (Ctrl+Shift+R, or Restart in the tray menu).
   Future<void> restart() async {
     if (!supported) return;
-    await Process.start(Platform.resolvedExecutable, const [], mode: ProcessStartMode.detached);
+    // The new copy starts while this one is still open, so it has to skip
+    // the "already open" check.
+    await Process.start(Platform.resolvedExecutable, const [newWindowFlag], mode: ProcessStartMode.detached);
     await quit();
   }
 
@@ -200,6 +213,8 @@ class Desktop with WindowListener, TrayListener {
     switch (menuItem.key) {
       case 'show':
         show();
+      case 'new':
+        newWindow();
       case 'restart':
         restart();
       case 'quit':
