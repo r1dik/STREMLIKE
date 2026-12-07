@@ -148,8 +148,8 @@ Everything Stream Player can do (Windows app, Android phone / Fire TV app, and t
 - "Best" = your preferred audio language first (then subtitle language), then
   your addon's ranking, skipping streams above your screen's resolution, Dolby
   Vision without HDR, and uncached streams (all adjustable in Settings).
-  On phones and Fire TV, Dolby TrueHD releases come lower (their player can't decode
-  TrueHD); the Windows app plays TrueHD.
+  The Windows and Android apps use a full mpv engine, so Dolby TrueHD audio and Blu-ray
+  (PGS) subtitles play there too.
 - **Same release per show**: later episodes prefer the release group and quality
   that worked before.
 - **Fallback**: if a stream won't start, stalls, errors, or is a short error clip,

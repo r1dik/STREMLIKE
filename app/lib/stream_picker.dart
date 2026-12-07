@@ -8,7 +8,9 @@ import 'models.dart';
 /// (AIOStreams puts resolution, codec, HDR, size and cache status there).
 /// The Windows app has the full mpv engine (Dolby TrueHD and friends);
 /// the Android one doesn't yet.
-final bool canPlayTrueHd = Platform.isWindows;
+/// Android builds with the full mpv engine (FULL_MPV=1) can decode it too.
+const _fullMpv = String.fromEnvironment('FULL_MPV') == '1';
+final bool canPlayTrueHd = Platform.isWindows || (Platform.isAndroid && _fullMpv);
 
 /// Debrid services as addons label their streams ("[RD⚡]", "[TB+]", ...).
 const debridServices = {

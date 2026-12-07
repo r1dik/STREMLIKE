@@ -245,6 +245,14 @@ jobs:
       - name: Get packages
         run: flutter pub get
 
+      # The default Android libmpv has no Dolby TrueHD decoder (silent audio)
+      # or Blu-ray subtitles; switch to media-kit's full build. Falls back to
+      # the default one if anything goes wrong.
+      - name: Use the full mpv engine
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 android_overlay/full_mpv.py
+
       - name: Build APK (with retries for flaky downloads)
         env:
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -252,7 +260,8 @@ jobs:
           for i in 1 2 3; do
             flutter build apk --release --target-platform android-arm,android-arm64 \
               --build-name 0.1.${{ github.run_number }} --build-number ${{ github.run_number }} \
-              --dart-define=BUILD_NUMBER=${{ github.run_number }} --dart-define=REPO=${{ github.repository }} && break
+              --dart-define=BUILD_NUMBER=${{ github.run_number }} --dart-define=REPO=${{ github.repository }} \
+              --dart-define=FULL_MPV=${FULL_MPV:-0} && break
             if [ $i -eq 3 ]; then exit 1; fi
             echo "Build failed, retrying in 30s ($i)"; sleep 30
           done
