@@ -1,6 +1,6 @@
 # Features
 
-Everything Stream Player can do (Windows app + self-hosted tracker).
+Everything Stream Player can do (Windows app, Android phone / Fire TV app, and the self-hosted server).
 
 ## Setup and the app itself
 
@@ -12,8 +12,13 @@ Everything Stream Player can do (Windows app + self-hosted tracker).
   your server, so another device gets them just by connecting.
 - **Auto-update**: offers new builds from GitHub on startup or from
   Settings → Updates, and tells you if an update failed.
+- **Settings in categories**: Profiles, Server, Addons, Playback, Audio & subtitles,
+  Home & posters, Connected services, This device, Updates (side by side on PC and TV,
+  a list you tap into on phones).
 - **Tray mode**: closing the window keeps the app running in the system tray.
   Optional **Start with Windows**.
+- **One window**: opening the app again brings the open window to the front.
+  Right-click the taskbar or tray icon → **New window** for another one.
 - Reopens at the same size and position, on the tab you last used.
 - **Error screen**: if a page breaks, it shows a readable error instead of a gray screen.
 
@@ -31,6 +36,7 @@ Everything Stream Player can do (Windows app + self-hosted tracker).
 
 ## Android (phone and Fire TV)
 - Windows: Ctrl+Shift+R (or Restart in the tray icon's menu) restarts the app
+- Install on a phone or Fire TV straight from your server: open `http://<server>:<port>/app.apk` (on Fire TV, in the Downloader app)
 - One APK (StreamPlayer-Android.apk) for phones and Fire TV / Android TV; the layout picks itself
 - Phone: tabs along the bottom, sideways full-screen player with swipe for brightness (left) and volume (right), double-tap to skip, long-press posters for the menu
 - Fire TV: works with the remote; OK plays/pauses or presses Skip intro / Next episode when they're showing, left/right skip 10 s, rewind/fast-forward 30 s, up/down opens the menu (audio & subtitles, next episode, other stream, stream info, playback, sleep timer), Back closes it; shows on the Fire TV home screen with its own banner
@@ -38,19 +44,39 @@ Everything Stream Player can do (Windows app + self-hosted tracker).
 - Play on TV: on a title page tap Play on TV, pick the Fire TV (or a PC with the app open) and your phone becomes the remote (play/pause, back 10 s, forward 30 s, skip intro, next episode, stop); it plays as the profile that sent it
 - Updates itself from GitHub (Android asks you to confirm), new-episode and download notifications (tap to open the episode), trailers, offline downloads saved in the app's storage
 
+## Browse
+
+- Your own catalogs, served and cached by your server (no catalog addon needed):
+  - **Anime** tab (AniList): Trending, Airing now, Popular this season, Coming soon,
+    All-time popular, Top rated, Anime movies, Isekai and genre rows.
+  - A tab for **Netflix, HBO Max, Disney+, Prime Video, Hulu, Apple TV+, Paramount+,
+    Peacock and Crunchyroll** (what's on each in the US, from TMDB; needs your TMDB key):
+    popular, new and top-rated shows and movies.
+- **See all** opens a whole row as a grid that keeps loading as you scroll.
+- Anime are matched to your library whatever id your addons use, so badges and the
+  right-click menu work.
+- **Surprise me** (top right): a random movie, show, anime or anything from these
+  catalogs, a few pages deep, with **Another one** to reroll.
+
 ## Home
 
-- Posters everywhere show badges: 🔖 in your library, ✓ watched, and a progress bar
-  for things you've started.
-- Rows for **Continue Watching**, **New Episodes**, **Next Up**,
-  **AniList Watching / Plan to Watch**, and every addon catalog.
+- Posters everywhere show badges: 🔖 in your library, a blue tick for shows you've
+  marked Completed, ✓ watched, and a progress bar for things you've started.
+- **Ratings on posters**: IMDb ★, Rotten Tomatoes 🍅 and AniList (AL) scores, from your
+  server (MDBList and/or OMDb key; AniList needs none). Saved for a week, so they show
+  instantly. Settings → Home & posters.
+- Rows for **Continue Watching** (things you stopped partway), **Next Up** (the episode
+  after the last one you finished; a green **New season** tag when it starts a new season,
+  including the next season of anime your server added), **New Episodes** (what aired in
+  the last 2 weeks, leaving out what's already in Next Up),
+  **AniList Watching / Plan to Watch**, and any addon catalogs.
 - **See all** on a catalog row opens the full catalog, which loads more as you scroll.
 - Scroll arrows when you hover a row; click and drag to scroll it.
 - **Customize**: reorder rows, hide them, or move one to the top.
-- **Surprise me**: a random pick from popular titles (anything, movie, show or anime),
-  with **Another one** to reroll.
 
 ## Right-click menu on any poster
+
+- Opens instantly (it updates its labels if your server says something changed).
 
 - View details, Play / Resume
 - Add to or remove from library
@@ -88,7 +114,9 @@ Everything Stream Player can do (Windows app + self-hosted tracker).
 ## Library
 
 - A grid of everything you've saved, sorted by **Recently added**, **Recently watched**
-  or **A–Z**, with Movies / Shows and **Not started** filters.
+  or **A–Z**, with Movies / Shows, **Not started** and **Completed** filters.
+- Completed shows stay out of the main list (and out of Next Up) until a new season
+  brings them back.
 
 ## Calendar
 
@@ -111,6 +139,8 @@ Everything Stream Player can do (Windows app + self-hosted tracker).
 - "Best" = your preferred audio language first (then subtitle language), then
   your addon's ranking, skipping streams above your screen's resolution, Dolby
   Vision without HDR, and uncached streams (all adjustable in Settings).
+  On phones and Fire TV, Dolby TrueHD releases come lower (their player can't decode
+  TrueHD); the Windows app plays TrueHD.
 - **Same release per show**: later episodes prefer the release group and quality
   that worked before.
 - **Fallback**: if a stream won't start, stalls, errors, or is a short error clip,
@@ -127,9 +157,17 @@ Everything Stream Player can do (Windows app + self-hosted tracker).
   as finished.
 - **Skip intro, recap and credits** using SkipDB, IntroDB, AniSkip, or times you
   marked yourself. Optional auto-skip.
-- **Mark intro or credits** yourself with the clock button (saved per season,
-  optionally shared with SkipDB).
-- **Next episode** button at the credits, and auto-play of the next episode.
+- **Mark intro or credits** yourself with the clock button: saved for that episode
+  (recaps and cold opens move the intro around), and used on other episodes of the
+  season that have no time of their own (as a button only, never auto-skipped).
+- **Next episode** button at the credits, and auto-play of the next episode
+  (stays fullscreen if you were).
+- **Episodes panel**: a button in the player slides in the season's episodes (watched
+  ticks, progress, unaired dimmed); pick one to play it.
+- **Progress bar colour**: bright by default, pick another in Settings → Playback.
+- **Full video engine on Windows**: plays every audio format, Dolby TrueHD and DTS-HD
+  included. On phones and Fire TV, an audio format that can't play switches to another
+  audio track or stream by itself.
 - **Audio and subtitles**: preferred languages picked automatically when a video
   loads; track picker including subtitles from your addons.
 - **⚙ settings**: speed, subtitle size / height / background, subtitle and audio delay.
@@ -183,7 +221,10 @@ Everything Stream Player can do (Windows app + self-hosted tracker).
 
 - Runs in Docker on your server; set up with a double-click on `setup.bat`.
 - Stores progress, history, library, Next Up, your skip times and synced settings.
-- The **server** release on the Releases page has **MediaTracker-Server.zip** for updating it: extract over
-  your `media-tracker` folder (keep `.env`) and run `setup.bat`.
+- Serves the Browse catalogs and poster ratings, and installs the Android app
+  (`/app.apk`).
+- **Updates itself** every 6 hours, or press **Update now** (Settings → Server in the
+  app, or the server's own page at `http://<server>:<port>/server`, which also shows
+  its version and status).
 - The same release has **AIOStreams-Server.zip**: your own private AIOStreams with a one-click
   `setup.bat` that also updates it.

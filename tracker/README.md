@@ -1,8 +1,12 @@
 # Media Tracker
 
-A small self-hosted watch tracker for your Stremio-addon app: resume positions,
-Continue Watching, watched episodes, Next Up, and a library. FastAPI + Postgres,
-runs with one `docker compose up`.
+The self-hosted server behind Stream Player: resume positions, Continue
+Watching, watched episodes, Next Up, library, profiles and synced settings, plus
+stream picking, the Browse catalogs, poster ratings and app downloads.
+FastAPI + Postgres, runs with one `docker compose up`.
+
+Its own page, `http://<server>:<port>/server` (also just the address), shows
+whether it's running, its version and an **Update now** button.
 
 ## Easy setup (Windows + Docker Desktop)
 
@@ -82,19 +86,22 @@ its BIOS/UEFI if it's fully shut down rather than asleep.
 `setup.bat` adds a Windows scheduled task ("Media Tracker updates") that runs
 `update-server.ps1` every 6 hours and when you sign in. If a new
 MediaTracker-Server.zip is in the GitHub "server" release, it copies the new files
-in (your `.env` and data stay) and restarts the tracker. While the repo is
-private it uses `GITHUB_TOKEN` from `.env`. What it did is in `update.log`.
+in (your `.env` and data stay) and restarts the tracker. What it did is in
+`update.log`.
 
-## App updates through the server
+**Update now** (in the app under Settings → Server, or on the `/server` page)
+updates right away. It works through a small helper, `update-watch.ps1`, that the
+updater starts in the background on the server (and at sign-in): the tracker
+leaves a note in the `control` folder and the helper runs the updater. The first
+time, run the "Media Tracker updates" task twice (once to update, once to start
+the helper).
 
-While the GitHub repo is private, put a GitHub token that can read it in `.env`:
+## App downloads and updates through the server
 
-```
-GITHUB_TOKEN=github_pat_...
-```
-
-and run `setup.bat` again. Every device then gets new app builds through your
-server, so phones and TVs never need their own token.
+Phones and TVs can install the app from `http://<server>:<port>/app.apk`, and every
+device gets new app builds through the server. If the GitHub repo is ever made
+private, put a GitHub token that can read it in `.env` (`GITHUB_TOKEN=github_pat_...`)
+and run `setup.bat` again; devices never need their own token.
 
 ## Auth
 
@@ -131,8 +138,8 @@ explicitly alongside `video_id`.
 | `GET` | `/watched/{meta_id}` | Watched video ids for a title, for episode checkmarks. |
 | `DELETE` | `/watched/{video_id}` | "Mark as unwatched". |
 | `GET` | `/next-up` | Series you're working through, with the furthest episode finished. |
-| `GET` | `/skips/{meta_id}?season=N` | Intro/outro times you marked yourself (season entry beats whole-title). |
-| `PUT` | `/skips/{meta_id}` | Save one. Body: `{"kind": "intro"\|"outro", "season": 1, "start": 30, "end": 60}`. |
+| `GET` | `/skips/{meta_id}?season=N&episode=M` | Intro/outro times you marked yourself: this episode beats this season beats the whole title (`scope` says which). |
+| `PUT` | `/skips/{meta_id}` | Save one. Body: `{"kind": "intro"\|"outro", "season": 1, "episode": 5, "start": 30, "end": 60}` (leave out `episode` for the whole season). |
 | `DELETE` | `/skips/{id}` | Remove a saved skip. |
 | `GET` / `PUT` | `/settings/{name}` | App settings shared between your devices. Body for PUT: `{"data": {...}}`. |
 | `GET` | `/library?type=movie\|series` | Saved titles. |
@@ -144,6 +151,13 @@ explicitly alongside `video_id`.
 | `PATCH` / `DELETE` | `/users/{id}` | Rename, or delete a profile and all its data (not profile 1). |
 | `PUT` | `/library/{meta_id}` | Add to library. Body: `{"type", "title", "poster"}`. |
 | `DELETE` | `/library/{meta_id}` | Remove from library. |
+| `PATCH` | `/library/{meta_id}` | Mark completed / watching. |
+| `GET` | `/browse` | Browse tabs: Anime (AniList) and streaming services (TMDB, needs the profile's TMDB key). |
+| `GET` | `/browse/{tab}/{row}?page=N` | One Browse row: `{"items", "more"}`. TMDB titles come back with IMDb ids. |
+| `GET` | `/ratings?ids=a,b` | Poster scores `{id: {"imdb", "rt", "anilist"}}` (MDBList, then OMDb, from the profile's settings; AniList needs no key). Saved a week. |
+| `GET` / `POST` | `/server/update` | Update status / ask the server to update now. |
+| `GET` | `/server` | The server's status page (updating from it asks for the API key). |
+| `GET` | `/app.apk` | The Android app, for installing on phones and Fire TV. |
 
 `PUT /progress` body:
 
