@@ -366,3 +366,94 @@ async def search(tmdb_key: str, query: str) -> dict:
     else:
         _search_cache[ck] = (time.monotonic(), out)
     return out
+
+
+# ---------------------------------------------------------------- because you watched
+
+_REC_QUERY = """
+query ($id: Int) {
+  Media(id: $id, type: ANIME) {
+    title { english romaji }
+    recommendations(sort: RATING_DESC, perPage: 25) { nodes { mediaRecommendation {
+      id idMal format seasonYear genres isAdult description(asHtml: false)
+      title { english romaji }
+      coverImage { large extraLarge }
+      bannerImage
+    } } }
+  }
+}"""
+
+_because_cache: dict[str, tuple[float, dict | None]] = {}
+BECAUSE_TTL = 12 * 3600
+
+
+async def _recs_tmdb(key: str, imdb_id: str) -> dict | None:
+    found = await _tmdb(key, f"/find/{imdb_id}", {"external_source": "imdb_id"})
+    for kind, field in (("tv", "tv_results"), ("movie", "movie_results")):
+        hits = found.get(field) or []
+        if hits:
+            hit = hits[0]
+            data = await _tmdb(key, f"/{kind}/{hit['id']}/recommendations")
+            items = await _tmdb_items(key, kind, data.get("results") or [])
+            for i in items:
+                i.pop("jp_animation", None)
+            return {"name": hit.get("name") or hit.get("title") or "", "items": items}
+    return None
+
+
+async def _recs_anime(meta_id: str) -> dict | None:
+    prefix = next((p for p in seasons._ANIME if meta_id.startswith(p)), None)
+    if prefix is None:
+        return None
+    raw = meta_id[len(prefix):].split(":")[0]
+    anilist = raw if prefix == "anilist:" else str((await seasons._map_ids(seasons._ARM_SOURCE[prefix], raw)).get("anilist") or "")
+    if not anilist.isdigit():
+        return None
+    r = await brain.client().post("https://graphql.anilist.co", timeout=20,
+                                  json={"query": _REC_QUERY, "variables": {"id": int(anilist)}})
+    r.raise_for_status()
+    media = (r.json().get("data") or {}).get("Media") or {}
+    nodes = ((media.get("recommendations") or {}).get("nodes")) or []
+    recs = [n["mediaRecommendation"] for n in nodes
+            if isinstance(n, dict) and isinstance(n.get("mediaRecommendation"), dict)
+            and not n["mediaRecommendation"].get("isAdult")]
+    title = (media.get("title") or {}).get("english") or (media.get("title") or {}).get("romaji") or ""
+    return {"name": title, "items": await _anime_items(recs)}
+
+
+async def _recs_for(tmdb_key: str, meta_id: str) -> dict | None:
+    hit = _because_cache.get(meta_id)
+    if hit and time.monotonic() - hit[0] < BECAUSE_TTL:
+        return hit[1]
+    if meta_id.startswith("tt"):
+        if not tmdb_key:
+            return None
+        out = await _recs_tmdb(tmdb_key, meta_id)
+    else:
+        out = await _recs_anime(meta_id)
+    _because_cache[meta_id] = (time.monotonic(), out)
+    return out
+
+
+async def because(tmdb_key: str, seeds: list[tuple[str, str]], seen: set[str], rows: int = 3) -> list[dict]:
+    """"Because you watched X" rows for the titles you watched most recently.
+
+    seeds: (meta_id, name you saw it as), newest first. Titles you've already
+    watched or have in your library (seen) are left out of every row.
+    """
+    out: list[dict] = []
+    for meta_id, name in seeds[: rows * 3]:
+        try:
+            recs = await _recs_for(tmdb_key, meta_id)
+        except Exception:  # noqa: BLE001
+            continue
+        if not recs:
+            continue
+        items = [i for i in recs["items"]
+                 if i["id"] not in seen and not any(a in seen for a in i.get("aliases") or [])]
+        if len(items) < 4:
+            continue
+        out.append({"source": {"id": meta_id, "name": recs["name"] or name}, "items": items[:20]})
+        if len(out) >= rows:
+            break
+    return out

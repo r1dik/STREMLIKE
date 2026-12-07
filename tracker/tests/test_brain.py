@@ -630,3 +630,37 @@ def test_hidden_and_expired_debrid_streams(monkeypatch):
         assert r["hidden"] == {"rd": 1, "ad": 1}
         gi, si = r["ranked"][0]
         assert r["addons"][gi]["streams"][si]["name"] == "[TB⚡] 1080p"
+
+
+def test_because_you_watched(monkeypatch):
+    from app import browse
+
+    browse._because_cache.clear()
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        p = req.url.path
+        if p == "/3/find/tt100":
+            return httpx.Response(200, json={"tv_results": [{"id": 5, "name": "Severance"}], "movie_results": []})
+        if p == "/3/find/tt200":
+            return httpx.Response(200, json={"tv_results": [], "movie_results": [{"id": 7, "title": "Dune"}]})
+        if p == "/3/tv/5/recommendations":
+            return httpx.Response(200, json={"results": [
+                {"id": i, "name": f"Show {i}", "poster_path": "/p.jpg", "genre_ids": [18]} for i in range(10, 16)]})
+        if p == "/3/movie/7/recommendations":
+            return httpx.Response(200, json={"results": [{"id": 30, "title": "Only one", "poster_path": "/p.jpg"}]})
+        if p.endswith("/external_ids"):
+            i = int(p.split("/")[3])
+            return httpx.Response(200, json={"imdb_id": f"tt9{i}"})
+        raise AssertionError(p)
+
+    monkeypatch.setattr(brain, "_client", httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    with TestClient(app) as c:
+        assert "because" in c.get("/health").json()["features"]
+        c.put("/settings/app", headers=AUTH, json={"data": {"tmdbKey": "tm1"}})
+        c.post("/history", headers=AUTH, json={"video_id": "tt100:1:1", "type": "series"})
+        c.post("/history", headers=AUTH, json={"video_id": "tt911:1:1", "type": "series"})  # already seen: Show 11
+        c.post("/history", headers=AUTH, json={"video_id": "tt200", "type": "movie"})  # newest, too few picks
+        c.put("/library/tt912", headers=AUTH, json={"type": "series", "title": "Show 12"})
+        rows = c.get("/because", headers=AUTH).json()["rows"]
+        assert len(rows) == 1 and rows[0]["source"] == {"id": "tt100", "name": "Severance"}
+        assert [i["id"] for i in rows[0]["items"]] == ["tt910", "tt913", "tt914", "tt915"]

@@ -68,7 +68,11 @@ Everything Stream Player can do (Windows app, Android phone / Fire TV app, and t
 - Rows for **Continue Watching** (things you stopped partway), **Next Up** (the episode
   after the last one you finished; a green **New season** tag when it starts a new season,
   including the next season of anime your server added), **New Episodes** (what aired in
-  the last 2 weeks, leaving out what's already in Next Up),
+  the last 2 weeks, leaving out what's already in Next Up; one card per show with how many
+  more are waiting; **Clear all** on the row, or right-click a show → Clear from New
+  Episodes, and only episodes that come out later bring it back), **Because you watched**
+  (recommendations for the last few titles you watched, from TMDB and AniList, leaving out
+  what you've seen or have in your library),
   **AniList Watching / Plan to Watch**, and any addon catalogs.
 - **See all** on a catalog row opens the full catalog, which loads more as you scroll.
 - Scroll arrows when you hover a row; click and drag to scroll it.

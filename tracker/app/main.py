@@ -331,7 +331,7 @@ def find_progress(db: Session, uid: int, video_id: str) -> Progress | None:
 
 @app.get("/health")
 def health():
-    features = ["profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings", "update-now", "browse", "server-search", "filler", "debrid", "reports"]
+    features = ["profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings", "update-now", "browse", "server-search", "filler", "debrid", "reports", "because"]
     if GITHUB_TOKEN:
         features.append("updates")
     return {"ok": True, "features": features}
@@ -638,6 +638,26 @@ async def search(user: CurrentUser, q: str = Query("", max_length=200)):
         return await browse.search(await _tmdb_key(user), q)
     except PermissionError as e:
         raise HTTPException(409, str(e)) from e
+
+
+def _because_seeds(user_id: int) -> tuple[list[tuple[str, str]], set[str]]:
+    with SessionLocal() as db:
+        rows = db.execute(
+            select(HistoryItem.meta_id, HistoryItem.title)
+            .where(HistoryItem.user_id == user_id).order_by(HistoryItem.watched_at.desc()).limit(500)
+        ).all()
+        lib = db.scalars(select(LibraryItem.meta_id).where(LibraryItem.user_id == user_id)).all()
+    seeds: dict[str, str] = {}
+    for meta_id, title in rows:
+        seeds.setdefault(meta_id, title or "")
+    return list(seeds.items()), set(lib) | set(seeds)
+
+
+@app.get("/because")
+async def because_you_watched(user: CurrentUser, rows: int = Query(3, ge=1, le=6)):
+    """"Because you watched" rows: recommendations for your latest titles."""
+    seeds, seen = await asyncio.to_thread(_because_seeds, user.id)
+    return {"rows": await browse.because(await _tmdb_key(user), seeds, seen, rows)}
 
 
 @app.get("/browse")

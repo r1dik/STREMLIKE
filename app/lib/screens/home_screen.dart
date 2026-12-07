@@ -12,6 +12,7 @@ import '../settings.dart';
 import '../wake.dart';
 import '../widgets/media_menu.dart';
 import '../widgets/poster.dart';
+import 'browse_screen.dart' show BrowseItem, browsePoster, visibleBrowseItems;
 import 'catalog_screen.dart';
 import 'customize_home_screen.dart';
 
@@ -49,6 +50,8 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<List<_NextUpItem>>? _nextUp;
   Future<List<NewEpisode>>? _newEps;
   List<NewEpisode>? _newData;
+  Future<List<Map<String, dynamic>>>? _because;
+  List<Map<String, dynamic>>? _becauseData;
   int _historyVersion = -1;
   String? _trackerKey;
 
@@ -58,7 +61,14 @@ class _HomeScreenState extends State<HomeScreen> {
       _continue = null;
       _nextUp = null;
       _newEps = null;
+      _because = null;
       return;
+    }
+    if (app.trackerFeatures.contains('because')) {
+      _because = t.because().catchError((_) => <Map<String, dynamic>>[]).then((r) {
+        if (mounted) setState(() => _becauseData = r);
+        return r;
+      });
     }
     _newEps = findNewEpisodes(app).then((r) {
       if (mounted) setState(() => _newData = r);
@@ -164,7 +174,9 @@ class _HomeScreenState extends State<HomeScreen> {
         case kRowNextUp:
           if (_nextUp != null && !(_nextUpData?.isEmpty ?? false)) rows.add(_nextUpRow());
         case kRowNewEpisodes:
-          if (_newEps != null && !(_newData?.isEmpty ?? false)) rows.add(_newRow());
+          if (_newEps != null && !(_newData?.isEmpty ?? false)) rows.add(_newRow(app));
+        case kRowBecause:
+          if (_because != null) rows.addAll(_becauseRows(app));
         default:
           final extra = extraHomeRow(context, def.key);
           if (extra != null) {
@@ -247,45 +259,88 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _newRow() => FutureBuilder<List<NewEpisode>>(
+  Widget _newRow(AppState app) => FutureBuilder<List<NewEpisode>>(
         key: const ValueKey('new'),
         future: _newEps,
         initialData: _newData,
         builder: (context, snap) {
           if (snap.hasError || (snap.hasData && snap.data!.isEmpty)) return const SizedBox();
-          // Episodes already in Next Up aren't repeated here.
+          // Episodes already in Next Up aren't repeated here, nor ones you cleared.
           final inNextUp = {for (final n in _nextUpData ?? const <_NextUpItem>[]) if (n.video != null) n.video!.id};
-          final shown = (snap.data ?? const <NewEpisode>[]).where((n) => !inNextUp.contains(n.episode.id)).toList();
-          if (snap.hasData && shown.isEmpty) return const SizedBox();
+          final left = (snap.data ?? const <NewEpisode>[])
+              .where((n) => !inNextUp.contains(n.episode.id) && !app.newEpisodeCleared(n.meta.id, n.released));
+          // One card per show: the earliest new episode you haven't seen
+          // (where to carry on), with how many more are waiting.
+          final byShow = <String, List<NewEpisode>>{};
+          for (final n in left) {
+            byShow.putIfAbsent(n.meta.id, () => []).add(n);
+          }
+          final shows = byShow.values.toList()
+            ..sort((a, b) => b.first.released.compareTo(a.first.released)); // newest release first
+          if (snap.hasData && shows.isEmpty) return const SizedBox();
           return PosterRow(
             title: 'New Episodes',
             loading: !snap.hasData,
+            trailing: snap.hasData
+                ? TextButton.icon(
+                    onPressed: () => app.clearNewEpisodes(),
+                    icon: const Icon(Icons.clear_all),
+                    label: const Text('Clear all'),
+                  )
+                : null,
             children: [
-              for (final n in shown)
-                PosterCard(
-                  metaId: n.meta.id,
-                  title: n.meta.name,
-                  subtitle: '${episodeLabel(n.episode.season, n.episode.episode)} · ${_ago(n.released)}',
-                  imageUrl: n.meta.poster,
-                  onTap: () => openStreams(context,
-                      type: n.meta.type, metaId: n.meta.id, videoId: n.episode.id),
-                  onMenu: (pos) => showMediaMenu(
-                      context,
-                      pos,
-                      MediaRef(
-                        type: n.meta.type,
-                        metaId: n.meta.id,
-                        name: n.meta.name,
-                        poster: n.meta.poster,
-                        videoId: n.episode.id,
-                        season: n.episode.season,
-                        episode: n.episode.episode,
-                      )),
-                ),
+              for (final eps in shows)
+                () {
+                  final n = eps.last; // the list is newest first
+                  final more = eps.length - 1;
+                  final when = _ago(eps.first.released);
+                  return PosterCard(
+                    metaId: n.meta.id,
+                    title: n.meta.name,
+                    subtitle: more > 0
+                        ? '${episodeLabel(n.episode.season, n.episode.episode)} · +$more more · $when'
+                        : '${episodeLabel(n.episode.season, n.episode.episode)} · $when',
+                    imageUrl: n.meta.poster,
+                    onTap: () => openStreams(context,
+                        type: n.meta.type, metaId: n.meta.id, videoId: n.episode.id),
+                    onMenu: (pos) => showMediaMenu(
+                        context,
+                        pos,
+                        MediaRef(
+                          type: n.meta.type,
+                          metaId: n.meta.id,
+                          name: n.meta.name,
+                          poster: n.meta.poster,
+                          videoId: n.episode.id,
+                          season: n.episode.season,
+                          episode: n.episode.episode,
+                          onClearNew: () => app.clearNewEpisodes(n.meta.id),
+                        )),
+                  );
+                }(),
             ],
           );
         },
       );
+
+  /// "Because you watched X" rows, one per title you watched recently.
+  List<Widget> _becauseRows(AppState app) {
+    final data = _becauseData;
+    if (data == null) {
+      return [const PosterRow(key: ValueKey('because'), title: 'Because you watched...', loading: true, children: [])];
+    }
+    return [
+      for (final r in data)
+        if (visibleBrowseItems(app, [
+          for (final m in (r['items'] as List? ?? const [])) BrowseItem.fromJson(Map<String, dynamic>.from(m as Map))
+        ]) case final items when items.isNotEmpty)
+          PosterRow(
+            key: ValueKey('because|${(r['source'] as Map?)?['id']}'),
+            title: 'Because you watched ${(r['source'] as Map?)?['name'] ?? ''}',
+            children: [for (final i in items) browsePoster(context, i)],
+          ),
+    ];
+  }
 
   String _ago(DateTime d) {
     final days = DateTime.now().difference(d).inDays;

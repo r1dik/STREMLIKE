@@ -376,6 +376,12 @@ class TrackerClient {
   Future<Map<String, dynamic>> filler(List<String> names) async =>
       Map<String, dynamic>.from(await _get('/filler', {'names': names.join('|')}) as Map? ?? {});
 
+  /// "Because you watched" rows: [{"source": {"id", "name"}, "items": [browse items]}].
+  Future<List<Map<String, dynamic>>> because() async {
+    final j = await _get('/because');
+    return [for (final r in ((j is Map ? j['rows'] : null) as List? ?? const [])) Map<String, dynamic>.from(r as Map)];
+  }
+
   /// Debrid accounts: [{service, ok, plan, expires, days_left, expired, warn, error}].
   Future<List<Map<String, dynamic>>> debrid() async {
     final j = await _get('/debrid');

@@ -52,7 +52,7 @@ class AppState extends ChangeNotifier {
     _kReleases, _kSubSize, _kSubBottom, _kSubBg, _kHomeOrder, _kHomeHidden,
     _kAniToken, _kAniClient, _kAniSync, _kNotifyNew, _kNormalize, _kAvoidDv,
     _kSkipUncached, 'skipdbShare', 'skipdbKey', 'tmdbKey', 'bgTrailers', 'showLangs', 'hiddenTitles', 'catchupDeclined',
-    'recentSearches', 'subsOnlyForeign', 'omdbKey', 'mdblistKey', 'posterRatings', 'seekBarColor', 'skipFiller', 'torboxKey', 'realdebridKey', 'hiddenDebrid',
+    'recentSearches', 'subsOnlyForeign', 'omdbKey', 'mdblistKey', 'posterRatings', 'seekBarColor', 'skipFiller', 'torboxKey', 'realdebridKey', 'hiddenDebrid', 'newEpsCleared',
   ];
 
   String trackerUrl = '';
@@ -223,6 +223,14 @@ class AppState extends ChangeNotifier {
     skipFiller = p.getBool('skipFiller') ?? false;
     torboxKey = p.getString('torboxKey') ?? '';
     realdebridKey = p.getString('realdebridKey') ?? '';
+    try {
+      newEpsCleared = {
+        for (final e in (jsonDecode(p.getString('newEpsCleared') ?? '{}') as Map).entries)
+          if (DateTime.tryParse('${e.value}') case final d?) '${e.key}': d,
+      };
+    } catch (_) {
+      newEpsCleared = {};
+    }
     try {
       hiddenDebrid = {for (final x in jsonDecode(p.getString('hiddenDebrid') ?? '[]') as List) '$x'};
     } catch (_) {
@@ -782,6 +790,30 @@ class AppState extends ChangeNotifier {
       realdebridKey = key;
     }
     (await SharedPreferences.getInstance()).setString(service == 'torbox' ? 'torboxKey' : 'realdebridKey', key);
+    notifyListeners();
+  }
+
+  /// New Episodes you cleared: show id (or "*" for all) → when. Episodes that
+  /// came out before then stay off Home; newer ones still show up.
+  Map<String, DateTime> newEpsCleared = {};
+
+  bool newEpisodeCleared(String metaId, DateTime released) {
+    final all = newEpsCleared['*'], show = newEpsCleared[metaId];
+    return (all != null && !released.isAfter(all)) || (show != null && !released.isAfter(show));
+  }
+
+  Future<void> clearNewEpisodes([String? metaId]) async {
+    final now = DateTime.now();
+    final old = now.subtract(const Duration(days: 30));
+    newEpsCleared = {
+      // A clear-all covers every show; old entries no longer matter
+      // (New Episodes only looks back two weeks).
+      for (final e in newEpsCleared.entries)
+        if (metaId != null && e.value.isAfter(old)) e.key: e.value,
+      metaId ?? '*': now,
+    };
+    (await SharedPreferences.getInstance()).setString(
+        'newEpsCleared', jsonEncode({for (final e in newEpsCleared.entries) e.key: e.value.toUtc().toIso8601String()}));
     notifyListeners();
   }
 

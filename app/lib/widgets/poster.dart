@@ -269,6 +269,8 @@ class PosterRow extends StatefulWidget {
   final bool loading;
   final String? error;
   final VoidCallback? onSeeAll;
+  /// Shown at the right of the row's title (e.g. a Clear button).
+  final Widget? trailing;
 
   const PosterRow({
     super.key,
@@ -277,6 +279,7 @@ class PosterRow extends StatefulWidget {
     this.loading = false,
     this.error,
     this.onSeeAll,
+    this.trailing,
   });
 
   @override
@@ -313,7 +316,9 @@ class _PosterRowState extends State<PosterRow> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
-          child: widget.onSeeAll == null
+          child: widget.trailing != null
+              ? Row(children: [Expanded(child: title), widget.trailing!])
+              : widget.onSeeAll == null
               ? title
               : InkWell(
                   onTap: widget.onSeeAll,

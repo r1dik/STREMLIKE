@@ -18,6 +18,8 @@ class MediaRef {
   final int? season;
   final int? episode;
   final bool inContinueWatching;
+  /// Set on New Episodes cards: clears this show from that row.
+  final VoidCallback? onClearNew;
 
   const MediaRef({
     required this.type,
@@ -28,6 +30,7 @@ class MediaRef {
     this.season,
     this.episode,
     this.inContinueWatching = false,
+    this.onClearNew,
   });
 
   bool get isMovie => type == 'movie';
@@ -98,6 +101,8 @@ Future<void> showMediaMenu(BuildContext context, Offset position, MediaRef ref) 
           item('watchedAll', Icons.done_all, 'Mark all episodes watched'),
         if (ref.inContinueWatching)
           item('removeCW', Icons.close, 'Remove from Continue Watching'),
+        if (ref.onClearNew != null)
+          item('clearNew', Icons.clear_all, 'Clear from New Episodes'),
       ],
       if (!ref.inContinueWatching) ...[
         const PopupMenuDivider(),
@@ -110,6 +115,10 @@ Future<void> showMediaMenu(BuildContext context, Offset position, MediaRef ref) 
     ],
   );
   if (choice == null || !context.mounted) return;
+  if (choice == 'clearNew') {
+    ref.onClearNew?.call();
+    return;
+  }
 
   // Act on the real state (the server has usually answered by now).
   if (choice == 'library' || choice == 'completed' || choice == 'watched') {

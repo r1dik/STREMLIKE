@@ -14,6 +14,7 @@ class HomeRowDef {
 const kRowContinue = 'continue';
 const kRowNextUp = 'nextup';
 const kRowNewEpisodes = 'new';
+const kRowBecause = 'because';
 const kRowAniWatching = 'anilist:watching';
 const kRowAniPlanning = 'anilist:planning';
 
@@ -31,6 +32,7 @@ List<HomeRowDef> homeRows(AppState app, {bool includeHidden = true}) {
       const HomeRowDef(kRowContinue, 'Continue Watching'),
       const HomeRowDef(kRowNewEpisodes, 'New Episodes'),
       const HomeRowDef(kRowNextUp, 'Next Up'),
+      if (app.trackerFeatures.contains('because')) const HomeRowDef(kRowBecause, 'Because You Watched'),
     ],
     if (app.anilistToken.isNotEmpty) ...[
       const HomeRowDef(kRowAniWatching, 'AniList · Watching'),
