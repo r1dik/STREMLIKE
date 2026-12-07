@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
@@ -135,6 +137,26 @@ class _ShellState extends State<Shell> {
     final i = items.length - 7 + _index;
     (i >= 0 && i < items.length ? items[i] : items.last).requestFocus();
     return KeyEventResult.handled;
+  }
+
+  bool _askingExit = false;
+
+  /// Back on the main screen: make sure before leaving the app.
+  Future<void> _confirmExit() async {
+    if (_askingExit) return;
+    _askingExit = true;
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Exit Stream Player?'),
+        actions: [
+          TextButton(autofocus: true, onPressed: () => Navigator.pop(ctx, false), child: const Text('Stay')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Exit')),
+        ],
+      ),
+    );
+    _askingExit = false;
+    if (leave == true) await SystemNavigator.pop();
   }
 
   /// Right from the side menu: back to where you were on the page.
@@ -317,9 +339,10 @@ class _ShellState extends State<Shell> {
     if (Device.touch) {
       // Phone: tabs along the bottom, profile button in the corner.
       return PopScope(
-        canPop: _index == 0,
+        canPop: false,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) select(0);
+          if (didPop) return;
+          _index == 0 ? _confirmExit() : select(0);
         },
         child: Scaffold(
           body: SafeArea(
@@ -349,7 +372,13 @@ class _ShellState extends State<Shell> {
       );
     }
 
-    return Scaffold(
+    return PopScope(
+      // Android TV / Fire TV: Back on the main screen asks before leaving.
+      canPop: !Platform.isAndroid,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _confirmExit();
+      },
+      child: Scaffold(
       body: Row(
         children: [
           FocusScope(
@@ -378,6 +407,7 @@ class _ShellState extends State<Shell> {
                   ? FocusScope(node: _bodyScope, autofocus: true, onKeyEvent: _bodyKey, child: body)
                   : body),
         ],
+      ),
       ),
     );
   }
