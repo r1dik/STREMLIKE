@@ -243,6 +243,7 @@ class AppState extends ChangeNotifier {
     subtitleLang = p.getString(_kSubLang) ?? '';
     autoPlayBest = p.getBool(_kAutoPlay) ?? true;
     volume = p.getDouble(_kVolume) ?? 70;
+    hardwareDecoding = p.getBool('hardwareDecoding') ?? true;
     normalizeAudio = p.getBool(_kNormalize) ?? false;
     subsOnlyForeign = p.getBool('subsOnlyForeign') ?? true;
     homeOrder = p.getStringList(_kHomeOrder) ?? [];
@@ -814,6 +815,16 @@ class AppState extends ChangeNotifier {
     };
     (await SharedPreferences.getInstance()).setString(
         'newEpsCleared', jsonEncode({for (final e in newEpsCleared.entries) e.key: e.value.toUtc().toIso8601String()}));
+    notifyListeners();
+  }
+
+  /// Decode video with the device's chip (this device only). Some TV sticks
+  /// give garbled pictures with some files; software decoding fixes that.
+  bool hardwareDecoding = true;
+
+  Future<void> setHardwareDecoding(bool v) async {
+    hardwareDecoding = v;
+    (await SharedPreferences.getInstance()).setBool('hardwareDecoding', v);
     notifyListeners();
   }
 

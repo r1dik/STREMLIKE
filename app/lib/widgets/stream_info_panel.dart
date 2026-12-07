@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:provider/provider.dart';
 
 import '../models.dart';
+import '../settings.dart';
 import '../stream_picker.dart';
 
 /// "What's playing" panel: the real video/audio details from the player
@@ -204,6 +207,21 @@ class _StreamInfoDialogState extends State<_StreamInfoDialog> {
           ),
         ),
         actions: [
+          TextButton(
+            // Garbled picture with hardware decoding on some TV sticks:
+            // switch now, and remember it for this device.
+            onPressed: () async {
+              final app = context.read<AppState>();
+              final soft = app.hardwareDecoding;
+              final platform = widget.player.platform;
+              if (platform is NativePlayer) {
+                await platform.setProperty('hwdec', soft ? 'no' : (Platform.isAndroid ? 'mediacodec-copy' : 'auto-safe'));
+              }
+              await app.setHardwareDecoding(!soft);
+              _read();
+            },
+            child: Text(context.watch<AppState>().hardwareDecoding ? 'Use software decoding' : 'Use hardware decoding'),
+          ),
           TextButton(
             onPressed: () {
               final text = [

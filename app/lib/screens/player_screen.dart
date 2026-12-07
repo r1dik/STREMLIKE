@@ -106,7 +106,9 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       bufferSize: Device.isTv ? 48 * 1024 * 1024 : (Device.android ? 64 : 128) * 1024 * 1024,
     ),
   );
-  late final VideoController controller = VideoController(player);
+  late final VideoController controller = VideoController(player,
+      configuration: VideoControllerConfiguration(
+          enableHardwareAcceleration: context.read<AppState>().hardwareDecoding));
   final _overlay = ValueNotifier<_Overlay>(const _Overlay());
   final List<StreamSubscription> _subs = [];
   Timer? _saveTimer;

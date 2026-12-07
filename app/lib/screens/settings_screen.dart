@@ -420,6 +420,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           onChanged: (v) => app.setStreamPrefs(avoidDv: v),
         ),
         SwitchListTile(
+          title: const Text('Hardware video decoding'),
+          subtitle: const Text('This device only. Turn off if some videos show a garbled, '
+              'striped picture (some TV sticks); costs more battery and CPU'),
+          value: state.hardwareDecoding,
+          onChanged: app.setHardwareDecoding,
+        ),
+        SwitchListTile(
           title: const Text('Skip uncached streams'),
           subtitle: const Text('Only auto-pick streams your debrid can play instantly'),
           value: state.skipUncached,
