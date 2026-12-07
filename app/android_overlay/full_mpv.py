@@ -50,6 +50,24 @@ def release_assets(tag: str | None) -> tuple[str, set[str]]:
     by_tag = {r["tag_name"]: {a["name"] for a in r["assets"]} for r in releases if not r.get("draft")}
     if tag in by_tag and "full-arm64-v8a.jar" in by_tag[tag]:
         return tag, by_tag[tag]
+    # Newer builds than the plugin's own garbled HEVC with hardware decoding
+    # on Fire TV, so take the newest full build no newer than the plugin's
+    # (or MPV_TAG if set).
+    want = os.environ.get("MPV_TAG")
+    if want:
+        if "full-arm64-v8a.jar" in by_tag.get(want, set()):
+            return want, by_tag[want]
+        raise SystemExit(f"{want} has no full jars")
+
+    def ver(t: str) -> tuple[int, ...]:
+        return tuple(int(x) for x in re.findall(r"\d+", t))
+
+    for r in sorted(releases, key=lambda r: ver(r["tag_name"]), reverse=True):
+        if tag and ver(r["tag_name"]) > ver(tag):
+            continue
+        names = by_tag.get(r["tag_name"], set())
+        if "full-arm64-v8a.jar" in names and "full-armeabi-v7a.jar" in names:
+            return r["tag_name"], names
     for r in releases:
         names = by_tag.get(r["tag_name"], set())
         if "full-arm64-v8a.jar" in names and "full-armeabi-v7a.jar" in names:
