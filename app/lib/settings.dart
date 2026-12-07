@@ -52,7 +52,7 @@ class AppState extends ChangeNotifier {
     _kReleases, _kSubSize, _kSubBottom, _kSubBg, _kHomeOrder, _kHomeHidden,
     _kAniToken, _kAniClient, _kAniSync, _kNotifyNew, _kNormalize, _kAvoidDv,
     _kSkipUncached, 'skipdbShare', 'skipdbKey', 'tmdbKey', 'bgTrailers', 'showLangs', 'hiddenTitles', 'catchupDeclined',
-    'recentSearches', 'subsOnlyForeign', 'omdbKey', 'mdblistKey', 'posterRatings', 'seekBarColor', 'skipFiller', 'torboxKey', 'realdebridKey',
+    'recentSearches', 'subsOnlyForeign', 'omdbKey', 'mdblistKey', 'posterRatings', 'seekBarColor', 'skipFiller', 'torboxKey', 'realdebridKey', 'hiddenDebrid',
   ];
 
   String trackerUrl = '';
@@ -223,6 +223,11 @@ class AppState extends ChangeNotifier {
     skipFiller = p.getBool('skipFiller') ?? false;
     torboxKey = p.getString('torboxKey') ?? '';
     realdebridKey = p.getString('realdebridKey') ?? '';
+    try {
+      hiddenDebrid = {for (final x in jsonDecode(p.getString('hiddenDebrid') ?? '[]') as List) '$x'};
+    } catch (_) {
+      hiddenDebrid = {};
+    }
     autoNextEpisode = p.getBool(_kAutoNext) ?? true;
     githubToken = p.getString(_kGithubToken) ?? '';
     autoCheckUpdates = p.getBool(_kAutoUpdate) ?? true;
@@ -779,6 +784,28 @@ class AppState extends ChangeNotifier {
     (await SharedPreferences.getInstance()).setString(service == 'torbox' ? 'torboxKey' : 'realdebridKey', key);
     notifyListeners();
   }
+
+  /// Debrid services whose streams you don't want offered ("rd", "tb", ...).
+  Set<String> hiddenDebrid = {};
+
+  /// Services whose account has run out (from the debrid check); their
+  /// streams are hidden too.
+  Set<String> expiredDebrid = {};
+
+  Future<void> setDebridHidden(String service, bool hidden) async {
+    hiddenDebrid = {...hiddenDebrid};
+    hidden ? hiddenDebrid.add(service) : hiddenDebrid.remove(service);
+    (await SharedPreferences.getInstance()).setString('hiddenDebrid', jsonEncode(hiddenDebrid.toList()));
+    notifyListeners();
+  }
+
+  void setExpiredDebrid(Set<String> services) {
+    if (services.length == expiredDebrid.length && services.containsAll(expiredDebrid)) return;
+    expiredDebrid = services;
+    notifyListeners();
+  }
+
+  Set<String> get streamServicesHidden => {...hiddenDebrid, ...expiredDebrid};
 
   // ---------------- Filler ----------------
 

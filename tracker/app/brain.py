@@ -220,6 +220,28 @@ class Prefs:
     avoid_truehd: bool = True  # the device's player can't decode Dolby TrueHD
 
 
+# Debrid services, as AIOStreams and similar addons label their streams
+# ("[RD⚡]", "[TB+]", "Real-Debrid", ...).
+DEBRID_SERVICES: dict[str, re.Pattern] = {
+    "tb": re.compile(r"\[TB|\bTB\b|torbox", re.IGNORECASE),
+    "rd": re.compile(r"\[RD|\bRD\b|real[- ]?debrid", re.IGNORECASE),
+    "ad": re.compile(r"\[AD|\bAD\b|all[- ]?debrid", re.IGNORECASE),
+    "pm": re.compile(r"\[PM|\bPM\b|premiumize", re.IGNORECASE),
+    "dl": re.compile(r"\[DL|debrid[- ]?link", re.IGNORECASE),
+    "ed": re.compile(r"\[ED|easy[- ]?debrid", re.IGNORECASE),
+    "oc": re.compile(r"\[OC|offcloud", re.IGNORECASE),
+}
+
+
+def stream_service(stream: dict) -> str | None:
+    """Which debrid service a stream comes through ("rd", "tb", ...), if it says."""
+    text = " ".join(str(stream.get(k) or "") for k in ("name", "title", "description"))
+    for key, pattern in DEBRID_SERVICES.items():
+        if pattern.search(text):
+            return key
+    return None
+
+
 def rank(streams: list[dict], prefs: Prefs, memory: dict | None = None) -> list[int]:
     """Indexes of playable streams, best first (same rules as the app)."""
     keys = []
@@ -349,7 +371,8 @@ async def _addon_streams(url: str, type_: str, video_id: str) -> dict | None:
 
 
 async def find_streams(settings: dict, type_: str, video_id: str, meta_id: str | None, max_height: int,
-                       prefer: dict | None = None, truehd_ok: bool = False) -> dict:
+                       prefer: dict | None = None, truehd_ok: bool = False,
+                       auto_hidden: set[str] | None = None) -> dict:
     """prefer: {"b", "g", "h"} release to stick to (e.g. the episode playing
     now), instead of the one saved for the show."""
     addons, prefs, memory = profile_setup(settings, meta_id, max_height)
@@ -358,6 +381,22 @@ async def find_streams(settings: dict, type_: str, video_id: str, meta_id: str |
         memory = prefer
     results = await asyncio.gather(*(_addon_streams(normalize_url(u), type_, video_id) for u in addons))
     groups = [r for r in results if r is not None]
+    # Streams from services you hid (Settings > Playback), or whose account
+    # has run out, aren't offered at all.
+    hidden = {str(x) for x in _decode(settings.get("hiddenDebrid"), []) or []} | (auto_hidden or set())
+    hidden_count: dict[str, int] = {}
+    if hidden:
+        kept_groups = []
+        for g in groups:
+            kept = []
+            for st in g.get("streams") or []:
+                svc = stream_service(st)
+                if svc in hidden:
+                    hidden_count[svc] = hidden_count.get(svc, 0) + 1
+                else:
+                    kept.append(st)
+            kept_groups.append({**g, "streams": kept})
+        groups = kept_groups
     flat: list[tuple[int, int]] = []
     all_streams: list[dict] = []
     for gi, g in enumerate(groups):
@@ -370,6 +409,7 @@ async def find_streams(settings: dict, type_: str, video_id: str, meta_id: str |
         # [addon index, stream index] pairs, best first
         "ranked": [list(flat[i]) for i in order],
         "prefs": {"audio": prefs.audio, "subs": prefs.subs, "max_height": prefs.max_height},
+        "hidden": hidden_count,
     }
 
 

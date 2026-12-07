@@ -584,16 +584,38 @@ def delete_report(report_id: int, _: LoginOnly, db: Session = Depends(get_db)):
     return {"ok": True}
 
 
+async def _debrid_keys(user_id: int, settings: dict | None = None) -> dict[str, str]:
+    settings = settings if settings is not None else await asyncio.to_thread(_profile_settings, user_id)
+    keys = {"torbox": _setting_str(settings, "torboxKey"), "realdebrid": _setting_str(settings, "realdebridKey")}
+    if not any(keys.values()) and user_id != OWNER_ID:
+        owner = await asyncio.to_thread(_profile_settings, OWNER_ID)
+        keys = {"torbox": _setting_str(owner, "torboxKey"), "realdebrid": _setting_str(owner, "realdebridKey")}
+    return keys
+
+
+_SERVICE_CODE = {"TorBox": "tb", "Real-Debrid": "rd"}
+
+
+async def _expired_services(user_id: int, settings: dict) -> set[str]:
+    """Debrid services whose account has run out (from the keys in Settings):
+    their streams are hidden. Never slows stream finding down much: the
+    account check is cached and has a short time limit here."""
+    keys = await _debrid_keys(user_id, settings)
+    if not any(keys.values()):
+        return set()
+    try:
+        accounts = await asyncio.wait_for(debrid.status(keys), timeout=4)
+    except Exception:  # noqa: BLE001
+        return set()
+    return {_SERVICE_CODE[a["service"]] for a in accounts
+            if a.get("ok") and a.get("expired") and a.get("service") in _SERVICE_CODE}
+
+
 @app.get("/debrid")
 async def debrid_status(user: CurrentUser):
     """Your debrid accounts (keys from this profile's settings, or the main
     profile's): plan, expiry date, days left, and "warn" a week before."""
-    settings = await asyncio.to_thread(_profile_settings, user.id)
-    keys = {"torbox": _setting_str(settings, "torboxKey"), "realdebrid": _setting_str(settings, "realdebridKey")}
-    if not any(keys.values()) and user.id != OWNER_ID:
-        owner = await asyncio.to_thread(_profile_settings, OWNER_ID)
-        keys = {"torbox": _setting_str(owner, "torboxKey"), "realdebrid": _setting_str(owner, "realdebridKey")}
-    return {"accounts": await debrid.status(keys)}
+    return {"accounts": await debrid.status(await _debrid_keys(user.id))}
 
 
 @app.get("/filler")
@@ -767,7 +789,8 @@ async def brain_streams(
     prefer = None
     if prefer_binge or prefer_group:
         prefer = {"b": prefer_binge, "g": prefer_group, "h": prefer_height}
-    return await brain.find_streams(settings, type, id, meta_id, max_height, prefer, truehd_ok=truehd)
+    return await brain.find_streams(settings, type, id, meta_id, max_height, prefer, truehd_ok=truehd,
+                                    auto_hidden=await _expired_services(user.id, settings))
 
 
 @app.get("/brain/addon")

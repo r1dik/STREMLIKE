@@ -10,6 +10,36 @@ import 'models.dart';
 /// the Android one doesn't yet.
 final bool canPlayTrueHd = Platform.isWindows;
 
+/// Debrid services as addons label their streams ("[RD⚡]", "[TB+]", ...).
+const debridServices = {
+  'tb': 'TorBox',
+  'rd': 'Real-Debrid',
+  'ad': 'AllDebrid',
+  'pm': 'Premiumize',
+  'dl': 'Debrid-Link',
+  'ed': 'EasyDebrid',
+  'oc': 'Offcloud',
+};
+
+final _servicePatterns = {
+  'tb': RegExp(r'\[TB|\bTB\b|torbox', caseSensitive: false),
+  'rd': RegExp(r'\[RD|\bRD\b|real[- ]?debrid', caseSensitive: false),
+  'ad': RegExp(r'\[AD|\bAD\b|all[- ]?debrid', caseSensitive: false),
+  'pm': RegExp(r'\[PM|\bPM\b|premiumize', caseSensitive: false),
+  'dl': RegExp(r'\[DL|debrid[- ]?link', caseSensitive: false),
+  'ed': RegExp(r'\[ED|easy[- ]?debrid', caseSensitive: false),
+  'oc': RegExp(r'\[OC|offcloud', caseSensitive: false),
+};
+
+/// Which debrid service a stream comes through ("rd", "tb", ...), if it says.
+String? streamService(StreamItem s) {
+  final text = [s.name, s.title, s.description].whereType<String>().join(' ');
+  for (final e in _servicePatterns.entries) {
+    if (e.value.hasMatch(text)) return e.key;
+  }
+  return null;
+}
+
 class StreamInfo {
   final int? height; // 2160, 1080, ...
   final bool hevc, av1;

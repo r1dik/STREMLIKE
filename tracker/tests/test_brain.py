@@ -594,3 +594,39 @@ def test_debrid_status(monkeypatch):
         c.put("/settings/app", headers=AUTH, json={"data": {"realdebridKey": "bad"}})
         acc = c.get("/debrid", headers=AUTH).json()["accounts"]
         assert acc == [{"service": "Real-Debrid", "ok": False, "error": "Real-Debrid didn't accept the API key"}]
+
+
+def test_hidden_and_expired_debrid_streams(monkeypatch):
+    from app import debrid
+
+    debrid._cache.clear()
+    assert brain.stream_service({"name": "[RD⚡] AIOStreams 1080p"}) == "rd"
+    assert brain.stream_service({"description": "🛠 [TB] CometTorz · iAHD"}) == "tb"
+    assert brain.stream_service({"name": "1080p", "description": "Real-Debrid cached"}) == "rd"
+    assert brain.stream_service({"name": "1080p BluRay"}) is None
+
+    def handler(req: httpx.Request):
+        if req.url.host == "api.real-debrid.com":
+            return httpx.Response(200, json={"type": "free", "expiration": None})
+        if req.url.path.endswith("manifest.json"):
+            return httpx.Response(200, json={"id": "a", "name": "AIOStreams", "types": ["movie"],
+                                             "resources": ["stream"], "idPrefixes": ["tt"]})
+        return httpx.Response(200, json={"streams": [
+            {"name": "[RD⚡] 2160p", "url": "http://rd"}, {"name": "[TB⚡] 1080p", "url": "http://tb"},
+            {"name": "[AD+] 1080p", "url": "http://ad"}]})
+
+    monkeypatch.setattr(brain, "_client", httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    brain._manifests.clear()
+    with TestClient(app) as c:
+        base = {"addonUrls": json.dumps(["https://aio.example/manifest.json"]), "hiddenDebrid": json.dumps(["ad"])}
+        c.put("/settings/app", headers=AUTH, json={"data": base})
+        r = c.get("/brain/streams", headers=AUTH, params={"type": "movie", "id": "tt1"}).json()
+        assert [x["name"] for x in r["addons"][0]["streams"]] == ["[RD⚡] 2160p", "[TB⚡] 1080p"]
+        assert r["hidden"] == {"ad": 1}
+        # Real-Debrid key added and that account has run out: its streams go too.
+        c.put("/settings/app", headers=AUTH, json={"data": {**base, "realdebridKey": "rd1"}})
+        r = c.get("/brain/streams", headers=AUTH, params={"type": "movie", "id": "tt1"}).json()
+        assert [x["name"] for x in r["addons"][0]["streams"]] == ["[TB⚡] 1080p"]
+        assert r["hidden"] == {"rd": 1, "ad": 1}
+        gi, si = r["ranked"][0]
+        assert r["addons"][gi]["streams"][si]["name"] == "[TB⚡] 1080p"

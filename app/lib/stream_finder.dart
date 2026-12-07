@@ -19,16 +19,33 @@ Future<FoundStreams> findStreams(AppState app,
     {required String type, required String videoId, required String metaId, ReleaseMemory? prefer}) async {
   if (app.usingServerBrain) {
     try {
-      return await _fromServer(app, type, videoId, metaId, prefer);
+      return _withoutHidden(app, await _fromServer(app, type, videoId, metaId, prefer));
     } catch (_) {
       // fall through to this device
     }
   }
   final results = await Future.wait(app.addons.streams(app.manifests, type, videoId));
-  final ordered = sortByAddonOrder(app, results);
+  final ordered = _hideServices(app, sortByAddonOrder(app, results));
   final ranked = rankStreams(ordered.expand((r) => r.streams).toList(), app.pickPrefsFor(metaId),
       prefer: prefer ?? app.releaseFor(metaId));
   return FoundStreams(ordered, ranked, false);
+}
+
+/// Leave out streams from debrid services you hid, or whose account ran out.
+List<AddonStreams> _hideServices(AppState app, List<AddonStreams> groups) {
+  final hidden = app.streamServicesHidden;
+  if (hidden.isEmpty) return groups;
+  return [
+    for (final g in groups)
+      AddonStreams(g.addon, g.streams.where((s) => !hidden.contains(streamService(s))).toList(), g.error),
+  ];
+}
+
+FoundStreams _withoutHidden(AppState app, FoundStreams f) {
+  final hidden = app.streamServicesHidden;
+  if (hidden.isEmpty) return f;
+  return FoundStreams(_hideServices(app, f.byAddon),
+      f.ranked.where((s) => !hidden.contains(streamService(s))).toList(), f.fromServer);
 }
 
 /// Results in the order your addons are listed in Settings.

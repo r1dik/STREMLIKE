@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../settings.dart';
+import '../stream_picker.dart';
 
 String debridLine(Map<String, dynamic> a) {
   if (a['ok'] != true) return '${a['error'] ?? 'Couldn\'t check'}';
@@ -12,6 +13,17 @@ String debridLine(Map<String, dynamic> a) {
   if (days == null || date == null) return '$plan';
   final when = '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
   return '$plan · $days day${days == 1 ? '' : 's'} left (until $when)';
+}
+
+const _serviceCodes = {'TorBox': 'tb', 'Real-Debrid': 'rd'};
+
+/// Remembers which accounts have run out, so their streams are hidden.
+List<Map<String, dynamic>> noteExpired(AppState app, List<Map<String, dynamic>> accounts) {
+  app.setExpiredDebrid({
+    for (final a in accounts)
+      if (a['ok'] == true && a['expired'] == true && _serviceCodes[a['service']] != null) _serviceCodes[a['service']]!,
+  });
+  return accounts;
 }
 
 /// Settings → Connected services: debrid accounts (plan, days left).
@@ -47,7 +59,7 @@ class _DebridSettingsState extends State<DebridSettings> {
 
   void _refresh() {
     final t = app.tracker;
-    _status = t == null || !app.trackerFeatures.contains('debrid') ? null : t.debrid();
+    _status = t == null || !app.trackerFeatures.contains('debrid') ? null : t.debrid().then((l) => noteExpired(app, l));
   }
 
   Future<void> _save() async {
@@ -119,6 +131,25 @@ class _DebridSettingsState extends State<DebridSettings> {
             ]);
           },
         ),
+      const SizedBox(height: 20),
+      Text('Hide streams from', style: theme.textTheme.titleMedium),
+      const SizedBox(height: 4),
+      Text(
+        'Streams through these services won\'t be offered. A service whose account has run out '
+        '(from the check above) is hidden automatically.',
+        style: theme.textTheme.bodyMedium,
+      ),
+      const SizedBox(height: 8),
+      Consumer<AppState>(
+        builder: (context, app, _) => Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final e in debridServices.entries)
+            FilterChip(
+              label: Text(app.expiredDebrid.contains(e.key) ? '${e.value} (expired)' : e.value),
+              selected: app.streamServicesHidden.contains(e.key),
+              onSelected: app.expiredDebrid.contains(e.key) ? null : (v) => app.setDebridHidden(e.key, v),
+            ),
+        ]),
+      ),
     ]);
   }
 }
@@ -142,7 +173,7 @@ class _DebridWarningState extends State<DebridWarning> {
     final t = app.tracker;
     if (t != null && app.trackerFeatures.contains('debrid') &&
         (app.torboxKey.isNotEmpty || app.realdebridKey.isNotEmpty)) {
-      _status = t.debrid().catchError((_) => <Map<String, dynamic>>[]);
+      _status = t.debrid().then((l) => noteExpired(app, l)).catchError((_) => <Map<String, dynamic>>[]);
     }
   }
 

@@ -89,7 +89,7 @@ Everything Stream Player can do (Windows app, Android phone / Fire TV app, and t
 ## Search
 
 - Searches through your server (TMDB for movies and shows, AniList for anime), so it
-  works without a search addon; your addons' results show underneath
+  works without a search addon; your addons' search is only used if the server can't search
 - Results appear as you type
 - Filters: All, Movies, Shows, Anime
 - Recent searches
@@ -211,6 +211,9 @@ Everything Stream Player can do (Windows app, Android phone / Fire TV app, and t
 
 - **Debrid accounts** (Settings → Connected services): your TorBox / Real-Debrid plan and
   days left, with a warning on Home a week before it runs out.
+- **Hide streams from** (same place): pick debrid services whose streams you never want
+  offered (Real-Debrid, TorBox, AllDebrid, Premiumize, ...). A service whose account has
+  run out is hidden automatically.
 - **Send a problem report** (Settings → This device): saves the app's recent log, what you
   were doing and the server's log on your server; download it from the server's page.
 - **AniList**: finished episodes move your progress forward automatically (only

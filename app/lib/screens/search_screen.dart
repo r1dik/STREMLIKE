@@ -90,17 +90,30 @@ class _SearchScreenState extends State<SearchScreen> {
       return;
     }
     if (remember) app.addRecentSearch(q);
-    if (q == _searched && _results.isNotEmpty) return;
+    if (q == _searched && (_results.isNotEmpty || _server != null)) return;
     final t = app.tracker;
+    final server = t != null && app.trackerFeatures.contains('server-search') ? t.search(q) : null;
     setState(() {
       _searched = q;
-      _server = t != null && app.trackerFeatures.contains('server-search') ? t.search(q) : null;
-      _results = [
+      _server = server;
+      // Your addons' search is only the backup for when the server can't.
+      _results = server == null ? _addonSearches(app, q) : [];
+    });
+    server?.then((data) {
+      final empty = ['movies', 'shows', 'anime'].every((k) => (data[k] as List? ?? const []).isEmpty);
+      if (data['problem'] != null && empty) _fallBack(app, q);
+    }, onError: (_) => _fallBack(app, q));
+  }
+
+  List<(Manifest, CatalogDecl, Future<List<MetaPreview>>)> _addonSearches(AppState app, String q) => [
         for (final m in app.manifests)
           for (final c in m.catalogs.where((c) => c.supportsExtra('search')))
             (m, c, app.addons.catalog(m, c, search: q)),
       ];
-    });
+
+  void _fallBack(AppState app, String q) {
+    if (!mounted || q != _searched || _results.isNotEmpty) return;
+    setState(() => _results = _addonSearches(app, q));
   }
 
   /// Results appear as you type, after a short pause.
