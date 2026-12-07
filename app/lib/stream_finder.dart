@@ -19,7 +19,8 @@ Future<FoundStreams> findStreams(AppState app,
     {required String type, required String videoId, required String metaId, ReleaseMemory? prefer}) async {
   if (app.usingServerBrain) {
     try {
-      return _withoutHidden(app, await _fromServer(app, type, videoId, metaId, prefer));
+      final f = _withoutHidden(app, await _fromServer(app, type, videoId, metaId, prefer));
+      return FoundStreams(f.byAddon, demoteBadReleases(app.badReleases, f.ranked), f.fromServer);
     } catch (_) {
       // fall through to this device
     }
@@ -28,7 +29,7 @@ Future<FoundStreams> findStreams(AppState app,
   final ordered = _hideServices(app, sortByAddonOrder(app, results));
   final ranked = rankStreams(ordered.expand((r) => r.streams).toList(), app.pickPrefsFor(metaId),
       prefer: prefer ?? app.releaseFor(metaId));
-  return FoundStreams(ordered, ranked, false);
+  return FoundStreams(ordered, demoteBadReleases(app.badReleases, ranked), false);
 }
 
 /// Leave out streams from debrid services you hid, or whose account ran out.

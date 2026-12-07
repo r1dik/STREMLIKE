@@ -12,16 +12,18 @@ import '../stream_picker.dart';
 
 /// "What's playing" panel: the real video/audio details from the player
 /// (updated every second) plus where the stream came from.
-Future<void> showStreamInfo(BuildContext context, Player player, StreamItem stream) => showDialog<void>(
+Future<void> showStreamInfo(BuildContext context, Player player, StreamItem stream, {VoidCallback? onGarbled}) =>
+    showDialog<void>(
       context: context,
       barrierColor: Colors.black26,
-      builder: (_) => _StreamInfoDialog(player: player, stream: stream),
+      builder: (_) => _StreamInfoDialog(player: player, stream: stream, onGarbled: onGarbled),
     );
 
 class _StreamInfoDialog extends StatefulWidget {
   final Player player;
   final StreamItem stream;
-  const _StreamInfoDialog({required this.player, required this.stream});
+  final VoidCallback? onGarbled;
+  const _StreamInfoDialog({required this.player, required this.stream, this.onGarbled});
 
   @override
   State<_StreamInfoDialog> createState() => _StreamInfoDialogState();
@@ -207,6 +209,14 @@ class _StreamInfoDialogState extends State<_StreamInfoDialog> {
           ),
         ),
         actions: [
+          if (widget.onGarbled != null)
+            TextButton(
+              onPressed: () {
+                Navigator.of(context).pop();
+                widget.onGarbled!();
+              },
+              child: const Text('Garbled picture: skip this release'),
+            ),
           TextButton(
             // Garbled picture with hardware decoding on some TV sticks:
             // switch now, and remember it for this device.

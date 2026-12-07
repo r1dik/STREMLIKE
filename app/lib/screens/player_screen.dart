@@ -447,6 +447,26 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     _failover('its $name audio can\'t play here');
   }
 
+  /// This device can't show this release's picture properly: remember the
+  /// release (this device only), push its other copies to the back and play
+  /// the next stream.
+  void _garbled() {
+    final key = badReleaseKey(_current);
+    if (key != null) {
+      app.markBadRelease(key);
+      final ok = _queue.where((s) => badReleaseKey(s) != key).toList();
+      final rest = _queue.where((s) => badReleaseKey(s) == key).toList();
+      _queue
+        ..clear()
+        ..addAll([...ok, ...rest]);
+    }
+    if (_queue.isNotEmpty) {
+      _failover('its picture doesn\'t show properly on this device', manual: true);
+    } else {
+      _chooseStream();
+    }
+  }
+
   void _failover(String reason, {bool manual = false}) {
     if (!mounted || _failure != null) return;
     AppLog.add('Trying another stream${manual ? ' (asked)' : ''}: $reason');
@@ -1887,7 +1907,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
               _chooseStream();
             }
           }),
-          TvAction('Stream info', Icons.info_outline, () => showStreamInfo(ctx, player, _current)),
+          TvAction('Stream info', Icons.info_outline, () => showStreamInfo(ctx, player, _current, onGarbled: _garbled)),
           TvAction(_party != null ? 'Watching together' : 'Watch together', Icons.groups, () => _partyButton(ctx)),
           TvAction('Playback', Icons.tune, () => _showPlaybackSettings(ctx)),
           TvAction('Sleep timer', app.sleepTimerOn ? Icons.bedtime : Icons.bedtime_outlined,
@@ -1932,7 +1952,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
           ),
           MaterialCustomButton(
             icon: const Icon(Icons.info_outline),
-            onPressed: () => showStreamInfo(ctx, player, _current),
+            onPressed: () => showStreamInfo(ctx, player, _current, onGarbled: _garbled),
           ),
           MaterialCustomButton(
             icon: const Icon(Icons.subtitles_outlined),
@@ -2004,7 +2024,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
           ),
           MaterialDesktopCustomButton(
             icon: const Icon(Icons.info_outline),
-            onPressed: () => showStreamInfo(ctx, player, _current),
+            onPressed: () => showStreamInfo(ctx, player, _current, onGarbled: _garbled),
           ),
           MaterialDesktopCustomButton(
             icon: const Icon(Icons.subtitles_outlined),
@@ -2054,7 +2074,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       controls: (state) => CallbackShortcuts(
         bindings: {
           const SingleActivator(LogicalKeyboardKey.keyC): _toggleSubtitles,
-          const SingleActivator(LogicalKeyboardKey.keyI): () => showStreamInfo(context, player, _current),
+          const SingleActivator(LogicalKeyboardKey.keyI): () => showStreamInfo(context, player, _current, onGarbled: _garbled),
           const SingleActivator(LogicalKeyboardKey.keyZ): () => _nudgeSubDelay(-0.1),
           const SingleActivator(LogicalKeyboardKey.keyX): () => _nudgeSubDelay(0.1),
           const SingleActivator(LogicalKeyboardKey.bracketLeft): () => _stepSpeed(-1),

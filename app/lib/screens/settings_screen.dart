@@ -426,6 +426,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           value: state.hardwareDecoding,
           onChanged: app.setHardwareDecoding,
         ),
+        if (state.badReleases.isNotEmpty)
+          ListTile(
+            title: Text('Skipped releases on this device (${state.badReleases.length})'),
+            subtitle: Text(state.badReleases.map((k) => k.split(':').skip(1).join(':')).join(', '),
+                maxLines: 2, overflow: TextOverflow.ellipsis),
+            trailing: TextButton(onPressed: app.clearBadReleases, child: const Text('Clear')),
+          ),
         SwitchListTile(
           title: const Text('Skip uncached streams'),
           subtitle: const Text('Only auto-pick streams your debrid can play instantly'),

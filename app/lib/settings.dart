@@ -244,6 +244,7 @@ class AppState extends ChangeNotifier {
     autoPlayBest = p.getBool(_kAutoPlay) ?? true;
     volume = p.getDouble(_kVolume) ?? 70;
     hardwareDecoding = p.getBool('hardwareDecoding') ?? true;
+    badReleases = (p.getStringList('badReleases') ?? const []).toSet();
     normalizeAudio = p.getBool(_kNormalize) ?? false;
     subsOnlyForeign = p.getBool('subsOnlyForeign') ?? true;
     homeOrder = p.getStringList(_kHomeOrder) ?? [];
@@ -821,6 +822,22 @@ class AppState extends ChangeNotifier {
   /// Decode video with the device's chip (this device only). Some TV sticks
   /// give garbled pictures with some files; software decoding fixes that.
   bool hardwareDecoding = true;
+
+  /// Releases whose picture this device can't decode properly (this device
+  /// only): picked last.
+  Set<String> badReleases = {};
+
+  Future<void> markBadRelease(String key) async {
+    badReleases = {...badReleases, key};
+    (await SharedPreferences.getInstance()).setStringList('badReleases', badReleases.toList());
+    notifyListeners();
+  }
+
+  Future<void> clearBadReleases() async {
+    badReleases = {};
+    (await SharedPreferences.getInstance()).remove('badReleases');
+    notifyListeners();
+  }
 
   Future<void> setHardwareDecoding(bool v) async {
     hardwareDecoding = v;

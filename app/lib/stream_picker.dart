@@ -270,6 +270,22 @@ String? releaseGroupOf(StreamItem s) {
   return null;
 }
 
+/// What "skip this release" remembers: the release group, or the file itself.
+String? badReleaseKey(StreamItem s) {
+  final g = releaseGroupOf(s);
+  if (g != null) return 'group:${g.toLowerCase()}';
+  if (s.infoHash != null) return 'hash:${s.infoHash!.toLowerCase()}';
+  if (s.filename != null) return 'file:${s.filename!.toLowerCase()}';
+  return null;
+}
+
+/// Releases this device can't show properly go last.
+List<StreamItem> demoteBadReleases(Set<String> bad, List<StreamItem> streams) {
+  if (bad.isEmpty) return streams;
+  bool isBad(StreamItem s) => bad.contains(badReleaseKey(s));
+  return [...streams.where((s) => !isBad(s)), ...streams.where(isBad)];
+}
+
 StreamItem? pickBestStream(List<StreamItem> streams, PickPrefs prefs, {ReleaseMemory? prefer}) =>
     rankStreams(streams, prefs, prefer: prefer).firstOrNull;
 
