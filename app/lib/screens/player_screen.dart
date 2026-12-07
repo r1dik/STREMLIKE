@@ -1526,6 +1526,8 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
             const ListTile(title: Text('Audio', style: TextStyle(fontWeight: FontWeight.bold))),
             for (final t in tracks.audio.where((t) => t.id != 'auto' && t.id != 'no'))
               RadioListTile<String>(
+                // Start the remote on the track that's playing.
+                autofocus: t.id == current.audio.id,
                 value: t.id,
                 groupValue: current.audio.id,
                 title: Text(_trackName(t.title, t.language, t.id)),

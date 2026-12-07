@@ -233,7 +233,7 @@ class _StreamInfoDialogState extends State<_StreamInfoDialog> {
             },
             child: const Text('Copy'),
           ),
-          FilledButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Close')),
+          FilledButton(autofocus: true, onPressed: () => Navigator.of(context).pop(), child: const Text('Close')),
         ],
       ),
     );

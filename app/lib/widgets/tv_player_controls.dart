@@ -84,13 +84,20 @@ class _TvPlayerControlsState extends State<TvPlayerControls> {
   void _armHide() {
     _hide?.cancel();
     _hide = Timer(const Duration(seconds: 6), () {
-      if (mounted && p.state.playing) _close();
+      if (!mounted || !p.state.playing) return;
+      // A popup (audio & subtitles, stream info...) is open on top: leave the
+      // menu and the remote's focus alone until it closes.
+      if (!_onTop) return _armHide();
+      _close();
     });
   }
 
+  /// No popup is open over the player.
+  bool get _onTop => ModalRoute.of(context)?.isCurrent ?? true;
+
   void _close() {
     setState(() => _visible = false);
-    _root.requestFocus();
+    if (_onTop) _root.requestFocus();
   }
 
   void _seekBy(int seconds) {
