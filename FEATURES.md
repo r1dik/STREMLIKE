@@ -88,6 +88,8 @@ Everything Stream Player can do (Windows app, Android phone / Fire TV app, and t
 
 ## Search
 
+- Searches through your server (TMDB for movies and shows, AniList for anime), so it
+  works without a search addon; your addons' results show underneath
 - Results appear as you type
 - Filters: All, Movies, Shows, Anime
 - Recent searches
@@ -106,6 +108,9 @@ Everything Stream Player can do (Windows app, Android phone / Fire TV app, and t
 - **Movie collections**: a single line like "Part 2 of 4 · The Matrix Collection · 1 of 4 watched"
   opens the whole franchise in release order with your progress (needs a TMDB key in Settings).
 - Season tabs and episodes with thumbnails, descriptions and air dates.
+- **Filler tags** on anime episodes (FILLER / MIXED FILLER, from Anime Filler List), and an
+  option to skip filler in Next Up and when moving on to the next episode
+  (Settings → Playback).
 - Progress bars and "X min left" on started episodes; **Resume** on started movies.
 - Watched checkmarks and add to library.
 - **Right-click a season** to mark it watched/unwatched or download the whole season.
@@ -204,6 +209,10 @@ Everything Stream Player can do (Windows app, Android phone / Fire TV app, and t
 
 ## Tracking and notifications
 
+- **Debrid accounts** (Settings → Connected services): your TorBox / Real-Debrid plan and
+  days left, with a warning on Home a week before it runs out.
+- **Send a problem report** (Settings → This device): saves the app's recent log, what you
+  were doing and the server's log on your server; download it from the server's page.
 - **AniList**: finished episodes move your progress forward automatically (only
   when the show matches clearly).
 - **New-episode alerts**: Windows notifications for shows you follow, while the app

@@ -18,10 +18,10 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, func, inspect, select, text
 from sqlalchemy.orm import Session
 
-from . import brain, browse, party, ratings, seasons
+from . import brain, browse, debrid, filler, party, ratings, seasons, server_log
 from .db import Base, SessionLocal, engine, get_db
-from .models import (OWNER_ID, HistoryItem, LibraryItem, Progress, SkipSegment, SyncedSettings, User,
-                     utcnow)
+from .models import (OWNER_ID, HistoryItem, LibraryItem, ProblemReport, Progress, SkipSegment, SyncedSettings,
+                     User, utcnow)
 
 API_TOKEN = os.environ.get("API_TOKEN", "")
 # Fraction of the runtime after which a play counts as finished (credits etc.)
@@ -143,7 +143,24 @@ async def lifespan(_: FastAPI):
         t.cancel()
 
 
+server_log.install()
 app = FastAPI(title="Media Tracker", version="2.1.0", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def _log_problems(request: Request, call_next):
+    """Note failed and slow requests in the server's recent log (for problem
+    reports). Never logs headers or keys, only the path."""
+    started = time.monotonic()
+    try:
+        response = await call_next(request)
+    except Exception:
+        server_log.logging.getLogger("app").exception("Error in %s %s", request.method, request.url.path)
+        raise
+    took = time.monotonic() - started
+    if response.status_code >= 500 or took > 8:
+        server_log.note(f"{request.method} {request.url.path} -> {response.status_code} in {took:.1f}s")
+    return response
 bearer = HTTPBearer(auto_error=False)
 
 
@@ -314,7 +331,7 @@ def find_progress(db: Session, uid: int, video_id: str) -> Progress | None:
 
 @app.get("/health")
 def health():
-    features = ["profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings", "update-now", "browse"]
+    features = ["profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings", "update-now", "browse", "server-search", "filler", "debrid", "reports"]
     if GITHUB_TOKEN:
         features.append("updates")
     return {"ok": True, "features": features}
@@ -500,6 +517,105 @@ async def _tmdb_key(user) -> str:
     if not key and user.id != OWNER_ID:
         key = _setting_str(await asyncio.to_thread(_profile_settings, OWNER_ID), "tmdbKey")
     return key
+
+
+class ReportIn(BaseModel):
+    device: str = Field("", max_length=200)
+    app_version: str = Field("", max_length=60)
+    note: str = Field("", max_length=4000)
+    log: str = Field("", max_length=400_000)
+
+
+@app.post("/reports")
+def send_report(body: ReportIn, user: CurrentUser, db: Session = Depends(get_db)):
+    """A problem report from the app: its log, plus the server's recent log."""
+    r = ProblemReport(
+        profile_id=user.id, device=body.device, app_version=body.app_version, note=body.note,
+        app_log=body.log, server_log=server_log.text(),
+    )
+    db.add(r)
+    db.commit()
+    # Keep the newest 30.
+    old = db.scalars(select(ProblemReport.id).order_by(ProblemReport.id.desc()).offset(30)).all()
+    if old:
+        db.execute(delete(ProblemReport).where(ProblemReport.id.in_(old)))
+        db.commit()
+    return {"id": r.id}
+
+
+@app.get("/reports")
+def list_reports(_: LoginOnly, db: Session = Depends(get_db)):
+    rows = db.scalars(select(ProblemReport).order_by(ProblemReport.id.desc())).all()
+    return [
+        {"id": r.id, "created_at": r.created_at.isoformat(), "device": r.device,
+         "app_version": r.app_version, "note": r.note[:200]}
+        for r in rows
+    ]
+
+
+def _report_text(r: ProblemReport) -> str:
+    return (
+        f"Stream Player problem report #{r.id}\n"
+        f"When:   {r.created_at.isoformat()}\n"
+        f"Device: {r.device}\n"
+        f"App:    {r.app_version}\n"
+        f"Server: {_version() or 'unknown'}\n\n"
+        f"What happened:\n{r.note or '(no note)'}\n\n"
+        f"===== App log =====\n{r.app_log}\n\n"
+        f"===== Server log =====\n{r.server_log}\n"
+    )
+
+
+@app.get("/reports/{report_id}")
+def get_report(report_id: int, _: LoginOnly, db: Session = Depends(get_db)):
+    r = db.get(ProblemReport, report_id)
+    if r is None:
+        raise HTTPException(404, "No such report")
+    return Response(
+        _report_text(r), media_type="text/plain; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="stream-player-report-{r.id}.txt"'},
+    )
+
+
+@app.delete("/reports/{report_id}")
+def delete_report(report_id: int, _: LoginOnly, db: Session = Depends(get_db)):
+    db.execute(delete(ProblemReport).where(ProblemReport.id == report_id))
+    db.commit()
+    return {"ok": True}
+
+
+@app.get("/debrid")
+async def debrid_status(user: CurrentUser):
+    """Your debrid accounts (keys from this profile's settings, or the main
+    profile's): plan, expiry date, days left, and "warn" a week before."""
+    settings = await asyncio.to_thread(_profile_settings, user.id)
+    keys = {"torbox": _setting_str(settings, "torboxKey"), "realdebrid": _setting_str(settings, "realdebridKey")}
+    if not any(keys.values()) and user.id != OWNER_ID:
+        owner = await asyncio.to_thread(_profile_settings, OWNER_ID)
+        keys = {"torbox": _setting_str(owner, "torboxKey"), "realdebrid": _setting_str(owner, "realdebridKey")}
+    return {"accounts": await debrid.status(keys)}
+
+
+@app.get("/filler")
+async def filler_episodes(
+    _: CurrentUser,
+    name: Annotated[list[str], Query(max_length=200)] = [],
+    names: Annotated[str, Query(max_length=600)] = "",
+):
+    """Filler and mixed episodes for an anime (Anime Filler List), by title
+    (name=... repeated, or names=a|b). Episode numbers count from the start
+    of the whole show."""
+    return await filler.lookup([*name, *[n for n in names.split("|") if n]][:4])
+
+
+@app.get("/search")
+async def search(user: CurrentUser, q: str = Query("", max_length=200)):
+    """Search movies and shows (TMDB, with this profile's key) and anime
+    (AniList), without needing a search addon."""
+    try:
+        return await browse.search(await _tmdb_key(user), q)
+    except PermissionError as e:
+        raise HTTPException(409, str(e)) from e
 
 
 @app.get("/browse")

@@ -159,3 +159,23 @@ def test_update_now_button(tmp_path, monkeypatch):
         st = c.post("/server/update", headers=H).json()
         assert st["requested"] is True
         assert (tmp_path / "control" / "update-requested").exists()
+
+
+def test_problem_reports():
+    from app import server_log
+
+    with TestClient(app) as c:
+        server_log.note("something odd happened on the server")
+        r = c.post("/reports", headers=H, json={
+            "device": "windows · bryan-pc", "app_version": "build 99", "note": "no sound",
+            "log": "12:00:00  Player error: Failed to initialize a decoder"})
+        rid = r.json()["id"]
+        listed = c.get("/reports", headers=H).json()
+        assert listed[0]["id"] == rid and listed[0]["note"] == "no sound"
+        text = c.get(f"/reports/{rid}", headers=H)
+        assert "attachment" in text.headers["content-disposition"]
+        body = text.text
+        assert "no sound" in body and "decoder" in body and "something odd happened" in body
+        assert c.get(f"/reports/{rid}").status_code in (401, 403)
+        c.delete(f"/reports/{rid}", headers=H)
+        assert c.get("/reports", headers=H).json() == []

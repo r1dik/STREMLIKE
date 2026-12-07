@@ -23,6 +23,11 @@
   input { width:100%; background:#0e0e14; color:var(--text); border:1px solid var(--line); border-radius:8px;
           padding:10px; font:inherit; margin: 8px 0 12px; }
   .status { margin-top: 12px; }
+  .report { display:flex; gap:12px; align-items:center; padding:8px 0; border-bottom:1px solid var(--line); }
+  .report:last-child { border-bottom:0; }
+  .report .what { flex:1; min-width:0; }
+  .report .what div { color: var(--dim); font-size: 13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .report button { padding:6px 12px; }
   .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
   a { color: var(--accent); }
 </style>
@@ -50,6 +55,13 @@
     <button id="update">Update now</button>
     <div id="msg" class="status"></div>
     <div style="margin-top:12px"><button class="plain" id="forget">Sign out of this page</button></div>
+  </div>
+
+  <div class="card" id="reportsCard" hidden>
+    <strong>Problem reports</strong>
+    <div class="sub" style="margin:4px 0 8px">Sent from the app (Settings → This device → Send a problem report).
+      Download one to share it.</div>
+    <div id="reports"></div>
   </div>
 
   <p class="sub"><a href="/docs">API docs</a></p>
@@ -113,11 +125,54 @@ async function refresh() {
   try {
     const st = await api("/server/update");
     $("login").hidden = true; $("updateCard").hidden = false;
+    loadReports();
     return show(st);
   } catch (e) {
     if (e.message === "key") { key = ""; $("login").hidden = false; $("updateCard").hidden = true; $("loginErr").textContent = "That key didn't work."; }
     return false;
   }
+}
+
+async function loadReports() {
+  let list = [];
+  try { list = await api("/reports"); } catch (e) { return; }
+  $("reportsCard").hidden = false;
+  const box = $("reports");
+  box.innerHTML = "";
+  if (!list.length) { box.innerHTML = '<div class="sub" style="margin:0">None yet.</div>'; return; }
+  for (const r of list) {
+    const row = document.createElement("div");
+    row.className = "report";
+    const what = document.createElement("div");
+    what.className = "what";
+    const title = document.createElement("strong");
+    title.textContent = "#" + r.id + " · " + new Date(r.created_at).toLocaleString();
+    const detail = document.createElement("div");
+    detail.textContent = [r.note || "(no note)", r.device, r.app_version].filter(Boolean).join(" · ");
+    what.append(title, detail);
+    const dl = document.createElement("button");
+    dl.textContent = "Download";
+    dl.onclick = () => download(r.id);
+    const del = document.createElement("button");
+    del.textContent = "Delete";
+    del.className = "plain";
+    del.onclick = async () => { try { await api("/reports/" + r.id, { method: "DELETE" }); } catch (e) {} loadReports(); };
+    row.append(what, dl, del);
+    box.append(row);
+  }
+}
+
+async function download(id) {
+  const r = await fetch("/reports/" + id, { headers: { Authorization: "Bearer " + key } });
+  if (!r.ok) return;
+  const url = URL.createObjectURL(await r.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "stream-player-report-" + id + ".txt";
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
 function poll() {

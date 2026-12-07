@@ -6,6 +6,8 @@ import '../models.dart';
 import '../new_episodes.dart';
 import '../anilist.dart' show extraHomeRow;
 import '../nav.dart';
+import '../filler.dart';
+import '../widgets/debrid_settings.dart';
 import '../settings.dart';
 import '../wake.dart';
 import '../widgets/media_menu.dart';
@@ -91,7 +93,9 @@ class _HomeScreenState extends State<HomeScreen> {
           final meta = await app.addons
               .meta(app.manifests, '${i['type'] ?? 'series'}', '${i['meta_id']}');
           final lastSeason = (i['last_season'] as num?)?.toInt() ?? 0;
-          final next = meta?.nextAfter(lastSeason, (i['last_episode'] as num?)?.toInt() ?? 0);
+          final next = meta == null
+              ? null
+              : await Fillers.nextAfter(app, meta, lastSeason, (i['last_episode'] as num?)?.toInt() ?? 0);
           if (meta == null || next == null) return null;
           return _NextUpItem.of(meta, next, tag: (next.season ?? 0) > lastSeason ? 'New season' : null);
         } catch (_) {
@@ -196,6 +200,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ]),
           ),
+          const DebridWarning(),
           ...rows,
         ],
       ),

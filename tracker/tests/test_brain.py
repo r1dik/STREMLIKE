@@ -489,3 +489,108 @@ def test_ratings_fall_back_to_omdb_when_mdblist_runs_out(monkeypatch):
         assert r["ratings"]["tt0111111"] == {"imdb": "7.0", "rt": 70}
         assert r["problem"] is None  # OMDb still works
     ratings._blocked.clear()
+
+
+def test_server_search(monkeypatch):
+    from app import browse
+
+    browse._search_cache.clear()
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.host == "arm.haglund.dev":
+            return httpx.Response(200, json={})
+        if req.url.host == "graphql.anilist.co":
+            body = req.read().decode()
+            assert '"search": "naruto"' in body or '"search":"naruto"' in body
+            return httpx.Response(200, json={"data": {"Page": {"pageInfo": {"hasNextPage": False}, "media": [
+                {"id": 20, "idMal": 20, "format": "TV", "seasonYear": 2002, "genres": ["Action"],
+                 "title": {"english": "Naruto", "romaji": "Naruto"}, "coverImage": {"large": "https://img/n.jpg"}},
+            ]}}})
+        assert req.url.host == "api.themoviedb.org"
+        if req.url.path == "/3/search/movie":
+            assert req.url.params["query"] == "naruto"
+            return httpx.Response(200, json={"results": [
+                {"id": 1, "title": "Naruto the Movie", "poster_path": "/m.jpg", "genre_ids": [16], "original_language": "ja"},
+                {"id": 2, "title": "Naruto (live action)", "poster_path": "/l.jpg", "genre_ids": [28], "original_language": "en"},
+            ]})
+        if req.url.path == "/3/search/tv":
+            return httpx.Response(200, json={"results": []})
+        if req.url.path.endswith("/external_ids"):
+            return httpx.Response(200, json={"imdb_id": f"tt000000{req.url.path.split('/')[3]}"})
+        raise AssertionError(req.url.path)
+
+    monkeypatch.setattr(brain, "_client", httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    with TestClient(app) as c:
+        c.put("/settings/app", headers=AUTH, json={"data": {}})
+        r = c.get("/search?q=naruto", headers=AUTH).json()
+        assert [i["id"] for i in r["anime"]] == ["mal:20"]
+        assert r["movies"] == [] and "TMDB" in r["problem"]  # no key: anime only
+
+        browse._search_cache.clear()
+        c.put("/settings/app", headers=AUTH, json={"data": {"tmdbKey": "tm1"}})
+        r = c.get("/search?q=naruto", headers=AUTH).json()
+        # Japanese animation is left to the Anime results.
+        assert [i["name"] for i in r["movies"]] == ["Naruto (live action)"]
+        assert r["movies"][0]["id"].startswith("tt") and "jp_animation" not in r["movies"][0]
+        assert r["problem"] is None
+
+
+def test_filler_list(monkeypatch):
+    from app import filler
+
+    filler._pages.clear()
+    page = """<div class="filler"><span class="Label">Filler Episodes:</span>
+      <span class="Episodes"><a href="#">29</a>, <a href="#">66</a>, <a href="#">123-125</a></span></div>
+      <div class="mixed_canon/filler"><span class="Label">Mixed Canon/Filler Episodes:</span>
+      <span class="Episodes"><a>2</a>, <a>8-9</a></span></div>"""
+    asked = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        asked.append(req.url.path)
+        if req.url.path == "/shows/black-clover":
+            return httpx.Response(200, text=page)
+        return httpx.Response(404, text="Not found")
+
+    monkeypatch.setattr(brain, "_client", httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    assert filler.slugs(["Black Clover: Sword of the Wizard King", "Frieren's Journey"]) == [
+        "black-clover-sword-of-the-wizard-king", "frierens-journey"]
+    with TestClient(app) as c:
+        r = c.get("/filler?name=Black Clover Season 2&name=Black Clover", headers=AUTH).json()
+        assert r == {"show": "black-clover", "filler": [29, 66, 123, 124, 125], "mixed": [2, 8, 9]}
+        n = len(asked)
+        assert c.get("/filler?name=Black Clover", headers=AUTH).json()["show"] == "black-clover"
+        assert len(asked) == n  # remembered
+        assert c.get("/filler?name=Not An Anime", headers=AUTH).json()["show"] is None
+        assert c.get("/filler?names=Nope|Black Clover", headers=AUTH).json()["show"] == "black-clover"
+
+
+def test_debrid_status(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    from app import debrid
+
+    debrid._cache.clear()
+    soon = (datetime.now(timezone.utc) + timedelta(days=5, hours=2)).isoformat()
+    later = (datetime.now(timezone.utc) + timedelta(days=60, hours=2)).isoformat()
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.host == "api.torbox.app":
+            assert req.headers["authorization"] == "Bearer tb1"
+            return httpx.Response(200, json={"success": True, "data": {"plan": 1, "premium_expires_at": soon}})
+        assert req.url.host == "api.real-debrid.com"
+        if req.headers["authorization"] == "Bearer bad":
+            return httpx.Response(401, json={"error": "bad_token"})
+        return httpx.Response(200, json={"username": "x", "type": "premium", "expiration": later})
+
+    monkeypatch.setattr(brain, "_client", httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    with TestClient(app) as c:
+        c.put("/settings/app", headers=AUTH, json={"data": {}})
+        assert c.get("/debrid", headers=AUTH).json() == {"accounts": []}
+        c.put("/settings/app", headers=AUTH, json={"data": {"torboxKey": "tb1", "realdebridKey": "rd1"}})
+        acc = {a["service"]: a for a in c.get("/debrid", headers=AUTH).json()["accounts"]}
+        assert acc["TorBox"]["plan"] == "Essential" and acc["TorBox"]["days_left"] == 5 and acc["TorBox"]["warn"]
+        assert acc["Real-Debrid"]["plan"] == "Premium" and acc["Real-Debrid"]["days_left"] == 60
+        assert not acc["Real-Debrid"]["warn"]
+        c.put("/settings/app", headers=AUTH, json={"data": {"realdebridKey": "bad"}})
+        acc = c.get("/debrid", headers=AUTH).json()["accounts"]
+        assert acc == [{"service": "Real-Debrid", "ok": False, "error": "Real-Debrid didn't accept the API key"}]

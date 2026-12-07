@@ -168,7 +168,13 @@ async def _service_row(key: str, service: dict, row: dict, page: int) -> dict:
         q[f"{field}.lte"] = today.isoformat()
         q[f"{field}.gte"] = (today - timedelta(days=540)).isoformat()
     data = await _tmdb(key, f"/discover/{kind}", q)
-    results = [r for r in data.get("results") or [] if isinstance(r, dict) and r.get("poster_path")]
+    items = await _tmdb_items(key, kind, data.get("results") or [])
+    return {"items": items, "more": page < min(int(data.get("total_pages") or 1), 50)}
+
+
+async def _tmdb_items(key: str, kind: str, raw: list) -> list[dict]:
+    """TMDB results as playable titles (IMDb ids; ones without are left out)."""
+    results = [r for r in raw if isinstance(r, dict) and r.get("poster_path")]
     imdb = await _imdb_ids(key, kind, [r["id"] for r in results])
     items = []
     for r in results:
@@ -186,19 +192,23 @@ async def _service_row(key: str, service: dict, row: dict, page: int) -> dict:
             "description": r.get("overview") or "",
             "year": (when or "")[:4],
             "genres": [TMDB_GENRES[g] for g in r.get("genre_ids") or [] if g in TMDB_GENRES],
+            # Japanese animation: the Anime results cover it.
+            "jp_animation": 16 in (r.get("genre_ids") or []) and r.get("original_language") == "ja",
         })
-    return {"items": items, "more": page < min(int(data.get("total_pages") or 1), 50)}
+    return items
 
 
 # ---------------------------------------------------------------- AniList
 
 _ANIME_QUERY = """
 query ($page: Int, $perPage: Int, $sort: [MediaSort], $status: MediaStatus, $format: MediaFormat,
-       $genre: [String], $tag: [String], $season: MediaSeason, $seasonYear: Int, $popularity: Int) {
+       $genre: [String], $tag: [String], $season: MediaSeason, $seasonYear: Int, $popularity: Int,
+       $search: String) {
   Page(page: $page, perPage: $perPage) {
     pageInfo { hasNextPage }
     media(type: ANIME, isAdult: false, sort: $sort, status: $status, format: $format, genre_in: $genre,
-          tag_in: $tag, season: $season, seasonYear: $seasonYear, popularity_greater: $popularity) {
+          tag_in: $tag, season: $season, seasonYear: $seasonYear, popularity_greater: $popularity,
+          search: $search) {
       id idMal format seasonYear genres description(asHtml: false)
       title { english romaji }
       coverImage { large extraLarge }
@@ -223,8 +233,13 @@ async def _anime_row(row: dict, page: int) -> dict:
                                   json={"query": _ANIME_QUERY, "variables": variables})
     r.raise_for_status()
     pg = ((r.json().get("data") or {}).get("Page") or {})
+    items = await _anime_items(pg.get("media") or [])
+    return {"items": items, "more": bool((pg.get("pageInfo") or {}).get("hasNextPage"))}
+
+
+async def _anime_items(media: list) -> list[dict]:
     items = []
-    for m in pg.get("media") or []:
+    for m in media:
         if not isinstance(m, dict):
             continue
         title = (m.get("title") or {}).get("english") or (m.get("title") or {}).get("romaji") or ""
@@ -241,7 +256,7 @@ async def _anime_row(row: dict, page: int) -> dict:
             "anime": {"mal": m.get("idMal"), "anilist": m.get("id"), "title": title},
         })
     await _add_aliases(items)
-    return {"items": items, "more": bool((pg.get("pageInfo") or {}).get("hasNextPage"))}
+    return items
 
 
 _aliases: dict[int, list[str]] = {}
@@ -298,4 +313,56 @@ async def row(tmdb_key: str, tab: str, row_key: str, page: int) -> dict:
         out = await _service_row(tmdb_key, service, spec, page)
     if out["items"]:
         _cache[ck] = (time.monotonic(), out)
+    return out
+
+
+# ---------------------------------------------------------------- search
+
+_search_cache: dict[tuple, tuple[float, dict]] = {}
+SEARCH_TTL = 3600
+
+
+async def search(tmdb_key: str, query: str) -> dict:
+    """Search movies and shows (TMDB, with your key) and anime (AniList).
+
+    {"movies": [...], "shows": [...], "anime": [...], "problem": str | None}
+    Items look like Browse items, so they play and track the same way.
+    """
+    q = " ".join(query.split())[:100]
+    if len(q) < 2:
+        return {"movies": [], "shows": [], "anime": [], "problem": None}
+    ck = (q.lower(), bool(tmdb_key))
+    hit = _search_cache.get(ck)
+    if hit and time.monotonic() - hit[0] < SEARCH_TTL:
+        return hit[1]
+
+    async def tmdb(kind: str) -> list[dict]:
+        if not tmdb_key:
+            return []
+        data = await _tmdb(tmdb_key, f"/search/{kind}", {"query": q, "include_adult": "false"})
+        return await _tmdb_items(tmdb_key, kind, (data.get("results") or [])[:20])
+
+    async def anime() -> list[dict]:
+        r = await brain.client().post("https://graphql.anilist.co", timeout=20, json={
+            "query": _ANIME_QUERY,
+            "variables": {"page": 1, "perPage": 20, "search": q, "sort": ["SEARCH_MATCH"]},
+        })
+        r.raise_for_status()
+        return await _anime_items(((r.json().get("data") or {}).get("Page") or {}).get("media") or [])
+
+    got = await asyncio.gather(tmdb("movie"), tmdb("tv"), anime(), return_exceptions=True)
+    problems = [str(g) for g in got if isinstance(g, BaseException)]
+    movies, shows, anime_items = ([] if isinstance(g, BaseException) else g for g in got)
+    out = {
+        "movies": [i for i in movies if not i.pop("jp_animation", False) or not anime_items],
+        "shows": [i for i in shows if not i.pop("jp_animation", False) or not anime_items],
+        "anime": anime_items,
+        "problem": None if tmdb_key else "Add your TMDB key (Settings > Connected services) to search movies and shows",
+    }
+    for i in out["movies"] + out["shows"]:
+        i.pop("jp_animation", None)
+    if problems:
+        out["problem"] = "Some results couldn't load: " + "; ".join(problems)[:200]
+    else:
+        _search_cache[ck] = (time.monotonic(), out)
     return out

@@ -19,6 +19,8 @@ import '../stream_finder.dart';
 import '../stream_picker.dart';
 import '../tracker_client.dart';
 import '../widgets/episode_panel.dart';
+import '../filler.dart';
+import '../app_log.dart';
 import '../watch_sync.dart';
 import '../device.dart';
 import '../party.dart';
@@ -152,10 +154,22 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   Episode? get _currentVideo =>
       a.meta?.videos.where((v) => v.id == a.videoId).firstOrNull;
 
+  /// This show's filler episodes (anime), when known.
+  FillerInfo? _filler;
+
   Episode? get _nextVideo {
     final v = _currentVideo;
-    if (v == null || a.meta == null) return null;
-    return a.meta!.nextAfter(v.season ?? 1, v.episode ?? 0);
+    final meta = a.meta;
+    if (v == null || meta == null) return null;
+    var next = meta.nextAfter(v.season ?? 1, v.episode ?? 0);
+    // Skip filler (Settings > Playback).
+    final f = _filler;
+    if (app.skipFiller && f != null) {
+      while (next != null && f.isFiller(meta, next)) {
+        next = meta.nextAfter(next.season ?? 1, next.episode ?? 0);
+      }
+    }
+    return next;
   }
 
   String get _title {
@@ -171,6 +185,9 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     app = context.read<AppState>();
     RemoteTarget.current = this;
     if (a.party != null) WidgetsBinding.instance.addPostFrameCallback((_) => _partyStartPolling());
+    Fillers.of(app, a.meta).then((f) {
+      if (mounted && f != null) setState(() => _filler = f);
+    });
     if (a.fullscreen) {
       // Next episode: stay fullscreen. Wait for the player to be on screen.
       Future.delayed(const Duration(milliseconds: 350), () {
@@ -247,6 +264,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     _subs.add(player.stream.error.listen((e) {
       final msg = '$e'.trim();
       _lastError = msg;
+      AppLog.add('Player error: $msg  [${a.metaId} ${a.videoId} · ${a.stream.addonName} ${a.stream.name ?? ''}]');
       // An audio format the player can't decode (Dolby TrueHD): the picture
       // plays with no sound. Use another audio track or another stream.
       final dec = RegExp(r"decoder for codec '([\w-]+)'").firstMatch(msg);
@@ -429,6 +447,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
 
   void _failover(String reason, {bool manual = false}) {
     if (!mounted || _failure != null) return;
+    AppLog.add('Trying another stream${manual ? ' (asked)' : ''}: $reason');
     _errorGrace?.cancel();
     _errorGrace = null;
     _lastError = null;

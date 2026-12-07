@@ -15,6 +15,7 @@ import '../device.dart';
 import '../kids.dart';
 import '../remote.dart';
 import '../settings.dart';
+import '../filler.dart';
 
 class DetailsScreen extends StatefulWidget {
   final String type;
@@ -768,6 +769,32 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
                   Text('${v.episode ?? ''}. ${v.title}',
                       style: theme.textTheme.titleMedium?.copyWith(
                           color: released ? null : theme.disabledColor)),
+                  FutureBuilder<FillerInfo?>(
+                    future: Fillers.of(app, meta),
+                    builder: (context, snap) {
+                      final kind = snap.data?.kindOf(meta, v);
+                      if (kind == null) return const SizedBox.shrink();
+                      final filler = kind == 'filler';
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 3),
+                        child: Tooltip(
+                          message: filler
+                              ? 'Filler: not from the manga, safe to skip (Anime Filler List)'
+                              : 'Partly filler (Anime Filler List)',
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: filler ? Colors.deepOrange.shade700 : Colors.amber.shade800,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(filler ? 'FILLER' : 'MIXED FILLER',
+                                style: const TextStyle(
+                                    color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.4)),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
                   if (_fraction(v.id) != null)
                     Text(_left(v.id),
                         style: theme.textTheme.bodySmall

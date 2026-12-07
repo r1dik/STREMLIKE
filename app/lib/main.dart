@@ -1,5 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+
+import 'app_log.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:provider/provider.dart';
@@ -26,6 +28,7 @@ import 'widgets/update_dialog.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  AppLog.install();
   // Show what went wrong instead of a blank gray box, so it can be reported.
   ErrorWidget.builder = (details) => Material(
         color: const Color(0xFF1E1B24),

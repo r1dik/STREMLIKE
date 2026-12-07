@@ -15,6 +15,8 @@ import '../widgets/people_settings.dart';
 import '../widgets/tmdb_settings.dart';
 import '../widgets/ratings_settings.dart';
 import '../widgets/server_update.dart';
+import '../widgets/debrid_settings.dart';
+import '../widgets/problem_report.dart';
 import '../widgets/skip_share_settings.dart';
 import '../widgets/update_dialog.dart';
 
@@ -40,8 +42,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _Section('Playback', 'Auto-play, quality, skipping', Icons.play_circle_outline),
     _Section('Audio & subtitles', 'Languages and subtitles', Icons.subtitles_outlined),
     _Section('Home & posters', 'Rows, hidden titles, ratings', Icons.home_outlined),
-    _Section('Connected services', 'AniList, TMDB, skip times', Icons.link),
-    _Section('This device', 'Downloads', Icons.devices_outlined),
+    _Section('Connected services', 'AniList, TMDB, debrid, skip times', Icons.link),
+    _Section('This device', 'Downloads, problem reports', Icons.devices_outlined),
     _Section('Updates', 'App version', Icons.system_update_alt),
   ];
 
@@ -216,7 +218,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       leading: Icon(s.icon),
       title: Text(s.title),
-      subtitle: Text(n == 7 && Desktop.supported ? 'Downloads, Windows' : s.blurb,
+      subtitle: Text(n == 7 && Desktop.supported ? 'Downloads, Windows, problem reports' : s.blurb,
           maxLines: 1, overflow: TextOverflow.ellipsis),
       trailing: selected ? null : const Icon(Icons.chevron_right),
       onTap: () => setState(() => _open = n),
@@ -449,6 +451,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ]),
         ),
         SwitchListTile(
+          title: const Text('Skip filler episodes (anime)'),
+          subtitle: const Text('Next Up and the next episode skip episodes Anime Filler List marks as filler. '
+              'Filler and mixed episodes are tagged in episode lists either way.'),
+          value: state.skipFiller,
+          onChanged: app.setSkipFiller,
+        ),
+        SwitchListTile(
           title: const Text('Skip intros automatically'),
           subtitle: const Text('Otherwise a "Skip intro" button appears'),
           value: state.autoSkipIntro,
@@ -586,6 +595,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           Divider(height: 48),
           TmdbSettings(),
           Divider(height: 48),
+          DebridSettings(),
+          Divider(height: 48),
           SkipShareSettings(),
         ];
       case 7:
@@ -625,6 +636,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         Text('Leave empty for ${DownloadManager.defaultFolder}. Applies to new downloads.',
             style: theme.textTheme.bodySmall),
         ],
+        _heading('Problems'),
+        const ProblemReportTile(),
         if (Desktop.supported) ...[
           _heading('Windows'),
           StatefulBuilder(

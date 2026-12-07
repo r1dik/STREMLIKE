@@ -154,3 +154,18 @@ class IdMap(Base):
 
     key: Mapped[str] = mapped_column(String(32), primary_key=True)  # "movie:603" / "tv:1399"
     imdb: Mapped[str | None] = mapped_column(String(16), nullable=True)
+
+
+class ProblemReport(Base):
+    """"Send a problem report" from the app: its log plus the server's."""
+
+    __tablename__ = "problem_reports"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    profile_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    device: Mapped[str] = mapped_column(String(200), default="")
+    app_version: Mapped[str] = mapped_column(String(60), default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    app_log: Mapped[str] = mapped_column(Text, default="")
+    server_log: Mapped[str] = mapped_column(Text, default="")

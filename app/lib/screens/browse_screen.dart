@@ -78,6 +78,10 @@ List<BrowseItem> _visible(AppState app, List<BrowseItem> items) {
   return out;
 }
 
+/// A poster for a Browse (or server search) item: opens it, menu, badges.
+Widget browsePoster(BuildContext context, BrowseItem item, {double width = 150}) =>
+    _poster(context, item, width: width);
+
 Widget _poster(BuildContext context, BrowseItem item, {double width = 150}) {
   final app = context.read<AppState>();
   final id = item.bestId(app);

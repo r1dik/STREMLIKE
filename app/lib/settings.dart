@@ -52,7 +52,7 @@ class AppState extends ChangeNotifier {
     _kReleases, _kSubSize, _kSubBottom, _kSubBg, _kHomeOrder, _kHomeHidden,
     _kAniToken, _kAniClient, _kAniSync, _kNotifyNew, _kNormalize, _kAvoidDv,
     _kSkipUncached, 'skipdbShare', 'skipdbKey', 'tmdbKey', 'bgTrailers', 'showLangs', 'hiddenTitles', 'catchupDeclined',
-    'recentSearches', 'subsOnlyForeign', 'omdbKey', 'mdblistKey', 'posterRatings', 'seekBarColor',
+    'recentSearches', 'subsOnlyForeign', 'omdbKey', 'mdblistKey', 'posterRatings', 'seekBarColor', 'skipFiller', 'torboxKey', 'realdebridKey',
   ];
 
   String trackerUrl = '';
@@ -220,6 +220,9 @@ class AppState extends ChangeNotifier {
         jsonDecode(p.getString(_kAddons) ?? '[]') as List<dynamic>);
     autoSkipIntro = p.getBool(_kAutoSkipIntro) ?? false;
     seekBarColor = p.getInt('seekBarColor') ?? seekBarColors.first;
+    skipFiller = p.getBool('skipFiller') ?? false;
+    torboxKey = p.getString('torboxKey') ?? '';
+    realdebridKey = p.getString('realdebridKey') ?? '';
     autoNextEpisode = p.getBool(_kAutoNext) ?? true;
     githubToken = p.getString(_kGithubToken) ?? '';
     autoCheckUpdates = p.getBool(_kAutoUpdate) ?? true;
@@ -756,6 +759,36 @@ class AppState extends ChangeNotifier {
   Future<void> setTmdbKey(String v) async {
     tmdbKey = v.trim();
     (await SharedPreferences.getInstance()).setString('tmdbKey', tmdbKey);
+    notifyListeners();
+  }
+
+  // ---------------- Debrid accounts ----------------
+
+  /// Only used to show your plan and when it runs out (your streams use the
+  /// keys in AIOStreams).
+  String torboxKey = '';
+  String realdebridKey = '';
+
+  Future<void> setDebridKey(String service, String v) async {
+    final key = v.trim();
+    if (service == 'torbox') {
+      torboxKey = key;
+    } else {
+      realdebridKey = key;
+    }
+    (await SharedPreferences.getInstance()).setString(service == 'torbox' ? 'torboxKey' : 'realdebridKey', key);
+    notifyListeners();
+  }
+
+  // ---------------- Filler ----------------
+
+  /// Leave out anime filler episodes (Anime Filler List) in Next Up and when
+  /// moving on to the next episode.
+  bool skipFiller = false;
+
+  Future<void> setSkipFiller(bool v) async {
+    skipFiller = v;
+    (await SharedPreferences.getInstance()).setBool('skipFiller', v);
     notifyListeners();
   }
 

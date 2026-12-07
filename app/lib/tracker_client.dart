@@ -366,4 +366,25 @@ class TrackerClient {
     final m = j is Map ? j : const {};
     return (List<Map<String, dynamic>>.from(m['items'] as List? ?? const []), m['more'] == true);
   }
+
+  /// Search movies and shows (TMDB) and anime (AniList) through the server:
+  /// {"movies": [...], "shows": [...], "anime": [...], "problem": ...}.
+  Future<Map<String, dynamic>> search(String query) async =>
+      Map<String, dynamic>.from(await _get('/search', {'q': query}) as Map? ?? {});
+
+  /// Filler episodes for an anime by title: {"show", "filler": [...], "mixed": [...]}.
+  Future<Map<String, dynamic>> filler(List<String> names) async =>
+      Map<String, dynamic>.from(await _get('/filler', {'names': names.join('|')}) as Map? ?? {});
+
+  /// Debrid accounts: [{service, ok, plan, expires, days_left, expired, warn, error}].
+  Future<List<Map<String, dynamic>>> debrid() async {
+    final j = await _get('/debrid');
+    return [for (final a in ((j is Map ? j['accounts'] : null) as List? ?? const [])) Map<String, dynamic>.from(a as Map)];
+  }
+
+  /// Send a problem report (this device's log; the server adds its own).
+  Future<int?> sendReport({required String device, required String note, required String log, required String app}) async {
+    final r = await _post('/reports', {'device': device, 'note': note, 'log': log, 'app_version': app});
+    return r is Map ? (r['id'] as num?)?.toInt() : null;
+  }
 }

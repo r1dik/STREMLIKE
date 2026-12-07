@@ -9,6 +9,7 @@ import '../device.dart';
 import '../settings.dart';
 import '../widgets/media_menu.dart';
 import '../widgets/poster.dart';
+import 'browse_screen.dart';
 
 enum _Kind { all, movies, shows, anime }
 
@@ -23,6 +24,9 @@ class _SearchScreenState extends State<SearchScreen> {
   final _query = TextEditingController();
   final _focus = FocusNode();
   List<(Manifest, CatalogDecl, Future<List<MetaPreview>>)> _results = [];
+  /// Results from your server (TMDB + AniList), so search works without a
+  /// search addon.
+  Future<Map<String, dynamic>>? _server;
   String _searched = '';
   _Kind _kind = _Kind.all;
   Timer? _debounce;
@@ -80,14 +84,17 @@ class _SearchScreenState extends State<SearchScreen> {
     if (q.isEmpty) {
       setState(() {
         _results = [];
+        _server = null;
         _searched = '';
       });
       return;
     }
     if (remember) app.addRecentSearch(q);
     if (q == _searched && _results.isNotEmpty) return;
+    final t = app.tracker;
     setState(() {
       _searched = q;
+      _server = t != null && app.trackerFeatures.contains('server-search') ? t.search(q) : null;
       _results = [
         for (final m in app.manifests)
           for (final c in m.catalogs.where((c) => c.supportsExtra('search')))
@@ -193,10 +200,16 @@ class _SearchScreenState extends State<SearchScreen> {
             ]),
           ),
         ],
-        if (_searched.isNotEmpty && shown.isEmpty)
+        if (_server != null) _serverRows(app, theme),
+        if (_searched.isNotEmpty && shown.isEmpty && _server == null)
           const Padding(
             padding: EdgeInsets.all(32),
             child: Center(child: Text('None of your addons can search this type.')),
+          ),
+        if (_server != null && shown.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+            child: Text('From your addons', style: theme.textTheme.titleMedium?.copyWith(color: theme.hintColor)),
           ),
         for (final (m, c, future) in shown)
           FutureBuilder<List<MetaPreview>>(
@@ -228,6 +241,55 @@ class _SearchScreenState extends State<SearchScreen> {
             },
           ),
       ],
+    );
+  }
+
+  /// Movies / Shows / Anime from your server, filtered by the chips.
+  Widget _serverRows(AppState app, ThemeData theme) {
+    return FutureBuilder<Map<String, dynamic>>(
+      key: ValueKey('server|$_searched'),
+      future: _server,
+      builder: (context, snap) {
+        if (snap.hasError) {
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+            child: Text('Your server couldn\'t search: ${'${snap.error}'.replaceFirst('Exception: ', '')}',
+                style: TextStyle(color: theme.colorScheme.error)),
+          );
+        }
+        final data = snap.data;
+        List<BrowseItem> items(String key) => visibleBrowseItems(
+            app, [for (final m in (data?[key] as List? ?? const [])) BrowseItem.fromJson(Map<String, dynamic>.from(m as Map))]);
+        final sections = <(String, String)>[
+          if (_kind == _Kind.all || _kind == _Kind.movies) ('movies', 'Movies'),
+          if (_kind == _Kind.all || _kind == _Kind.shows) ('shows', 'Shows'),
+          if (_kind == _Kind.all || _kind == _Kind.anime) ('anime', 'Anime'),
+        ];
+        final problem = data?['problem'] as String?;
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (final (key, title) in sections)
+            if (data == null || items(key).isNotEmpty)
+              PosterRow(
+                title: title,
+                loading: data == null,
+                children: [
+                  for (final item in items(key))
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: GestureDetector(
+                        onTapDown: (_) => app.addRecentSearch(_searched),
+                        child: browsePoster(context, item),
+                      ),
+                    ),
+                ],
+              ),
+          if (problem != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+              child: Text(problem, style: theme.textTheme.bodySmall?.copyWith(color: Colors.amber)),
+            ),
+        ]);
+      },
     );
   }
 }
