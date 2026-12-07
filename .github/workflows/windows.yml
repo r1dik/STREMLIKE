@@ -248,10 +248,7 @@ jobs:
       # The default Android libmpv has no Dolby TrueHD decoder (silent audio)
       # or Blu-ray subtitles; switch to media-kit's full build. Falls back to
       # the default one if anything goes wrong.
-      # Off for now: on a Fire TV the full build garbled an HEVC stream with
-      # hardware decoding. Testing whether the default build does too.
       - name: Use the full mpv engine
-        if: false
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 android_overlay/full_mpv.py
