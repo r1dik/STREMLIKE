@@ -118,9 +118,37 @@ class _ShellState extends State<Shell> {
   NewEpisodeNotifier? _notifier;
   bool _askingLock = false;
   RemoteReceiver? _remote;
+  // TV remote: the side menu and the page are separate focus areas.
+  final _railScope = FocusScopeNode(debugLabel: 'rail');
+  final _bodyScope = FocusScopeNode(debugLabel: 'page');
+
+  /// Left on the page with nothing further left: go to the side menu, on the
+  /// tab you're in.
+  KeyEventResult _bodyKey(FocusNode node, KeyEvent e) {
+    if (e is KeyUpEvent || e.logicalKey != LogicalKeyboardKey.arrowLeft) return KeyEventResult.ignored;
+    final focused = FocusManager.instance.primaryFocus;
+    if (focused != null && focused.focusInDirection(TraversalDirection.left)) return KeyEventResult.handled;
+    final items = _railScope.traversalDescendants.where((n) => n.canRequestFocus).toList()
+      ..sort((a, b) => a.rect.top.compareTo(b.rect.top));
+    if (items.isEmpty) return KeyEventResult.ignored;
+    // The destinations are the last seven (the profile button comes first).
+    final i = items.length - 7 + _index;
+    (i >= 0 && i < items.length ? items[i] : items.last).requestFocus();
+    return KeyEventResult.handled;
+  }
+
+  /// Right from the side menu: back to where you were on the page.
+  KeyEventResult _railKey(FocusNode node, KeyEvent e) {
+    if (e is KeyUpEvent || e.logicalKey != LogicalKeyboardKey.arrowRight) return KeyEventResult.ignored;
+    _bodyScope.requestFocus();
+    if (_bodyScope.focusedChild == null) _bodyScope.nextFocus();
+    return KeyEventResult.handled;
+  }
 
   @override
   void dispose() {
+    _railScope.dispose();
+    _bodyScope.dispose();
     _notifier?.dispose();
     _remote?.dispose();
     super.dispose();
@@ -324,7 +352,10 @@ class _ShellState extends State<Shell> {
     return Scaffold(
       body: Row(
         children: [
-          NavigationRail(
+          FocusScope(
+            node: _railScope,
+            onKeyEvent: _railKey,
+            child: NavigationRail(
             selectedIndex: _index,
             onDestinationSelected: select,
             labelType: NavigationRailLabelType.all,
@@ -339,9 +370,13 @@ class _ShellState extends State<Shell> {
               NavigationRailDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: Text('Settings')),
             ],
           ),
+          ),
           const VerticalDivider(width: 1),
           // On a TV, start with something selected so the remote works at once.
-          Expanded(child: Device.isTv ? FocusScope(autofocus: true, child: body) : body),
+          Expanded(
+              child: Device.isTv
+                  ? FocusScope(node: _bodyScope, autofocus: true, onKeyEvent: _bodyKey, child: body)
+                  : body),
         ],
       ),
     );
