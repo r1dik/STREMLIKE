@@ -447,6 +447,25 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     _failover('its $name audio can\'t play here');
   }
 
+  /// Cast button: carry on with this on a TV, from where you are.
+  Future<void> _castFromPlayer(BuildContext ctx) async {
+    // Paused here, so it doesn't play in two places.
+    await player.pause();
+    if (!ctx.mounted) return;
+    final ids = _ids;
+    final name = a.meta?.name ?? a.showName;
+    await playOnAnotherDevice(ctx,
+        type: a.type,
+        metaId: ids.metaId,
+        videoId: a.videoId,
+        title: name == null
+            ? 'Video'
+            : (ids.episode != null ? '$name ${episodeLabel(ids.season, ids.episode)}' : name),
+        poster: a.meta?.poster ?? a.poster,
+        streams: [_current, ..._queue.where((s) => s != _current)],
+        startAt: _pos);
+  }
+
   /// This device can't show this release's picture properly: remember the
   /// release (this device only), push its other copies to the back and play
   /// the next stream.
@@ -1951,6 +1970,10 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
             onPressed: () => _partyButton(ctx),
           ),
           MaterialCustomButton(
+            icon: const Icon(Icons.cast),
+            onPressed: () => _castFromPlayer(ctx),
+          ),
+          MaterialCustomButton(
             icon: const Icon(Icons.info_outline),
             onPressed: () => showStreamInfo(ctx, player, _current, onGarbled: _garbled),
           ),
@@ -2021,6 +2044,10 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
           MaterialDesktopCustomButton(
             icon: Icon(_party != null ? Icons.groups : Icons.groups_outlined),
             onPressed: () => _partyButton(ctx),
+          ),
+          MaterialDesktopCustomButton(
+            icon: const Icon(Icons.cast),
+            onPressed: () => _castFromPlayer(ctx),
           ),
           MaterialDesktopCustomButton(
             icon: const Icon(Icons.info_outline),

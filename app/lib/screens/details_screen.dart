@@ -215,6 +215,12 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
 
   /// The episode the big Play button should start: one you're partway
   /// through, else the first released episode you haven't watched.
+  /// "Show S1E5" for the TV's now-playing screen.
+  String _castTitle(MetaDetail meta, String videoId) {
+    final v = meta.videos.where((e) => e.id == videoId).firstOrNull;
+    return v == null ? meta.name : '${meta.name} ${episodeLabel(v.season, v.episode)}';
+  }
+
   (Episode, String)? _continueTarget(MetaDetail meta) {
     final regular = meta.videos.where((v) => (v.season ?? 0) > 0 && v.isReleased).toList();
     if (regular.isEmpty) return null;
@@ -616,13 +622,19 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
                                     type: meta.type, metaId: meta.id, videoId: meta.id),
                               ),
                             // Send it to the TV (or another PC) with the app open.
-                            if (context.watch<AppState>().trackerFeatures.contains('remote') && !Device.isTv)
+                            // Send it to a TV: one with the app open, or cast to a
+                            // Chromecast / smart TV.
+                            if (!Device.isTv)
                               if ((isSeries ? _continueTarget(meta)?.$1.id : meta.id) case final vid?)
                                 OutlinedButton.icon(
                                   icon: const Icon(Icons.cast),
                                   label: const Text('Play on TV'),
                                   onPressed: () => playOnAnotherDevice(context,
-                                      type: meta.type, metaId: meta.id, videoId: vid, title: meta.name),
+                                      type: meta.type,
+                                      metaId: meta.id,
+                                      videoId: vid,
+                                      title: isSeries ? _castTitle(meta, vid) : meta.name,
+                                      poster: meta.poster),
                                 ),
                             OutlinedButton.icon(
                               icon: Icon(_inLibrary ? Icons.bookmark : Icons.bookmark_add_outlined),

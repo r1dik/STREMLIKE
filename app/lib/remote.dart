@@ -6,8 +6,11 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'cast.dart';
 import 'device.dart';
+import 'models.dart';
 import 'nav.dart';
+import 'screens/cast_screen.dart';
 import 'screens/streams_screen.dart';
 import 'settings.dart';
 import 'widgets/people_settings.dart' show switchToProfile;
@@ -118,55 +121,41 @@ class RemoteReceiver {
   }
 }
 
-/// "Play on..." button: pick a TV/PC and start this there.
+/// "Play on TV" button: pick a TV/PC with Stream Player open, or a TV to cast
+/// to (Chromecast / Google TV, or a smart TV over DLNA), and start this there.
 Future<void> playOnAnotherDevice(BuildContext context,
-    {required String type, required String metaId, required String videoId, required String title}) async {
-  final app = context.read<AppState>();
-  final t = app.tracker;
-  if (t == null) return;
-  final me = await RemoteReceiver.deviceId();
-  List<Map<String, dynamic>> devices;
-  try {
-    devices = await t.remoteDevices(exclude: me);
-  } catch (e) {
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Couldn\'t reach your server: $e')));
-    }
-    return;
-  }
-  if (!context.mounted) return;
-  if (devices.isEmpty) {
-    await showDialog<void>(
-      context: context,
-      builder: (d) => AlertDialog(
-        title: const Text('No TV found'),
-        content: const Text('Open Stream Player on your Fire TV (or PC) first. It shows up here '
-            'within a few seconds while the app is open.'),
-        actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('OK'))],
-      ),
-    );
-    return;
-  }
-  final picked = await showModalBottomSheet<Map<String, dynamic>>(
+    {required String type,
+    required String metaId,
+    required String videoId,
+    required String title,
+    String? poster,
+    List<StreamItem> streams = const [],
+    double startAt = 0}) async {
+  final picked = await showModalBottomSheet<Object>(
     context: context,
-    builder: (s) => SafeArea(
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        ListTile(title: Text('Play "$title" on...', style: Theme.of(s).textTheme.titleMedium)),
-        for (final d in devices)
-          ListTile(
-            leading: Icon(d['kind'] == 'tv' ? Icons.tv : Icons.computer),
-            title: Text('${d['name']}'),
-            subtitle: Text((d['state'] as Map?)?['title'] != null
-                ? 'Playing ${(d['state'] as Map)['title']}'
-                : 'Ready'),
-            onTap: () => Navigator.pop(s, d),
-          ),
-      ]),
-    ),
+    isScrollControlled: true,
+    builder: (_) => _DevicePicker(title: title),
   );
   if (picked == null || !context.mounted) return;
+  if (picked is CastDevice) {
+    await castTo(
+        context,
+        picked,
+        CastRequest(
+            type: type,
+            metaId: metaId,
+            videoId: videoId,
+            title: title,
+            poster: poster,
+            streams: streams,
+            startAt: startAt));
+    return;
+  }
+  final d = picked as Map<String, dynamic>;
+  final t = context.read<AppState>().tracker;
+  if (t == null) return;
   try {
-    await t.remoteCommand('${picked['device_id']}',
+    await t.remoteCommand('${d['device_id']}',
         {'action': 'play', 'type': type, 'meta_id': metaId, 'video_id': videoId, 'title': title});
   } catch (e) {
     if (context.mounted) {
@@ -176,7 +165,105 @@ Future<void> playOnAnotherDevice(BuildContext context,
   }
   if (!context.mounted) return;
   await Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => RemoteScreen(deviceId: '${picked['device_id']}', deviceName: '${picked['name']}')));
+      builder: (_) => RemoteScreen(deviceId: '${d['device_id']}', deviceName: '${d['name']}')));
+}
+
+class _DevicePicker extends StatefulWidget {
+  final String title;
+  const _DevicePicker({required this.title});
+
+  @override
+  State<_DevicePicker> createState() => _DevicePickerState();
+}
+
+class _DevicePickerState extends State<_DevicePicker> {
+  List<Map<String, dynamic>> _apps = [];
+  final List<CastDevice> _casts = [];
+  bool _searching = true;
+  StreamSubscription<CastDevice>? _sub;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadApps();
+    _scan();
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _loadApps() async {
+    final app = context.read<AppState>();
+    final t = app.tracker;
+    if (t == null || !app.trackerFeatures.contains('remote')) return;
+    try {
+      final me = await RemoteReceiver.deviceId();
+      final list = await t.remoteDevices(exclude: me);
+      if (mounted) setState(() => _apps = list);
+    } catch (_) {}
+  }
+
+  void _scan() {
+    _sub?.cancel();
+    setState(() {
+      _searching = true;
+      _casts.clear();
+    });
+    _sub = discoverCastDevices().listen((d) {
+      if (mounted) setState(() => _casts.add(d));
+    }, onDone: () {
+      if (mounted) setState(() => _searching = false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final nothing = _apps.isEmpty && _casts.isEmpty;
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.75),
+        child: ListView(shrinkWrap: true, children: [
+          ListTile(
+            title: Text('Play "${widget.title}" on...', style: theme.textTheme.titleMedium),
+            trailing: _searching
+                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                : IconButton(tooltip: 'Search again', icon: const Icon(Icons.refresh), onPressed: _scan),
+          ),
+          for (final d in _apps)
+            ListTile(
+              leading: Icon(d['kind'] == 'tv' ? Icons.tv : Icons.computer),
+              title: Text('${d['name']}'),
+              subtitle: Text((d['state'] as Map?)?['title'] != null
+                  ? 'Stream Player · playing ${(d['state'] as Map)['title']}'
+                  : 'Stream Player'),
+              onTap: () => Navigator.pop(context, d),
+            ),
+          for (final d in _casts)
+            ListTile(
+              leading: Icon(d.kind == CastKind.chromecast ? Icons.cast : Icons.connected_tv),
+              title: Text(d.name),
+              subtitle: Text(d.kindLabel),
+              onTap: () => Navigator.pop(context, d),
+            ),
+          if (nothing)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+              child: Text(
+                _searching
+                    ? 'Looking for TVs on your network...'
+                    : 'No TV found. Open Stream Player on your Fire TV or PC, or make sure your '
+                        'Chromecast or smart TV is on and on the same Wi-Fi as this device.',
+                style: theme.textTheme.bodyMedium,
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
 }
 
 /// The phone as a remote for what's playing on the TV.
