@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
@@ -61,12 +62,77 @@ class RemoteReceiver {
   /// Phones only send; TVs and PCs can be played on.
   static bool get receives => !Device.touch;
 
+  RawDatagramSocket? _lan;
+
   void start() {
     if (!receives) return;
     _timer = Timer.periodic(const Duration(milliseconds: 2500), (_) => _tick());
+    _answerLan();
   }
 
-  void dispose() => _timer?.cancel();
+  void dispose() {
+    _timer?.cancel();
+    _lan?.close();
+  }
+
+  /// Answers phones on the same Wi-Fi asking "who's here?", so Play on TV
+  /// only lists TVs and PCs in the same home.
+  Future<void> _answerLan() async {
+    try {
+      _id ??= await deviceId();
+      final s = await RawDatagramSocket.bind(InternetAddress.anyIPv4, lanPort, reuseAddress: true);
+      _lan = s;
+      s.listen((e) {
+        if (e != RawSocketEvent.read) return;
+        final dg = s.receive();
+        if (dg == null || utf8.decode(dg.data, allowMalformed: true) != _lanAsk) return;
+        s.send(utf8.encode('$_lanReply$_id'), dg.address, dg.port);
+      });
+    } catch (_) {}
+  }
+
+  static const lanPort = 41234;
+  static const _lanAsk = 'STREAMPLAYER?';
+  static const _lanReply = 'STREAMPLAYER:';
+
+  /// Ids of the TVs/PCs with Stream Player open on this device's Wi-Fi.
+  static Future<Set<String>> devicesOnThisNetwork() async {
+    final ids = <String>{};
+    final sockets = await castSearchSockets();
+    final subs = <StreamSubscription>[];
+    for (final s in sockets) {
+      s.broadcastEnabled = true;
+      subs.add(s.listen((e) {
+        if (e != RawSocketEvent.read) return;
+        final dg = s.receive();
+        if (dg == null) return;
+        final text = utf8.decode(dg.data, allowMalformed: true);
+        if (text.startsWith(_lanReply)) ids.add(text.substring(_lanReply.length));
+      }));
+    }
+    for (var i = 0; i < 3; i++) {
+      for (final s in sockets) {
+        final b = s.address.rawAddress;
+        for (final to in [
+          InternetAddress('255.255.255.255'),
+          // The /24 broadcast too, for routers that don't pass the other.
+          if (b.length == 4 && b[0] != 0) InternetAddress('${b[0]}.${b[1]}.${b[2]}.255'),
+        ]) {
+          try {
+            s.send(utf8.encode(_lanAsk), to, lanPort);
+          } catch (_) {}
+        }
+      }
+      await Future.delayed(const Duration(milliseconds: 600));
+    }
+    for (final x in subs) {
+      await x.cancel();
+    }
+    for (final s in sockets) {
+      s.close();
+    }
+    return ids;
+  }
 
   Future<void> _tick() async {
     final t = app.tracker;
@@ -195,14 +261,18 @@ class _DevicePickerState extends State<_DevicePicker> {
     super.dispose();
   }
 
+  /// TVs and PCs with Stream Player open, on this Wi-Fi only (not a
+  /// friend's devices that use the same server).
   Future<void> _loadApps() async {
     final app = context.read<AppState>();
     final t = app.tracker;
     if (t == null || !app.trackerFeatures.contains('remote')) return;
     try {
       final me = await RemoteReceiver.deviceId();
-      final list = await t.remoteDevices(exclude: me);
-      if (mounted) setState(() => _apps = list);
+      final results = await Future.wait([t.remoteDevices(exclude: me), RemoteReceiver.devicesOnThisNetwork()]);
+      final list = results[0] as List<Map<String, dynamic>>;
+      final here = results[1] as Set<String>;
+      if (mounted) setState(() => _apps = list.where((d) => here.contains('${d['device_id']}')).toList());
     } catch (_) {}
   }
 

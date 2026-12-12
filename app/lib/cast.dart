@@ -107,6 +107,10 @@ Future<List<InternetAddress>> _lanAddresses() async {
 
 /// Sockets that send the search out on each home network (one with no
 /// address preference too, in case none was found).
+Future<List<RawDatagramSocket>> castSearchSockets([List<InternetAddress>? lans]) async {
+  return _searchSockets(lans ?? await _lanAddresses());
+}
+
 Future<List<RawDatagramSocket>> _searchSockets(List<InternetAddress> lans) async {
   final out = <RawDatagramSocket>[];
   for (final a in lans) {
