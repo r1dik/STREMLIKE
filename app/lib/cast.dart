@@ -744,6 +744,8 @@ class _ChromecastSession implements CastSession {
 
 /// Rokus play a link with their built-in "Play on Roku" player (the one
 /// phone apps cast to), driven through Roku's remote-control API.
+class _RokuNotFound implements Exception {}
+
 class _RokuSession implements CastSession {
   @override
   final CastDevice device;
@@ -765,6 +767,7 @@ class _RokuSession implements CastSession {
         throw Exception('The Roku blocked it. On the Roku: Settings > System > Advanced system settings > '
             'Control by mobile apps > Network access: Default or Permissive');
       }
+      if (r.statusCode == 404 && uri.path.startsWith('/input/')) throw _RokuNotFound();
       if (r.statusCode >= 400) throw Exception('The Roku refused it (${r.statusCode})');
       return text;
     } finally {
@@ -784,6 +787,28 @@ class _RokuSession implements CastSession {
             : type.contains('mp2t')
                 ? 'ts'
                 : 'mp4';
+    try {
+      try {
+        await _send(url, title, poster, format);
+      } on _RokuNotFound {
+        // Start the player first, then hand it the video.
+        await _req('POST', _u('/launch/$_playOnRoku'));
+        await Future.delayed(const Duration(seconds: 3));
+        await _send(url, title, poster, format);
+      }
+    } on _RokuNotFound {
+      // Some Rokus lose their built-in "Play on Roku" player (the one casting
+      // apps use). Open it in the Roku Channel Store so it can be added back.
+      try {
+        await _req('POST', _u('/launch/11', {'contentID': _playOnRoku}));
+      } catch (_) {}
+      throw Exception('This Roku is missing its built-in "Play on Roku" player, which casting needs. '
+          'The TV is now showing it in the Roku Channel Store: press Add/Install with the Roku remote, '
+          'then cast again.');
+    }
+  }
+
+  Future<void> _send(String url, String title, String? poster, String format) async {
     await _req(
         'POST',
         _u('/input/$_playOnRoku', {
