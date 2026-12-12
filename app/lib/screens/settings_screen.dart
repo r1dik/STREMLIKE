@@ -420,6 +420,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
           onChanged: (v) => app.setStreamPrefs(avoidDv: v),
         ),
         SwitchListTile(
+          title: const Text('Background trailers on title pages'),
+          subtitle: const Text('Netflix-style: a muted trailer plays behind the artwork (uses more data)'),
+          value: state.bgTrailers,
+          onChanged: app.setBgTrailers,
+        ),
+        SwitchListTile(
           title: const Text('Hardware video decoding'),
           subtitle: const Text('This device only. Turn off if some videos show a garbled, '
               'striped picture (some TV sticks); costs more battery and CPU'),
@@ -585,12 +591,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   child: const Text('Manage'),
                 ),
-        ),
-        SwitchListTile(
-          title: const Text('Background trailers on title pages'),
-          subtitle: const Text('Netflix-style: a muted trailer plays behind the artwork (uses more data)'),
-          value: state.bgTrailers,
-          onChanged: app.setBgTrailers,
         ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,

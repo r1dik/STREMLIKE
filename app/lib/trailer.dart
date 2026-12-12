@@ -10,6 +10,7 @@ import 'package:webview_windows/webview_windows.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'anilist.dart' show AniList;
+import 'app_log.dart';
 
 /// A trailer player that's ready to show.
 abstract class TrailerHandle {
@@ -80,20 +81,41 @@ class TrailerWeb {
     if (Platform.isAndroid) return true;
     if (!Platform.isWindows) return false;
     try {
-      if (await WebviewController.getWebViewVersion() == null) return false;
-      final dir = Directory('${Directory.systemTemp.path}${Platform.pathSeparator}StreamPlayerTrailers');
-      await dir.create(recursive: true);
-      await File('${dir.path}${Platform.pathSeparator}player.html').writeAsString(_html);
-      await WebviewController.initializeEnvironment(
-        userDataPath: '${dir.path}${Platform.pathSeparator}webview-data',
-        // Let trailers start by themselves (with sound in the popup).
-        additionalArguments: '--autoplay-policy=no-user-gesture-required',
-      );
-      _folder = dir.path;
-      return true;
-    } catch (_) {
+      if (await WebviewController.getWebViewVersion() == null) {
+        AppLog.add('Trailers: WebView2 runtime not installed');
+        return false;
+      }
+    } catch (e) {
+      AppLog.add('Trailers: WebView2 check failed: $e');
       return false;
     }
+    final dir = Directory('${Directory.systemTemp.path}${Platform.pathSeparator}StreamPlayerTrailers');
+    try {
+      await dir.create(recursive: true);
+      await File('${dir.path}${Platform.pathSeparator}player.html').writeAsString(_html);
+    } catch (e) {
+      AppLog.add('Trailers: couldn\'t write the player page: $e');
+      return false;
+    }
+    _folder = dir.path;
+    // The data folder can be locked by another copy of the app (or left in a
+    // bad state); fall back to one just for this run.
+    for (final data in ['webview-data', 'webview-data-$pid']) {
+      try {
+        await WebviewController.initializeEnvironment(
+          userDataPath: '${dir.path}${Platform.pathSeparator}$data',
+          // Let trailers start by themselves (with sound in the popup).
+          additionalArguments: '--autoplay-policy=no-user-gesture-required',
+        );
+        return true;
+      } catch (e) {
+        final msg = '$e';
+        // Already set up earlier in this run: fine.
+        if (msg.toLowerCase().contains('already')) return true;
+        AppLog.add('Trailers: WebView2 setup failed ($data): $msg');
+      }
+    }
+    return false;
   }
 
   static String? _folder;
@@ -137,7 +159,8 @@ class TrailerWeb {
       await c.addVirtualHostNameMapping(_host, _folder!, WebviewHostResourceAccessKind.allow);
       await c.loadUrl('https://$_host/player.html$query');
       return _WindowsTrailer(c);
-    } catch (_) {
+    } catch (e) {
+      AppLog.add('Trailers: player didn\'t start: $e');
       c.dispose();
       return null;
     }
@@ -350,9 +373,11 @@ class BackgroundTrailerState extends State<BackgroundTrailer> {
     _msgs = c.messages.listen((s) {
       if (!mounted) return;
       if (s == 'playing') setState(() => _visible = true);
+      if (s.startsWith('error')) AppLog.add('Trailers: YouTube error ${s.substring(6)} for ${widget.ytId}');
       if (s == 'ended' || s.startsWith('error')) _finish();
     });
-    _timeout = Timer(const Duration(seconds: 12), () {
+    // Slow connections: give YouTube a while before giving up.
+    _timeout = Timer(const Duration(seconds: 25), () {
       if (mounted && !_visible) _finish();
     });
     setState(() => _c = c);
