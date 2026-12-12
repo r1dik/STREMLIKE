@@ -27,6 +27,7 @@ import java.io.File
 class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
     private var launchPayload: String? = null
+    private var multicastLock: android.net.wifi.WifiManager.MulticastLock? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -131,6 +132,20 @@ class MainActivity : FlutterActivity() {
                             pendingListen = null
                             result.success(null)
                         }
+                    }
+                    "multicast" -> {
+                        // Finding TVs to cast to: let Wi-Fi hand this app
+                        // multicast answers while it looks.
+                        val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager
+                        if (call.argument<Boolean>("on") == true) {
+                            if (multicastLock == null) {
+                                multicastLock = wifi.createMulticastLock("cast").apply { setReferenceCounted(false) }
+                            }
+                            multicastLock?.acquire()
+                        } else {
+                            multicastLock?.release()
+                        }
+                        result.success(true)
                     }
                     "takeLaunchPayload" -> {
                         result.success(launchPayload)

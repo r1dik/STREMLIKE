@@ -35,6 +35,14 @@ class Device {
   /// Called when Android reports how an update install went.
   static void Function(String message)? onInstallResult;
 
+  /// While looking for TVs to cast to: let Wi-Fi pass multicast to the app.
+  static Future<void> multicast(bool on) async {
+    if (!android) return;
+    try {
+      await _ch.invokeMethod('multicast', {'on': on});
+    } catch (_) {}
+  }
+
   /// Whether this device can turn speech into text for search.
   static Future<bool> canListen() async {
     if (!android) return false;

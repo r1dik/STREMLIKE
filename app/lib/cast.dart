@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'device.dart';
+
 /// Casting to TVs that don't have Stream Player: Chromecast / Google TV
 /// (Google Cast) and smart TVs that take DLNA (Samsung, LG, Sony, ...).
 /// The TV plays the stream's link itself; this device is the remote.
@@ -67,18 +69,66 @@ Stream<CastDevice> discoverCastDevices({Duration timeout = const Duration(second
     out.add(d);
   }
 
-  Future.wait([
-    _findChromecasts(timeout, add).catchError((_) {}),
-    _findDlna(timeout, add).catchError((_) {}),
-  ]).whenComplete(() => out.close());
+  () async {
+    await Device.multicast(true);
+    final lans = await _lanAddresses();
+    await Future.wait([
+      _findChromecasts(timeout, add, lans).catchError((_) {}),
+      _findDlna(timeout, add, lans).catchError((_) {}),
+    ]);
+    await Device.multicast(false);
+    await out.close();
+  }();
   return out.stream;
+}
+
+/// This device's home-network addresses (Wi-Fi / Ethernet), leaving out VPNs
+/// like Tailscale (100.64.0.0/10), which would swallow the search for TVs.
+Future<List<InternetAddress>> _lanAddresses() async {
+  try {
+    final list = await NetworkInterface.list(type: InternetAddressType.IPv4);
+    final out = <InternetAddress>[];
+    for (final i in list) {
+      final n = i.name.toLowerCase();
+      if (n.contains('tailscale') || n.startsWith('tun') || n.contains('vpn') || n.startsWith('utun')) continue;
+      for (final a in i.addresses) {
+        final b = a.rawAddress;
+        final private = b[0] == 10 ||
+            (b[0] == 192 && b[1] == 168) ||
+            (b[0] == 172 && b[1] >= 16 && b[1] <= 31);
+        if (private) out.add(a);
+      }
+    }
+    return out;
+  } catch (_) {
+    return const [];
+  }
+}
+
+/// Sockets that send the search out on each home network (one with no
+/// address preference too, in case none was found).
+Future<List<RawDatagramSocket>> _searchSockets(List<InternetAddress> lans) async {
+  final out = <RawDatagramSocket>[];
+  for (final a in lans) {
+    try {
+      final s = await RawDatagramSocket.bind(a, 0);
+      try {
+        s.setRawOption(RawSocketOption(
+            RawSocketOption.levelIPv4, RawSocketOption.IPv4MulticastInterface, Uint8List.fromList(a.rawAddress)));
+      } catch (_) {}
+      s.multicastHops = 4;
+      out.add(s);
+    } catch (_) {}
+  }
+  if (out.isEmpty) out.add(await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0));
+  return out;
 }
 
 final _mdnsGroup = InternetAddress('224.0.0.251');
 final _ssdpGroup = InternetAddress('239.255.255.250');
 
-Future<void> _findChromecasts(Duration timeout, void Function(CastDevice) add) async {
-  final socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+Future<void> _findChromecasts(Duration timeout, void Function(CastDevice) add, List<InternetAddress> lans) async {
+  final sockets = await _searchSockets(lans);
   // PTR query for _googlecast._tcp.local, asking for a unicast answer (QU),
   // so the answers come straight back to this socket.
   final q = BytesBuilder()
@@ -86,21 +136,32 @@ Future<void> _findChromecasts(Duration timeout, void Function(CastDevice) add) a
     ..add(_dnsName('_googlecast._tcp.local'))
     ..add([0, 12, 0x80, 1]);
   final query = q.toBytes();
-  final sub = socket.listen((e) {
-    if (e != RawSocketEvent.read) return;
-    final dg = socket.receive();
-    if (dg == null) return;
-    try {
-      final d = _parseCastAnswer(dg.data, dg.address);
-      if (d != null) add(d);
-    } catch (_) {}
-  });
+  final subs = [
+    for (final socket in sockets)
+      socket.listen((e) {
+        if (e != RawSocketEvent.read) return;
+        final dg = socket.receive();
+        if (dg == null) return;
+        try {
+          final d = _parseCastAnswer(dg.data, dg.address);
+          if (d != null) add(d);
+        } catch (_) {}
+      }),
+  ];
   for (var i = 0; i < 3; i++) {
-    socket.send(query, _mdnsGroup, 5353);
+    for (final socket in sockets) {
+      try {
+        socket.send(query, _mdnsGroup, 5353);
+      } catch (_) {}
+    }
     await Future.delayed(timeout ~/ 3);
   }
-  await sub.cancel();
-  socket.close();
+  for (final s in subs) {
+    await s.cancel();
+  }
+  for (final s in sockets) {
+    s.close();
+  }
 }
 
 List<int> _dnsName(String name) => [
@@ -172,33 +233,51 @@ CastDevice? _parseCastAnswer(Uint8List b, InternetAddress from) {
   );
 }
 
-Future<void> _findDlna(Duration timeout, void Function(CastDevice) add) async {
-  final socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+Future<void> _findDlna(Duration timeout, void Function(CastDevice) add, List<InternetAddress> lans) async {
+  final sockets = await _searchSockets(lans);
   final locations = <String>{};
   final fetches = <Future<void>>[];
-  final sub = socket.listen((e) {
-    if (e != RawSocketEvent.read) return;
-    final dg = socket.receive();
-    if (dg == null) return;
-    final text = utf8.decode(dg.data, allowMalformed: true);
-    final loc = RegExp(r'^location:\s*(\S+)', caseSensitive: false, multiLine: true).firstMatch(text)?.group(1);
-    if (loc != null && locations.add(loc)) {
-      fetches.add(_dlnaDevice(loc).then((d) {
-        if (d != null) add(d);
-      }).catchError((_) {}));
+  final subs = [
+    for (final socket in sockets)
+      socket.listen((e) {
+        if (e != RawSocketEvent.read) return;
+        final dg = socket.receive();
+        if (dg == null) return;
+        final text = utf8.decode(dg.data, allowMalformed: true);
+        final loc = RegExp(r'^location:\s*(\S+)', caseSensitive: false, multiLine: true).firstMatch(text)?.group(1);
+        if (loc != null && locations.add(loc)) {
+          fetches.add(_dlnaDevice(loc).then((d) {
+            if (d != null) add(d);
+          }).catchError((_) {}));
+        }
+      }),
+  ];
+  // Sent twice: UDP on Wi-Fi drops packets now and then.
+  for (var round = 0; round < 2; round++) {
+    for (final st in [
+      'urn:schemas-upnp-org:service:AVTransport:1',
+      'urn:schemas-upnp-org:device:MediaRenderer:1',
+      'ssdp:all',
+    ]) {
+      final msg = 'M-SEARCH * HTTP/1.1\r\n'
+          'HOST: 239.255.255.250:1900\r\n'
+          'MAN: "ssdp:discover"\r\n'
+          'MX: 2\r\n'
+          'ST: $st\r\n\r\n';
+      for (final socket in sockets) {
+        try {
+          socket.send(utf8.encode(msg), _ssdpGroup, 1900);
+        } catch (_) {}
+      }
     }
-  });
-  for (final st in ['urn:schemas-upnp-org:service:AVTransport:1', 'urn:schemas-upnp-org:device:MediaRenderer:1']) {
-    final msg = 'M-SEARCH * HTTP/1.1\r\n'
-        'HOST: 239.255.255.250:1900\r\n'
-        'MAN: "ssdp:discover"\r\n'
-        'MX: 2\r\n'
-        'ST: $st\r\n\r\n';
-    socket.send(utf8.encode(msg), _ssdpGroup, 1900);
+    await Future.delayed(timeout ~/ 2);
   }
-  await Future.delayed(timeout);
-  await sub.cancel();
-  socket.close();
+  for (final s in subs) {
+    await s.cancel();
+  }
+  for (final s in sockets) {
+    s.close();
+  }
   await Future.wait(fetches).timeout(const Duration(seconds: 3), onTimeout: () => []);
 }
 
