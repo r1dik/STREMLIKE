@@ -25,6 +25,7 @@ import '../watch_sync.dart';
 import '../device.dart';
 import '../party.dart';
 import '../remote.dart';
+import '../widgets/seek_preview.dart';
 import '../widgets/stream_info_panel.dart';
 import '../widgets/tv_player_controls.dart';
 import '../widgets/poster.dart';
@@ -2121,6 +2122,10 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
               Positioned.fill(child: _floatingButtons())
             else ...[
               desktop ? MaterialDesktopVideoControls(state) : MaterialVideoControls(state),
+              // Hover the seek bar to see the picture there.
+              if (desktop)
+                Positioned.fill(
+                    child: SeekPreview(player: player, url: _current.url, headers: _current.requestHeaders)),
               Positioned.fill(child: _floatingButtons()),
             ],
             if (Device.isTv) Positioned.fill(child: _tvControls(context)),

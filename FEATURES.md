@@ -161,6 +161,7 @@ Everything Stream Player can do (Windows app, Android phone / Fire TV app, and t
 
 ## Player
 - Subtitles only when the audio isn't your language (on by default): English audio means subtitles off, keeping "Signs & Songs" if the video has them; other audio languages turn your subtitles on, and switching audio tracks updates it
+- **Seek preview** (Windows): hover the seek bar to see the picture at that point, with the time, before you click
 - Stream info button (or I): resolution, codec, HDR/Dolby Vision, bit depth, frame rate, bitrate, hardware decoding, dropped frames, audio format and channels, subtitle track, file size, buffer and download speed
 
 - Resumes where you stopped. Progress saves every 15 seconds; 90% watched counts
