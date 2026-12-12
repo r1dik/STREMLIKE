@@ -123,7 +123,7 @@ The TV plays the stream itself; your phone or PC is the remote.
 
 ## Troubleshooting
 
-- **Something's wrong:** Settings → This device → **Report a problem** sends the
+- **Something's wrong:** Settings → This device → **Send a problem report** sends the
   app's log and the server's log to your server (read them at
   `http://<server>:<port>/server` → Problem reports).
 - **Garbled, striped picture on a TV stick:** the player's **Stream info** has
