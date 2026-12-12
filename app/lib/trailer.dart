@@ -99,20 +99,27 @@ class TrailerWeb {
     }
     _folder = dir.path;
     // The data folder can be locked by another copy of the app (or left in a
-    // bad state); fall back to one just for this run.
-    for (final data in ['webview-data', 'webview-data-$pid']) {
-      try {
-        await WebviewController.initializeEnvironment(
-          userDataPath: '${dir.path}${Platform.pathSeparator}$data',
-          // Let trailers start by themselves (with sound in the popup).
-          additionalArguments: '--autoplay-policy=no-user-gesture-required',
-        );
-        return true;
-      } catch (e) {
-        final msg = '$e';
-        // Already set up earlier in this run: fine.
-        if (msg.toLowerCase().contains('already')) return true;
-        AppLog.add('Trailers: WebView2 setup failed ($data): $msg');
+    // bad state), and some Windows builds refuse extra browser options: try a
+    // few ways before giving up.
+    final local = Platform.environment['LOCALAPPDATA'];
+    final folders = [
+      if (local != null) '$local${Platform.pathSeparator}StreamPlayer${Platform.pathSeparator}WebView2',
+      '${dir.path}${Platform.pathSeparator}webview-data',
+      '${dir.path}${Platform.pathSeparator}webview-data-$pid',
+    ];
+    for (final args in ['--autoplay-policy=no-user-gesture-required', null]) {
+      for (final data in folders) {
+        try {
+          await Directory(data).create(recursive: true);
+          await WebviewController.initializeEnvironment(userDataPath: data, additionalArguments: args);
+          AppLog.add('Trailers: WebView2 ready ($data${args == null ? ', no extra options' : ''})');
+          return true;
+        } catch (e) {
+          final msg = '$e';
+          // Already set up earlier in this run: fine.
+          if (msg.toLowerCase().contains('already')) return true;
+          AppLog.add('Trailers: WebView2 setup failed ($data${args == null ? ', no extra options' : ''}): $msg');
+        }
       }
     }
     return false;
