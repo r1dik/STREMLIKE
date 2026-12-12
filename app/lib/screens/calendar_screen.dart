@@ -302,7 +302,7 @@ class _AiringCard extends StatelessWidget {
             height: compact ? 66 : 80,
             child: a.image == null
                 ? Container(color: theme.colorScheme.surfaceContainerHighest)
-                : Image.network(a.image!,
+                : Image.network(a.image!, cacheWidth: 360,
                     fit: BoxFit.cover,
                     errorBuilder: (context, error, stack) =>
                         Container(color: theme.colorScheme.surfaceContainerHighest)),

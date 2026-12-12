@@ -228,7 +228,7 @@ class _SeasonCard extends StatelessWidget {
               height: 92,
               child: a.image == null
                   ? Container(color: theme.colorScheme.surfaceContainerHighest)
-                  : Image.network(a.image!,
+                  : Image.network(a.image!, cacheWidth: 360,
                       fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) => Container(color: theme.colorScheme.surfaceContainerHighest)),
             ),

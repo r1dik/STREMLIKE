@@ -287,6 +287,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> setAddons(List<String> urls) async {
+    AddonClient.forgetKept();
     addonUrls = urls;
     final p = await SharedPreferences.getInstance();
     await p.setString(_kAddons, jsonEncode(addonUrls));
@@ -1002,6 +1003,8 @@ class AppState extends ChangeNotifier {
   /// Switch who's watching: their history, library and settings.
   Future<void> switchProfile(Profile p) async {
     lockedOut = false;
+    AddonClient.forgetKept();
+    TrackerClient.forgetRecent();
     if (p.id == profileId && activeProfile != null) {
       notifyListeners();
       return;

@@ -35,23 +35,51 @@ class TrackerClient {
     return jsonDecode(utf8.decode(r.bodyBytes));
   }
 
-  Future<dynamic> _get(String path, [Map<String, String>? q]) async =>
+  // Several pages (and rows on Home) ask for the same lists at nearly the
+  // same moment: share one answer for a few seconds instead of asking the
+  // server again. Anything that changes data clears it.
+  static const _sharedPaths = ['/continue-watching', '/library', '/next-up', '/history', '/watched', '/progress'];
+  static final _recent = <String, (DateTime, Future<dynamic>)>{};
+  static const _shareFor = Duration(seconds: 15);
+
+  Future<dynamic> _fetch(String path, [Map<String, String>? q]) async =>
       _decode(await _http.get(_u(path, q), headers: _headers).timeout(_timeout));
 
-  Future<dynamic> _put(String path, Object body) async => _decode(await _http
-      .put(_u(path), headers: _headers, body: jsonEncode(body))
-      .timeout(_timeout));
+  Future<dynamic> _get(String path, [Map<String, String>? q]) {
+    if (!_sharedPaths.any((p) => path == p || path.startsWith('$p/'))) return _fetch(path, q);
+    final key = '$profileId|${_u(path, q)}';
+    final hit = _recent[key];
+    final now = DateTime.now();
+    if (hit != null && now.difference(hit.$1) < _shareFor) return hit.$2;
+    if (_recent.length > 300) _recent.clear();
+    final f = _fetch(path, q);
+    _recent[key] = (now, f);
+    f.then((_) {}, onError: (_) => _recent.remove(key));
+    return f;
+  }
 
-  Future<dynamic> _post(String path, Object body) async => _decode(await _http
-      .post(_u(path), headers: _headers, body: jsonEncode(body))
-      .timeout(_timeout));
+  /// Something changed on the server: shared answers are out of date.
+  static void forgetRecent() => _recent.clear();
 
-  Future<dynamic> _patch(String path, Object body) async => _decode(await _http
-      .patch(_u(path), headers: _headers, body: jsonEncode(body))
-      .timeout(_timeout));
+  Future<dynamic> _put(String path, Object body) async {
+    forgetRecent();
+    return _decode(await _http.put(_u(path), headers: _headers, body: jsonEncode(body)).timeout(_timeout));
+  }
 
-  Future<dynamic> _delete(String path) async =>
-      _decode(await _http.delete(_u(path), headers: _headers).timeout(_timeout));
+  Future<dynamic> _post(String path, Object body) async {
+    forgetRecent();
+    return _decode(await _http.post(_u(path), headers: _headers, body: jsonEncode(body)).timeout(_timeout));
+  }
+
+  Future<dynamic> _patch(String path, Object body) async {
+    forgetRecent();
+    return _decode(await _http.patch(_u(path), headers: _headers, body: jsonEncode(body)).timeout(_timeout));
+  }
+
+  Future<dynamic> _delete(String path) async {
+    forgetRecent();
+    return _decode(await _http.delete(_u(path), headers: _headers).timeout(_timeout));
+  }
 
   /// Throws with a readable message if the URL or token is wrong.
   Future<void> test() async {
@@ -186,6 +214,17 @@ class TrackerClient {
   Future<List<Map<String, dynamic>>> newEpisodes({int days = 14}) async {
     final r = await _http
         .get(_u('/alerts/new-episodes', {'days': '$days'}), headers: _headers)
+        .timeout(const Duration(seconds: 60));
+    if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
+    final j = jsonDecode(utf8.decode(r.bodyBytes));
+    return [for (final e in (j is List ? j : const [])) Map<String, dynamic>.from(e as Map)];
+  }
+
+  /// Episodes of followed shows released between [start] and [end].
+  Future<List<Map<String, dynamic>>> episodesAiring(DateTime start, DateTime end) async {
+    final r = await _http
+        .get(_u('/episodes/airing', {'start': start.toUtc().toIso8601String(), 'end': end.toUtc().toIso8601String()}),
+            headers: _headers)
         .timeout(const Duration(seconds: 60));
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
     final j = jsonDecode(utf8.decode(r.bodyBytes));

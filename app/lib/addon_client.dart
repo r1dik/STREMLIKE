@@ -40,7 +40,34 @@ class AddonClient {
   /// Hides titles from every row, search and list (kids profiles).
   bool Function(MetaPreview item)? itemFilter;
 
-  Future<Map<String, dynamic>> _getJson(String url) async {
+  // Title details, catalogs and manifests are kept in memory for a while, and
+  // identical requests made at the same time share one answer: pages,
+  // rows and the player often ask for the same title within seconds.
+  static final _kept = <String, (DateTime, Future<Map<String, dynamic>>)>{};
+  static const _keepFor = Duration(minutes: 10);
+  static const _keepMax = 500;
+
+  /// Drop what's kept (after changing addons or profiles).
+  static void forgetKept() => _kept.clear();
+
+  Future<Map<String, dynamic>> _getJson(String url) {
+    if (url.contains('/stream/') || url.contains('/subtitles/')) return _fetchJson(url);
+    final now = DateTime.now();
+    final hit = _kept[url];
+    if (hit != null && now.difference(hit.$1) < _keepFor) return hit.$2;
+    if (_kept.length >= _keepMax) {
+      final oldest = _kept.entries.toList()..sort((a, b) => a.value.$1.compareTo(b.value.$1));
+      for (final e in oldest.take(_keepMax ~/ 5)) {
+        _kept.remove(e.key);
+      }
+    }
+    final f = _fetchJson(url);
+    _kept[url] = (now, f);
+    f.then((_) {}, onError: (_) => _kept.remove(url));
+    return f;
+  }
+
+  Future<Map<String, dynamic>> _fetchJson(String url) async {
     final proxy = viaServer;
     if (proxy != null && !url.contains('/stream/')) {
       try {

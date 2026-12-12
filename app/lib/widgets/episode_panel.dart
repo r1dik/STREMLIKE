@@ -178,7 +178,7 @@ class _EpisodePanelState extends State<_EpisodePanel> {
                 height: 72,
                 child: Stack(fit: StackFit.expand, children: [
                   if (e.thumbnail != null)
-                    Image.network(e.thumbnail!, fit: BoxFit.cover,
+                    Image.network(e.thumbnail!, fit: BoxFit.cover, cacheWidth: 320,
                         errorBuilder: (_, __, ___) => Container(color: Colors.white10))
                   else
                     Container(color: Colors.white10),

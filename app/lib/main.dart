@@ -31,6 +31,9 @@ import 'widgets/update_dialog.dart';
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   AppLog.install();
+  // Keep more decoded posters around on PCs (plenty of memory), so scrolling
+  // back through rows doesn't decode them again.
+  if (Platform.isWindows) PaintingBinding.instance.imageCache.maximumSizeBytes = 300 << 20;
   // Show what went wrong instead of a blank gray box, so it can be reported.
   ErrorWidget.builder = (details) => Material(
         color: const Color(0xFF1E1B24),

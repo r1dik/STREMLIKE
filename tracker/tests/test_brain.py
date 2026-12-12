@@ -183,6 +183,12 @@ def test_new_episodes_for_followed_shows(monkeypatch):
         eps = c.get("/alerts/new-episodes", headers=h, params={"days": 3}).json()
         assert [e["title"] for e in eps] == ["New"]
         assert eps[0]["video_id"] == "tt777:1:3" and eps[0]["name"] == "Show"
+        # The Calendar's week: watched or not, upcoming too.
+        week = c.get("/episodes/airing", headers=h, params={
+            "start": (now - timedelta(days=2)).isoformat(), "end": (now + timedelta(days=5)).isoformat()}).json()
+        assert [e["title"] for e in week] == ["Seen", "New", "Future"]
+        assert c.get("/episodes/airing", headers=h, params={
+            "start": now.isoformat(), "end": (now + timedelta(days=90)).isoformat()}).status_code == 400
 
 
 def test_watch_together(monkeypatch):

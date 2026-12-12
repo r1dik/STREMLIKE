@@ -176,7 +176,7 @@ class _PosterCardState extends State<PosterCard> {
                           imageUrl!,
                           fit: BoxFit.cover,
                           // Phones and TV sticks have little memory: decode posters small.
-                          cacheWidth: Device.android ? 360 : null,
+                          cacheWidth: Device.android ? 360 : 480,
                           errorBuilder: (context, error, stack) => const SizedBox(),
                         ),
                       if (imageUrl == null || imageUrl!.isEmpty)

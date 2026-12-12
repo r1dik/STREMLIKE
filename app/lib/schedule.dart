@@ -126,6 +126,29 @@ Future<List<Airing>> myShowsWeek(AppState app, DateTime start) async {
   final t = app.tracker;
   if (t == null) return [];
   final end = weekEnd(start);
+  // The server works the week out in one request (with its cached details).
+  if (app.trackerFeatures.contains('airing')) {
+    try {
+      final list = await t.episodesAiring(start, end);
+      return [
+        for (final e in list)
+          if (DateTime.tryParse('${e['released']}')?.toLocal() case final r?)
+            Airing(
+              at: r,
+              title: '${e['name'] ?? ''}',
+              season: (e['season'] as num?)?.toInt(),
+              episode: (e['episode'] as num?)?.toInt(),
+              episodeTitle: '${e['title'] ?? ''}',
+              image: e['poster'] as String?,
+              metaId: '${e['meta_id']}',
+              type: '${e['type'] ?? 'series'}',
+              videoId: '${e['video_id']}',
+            ),
+      ];
+    } catch (_) {
+      // work it out here instead
+    }
+  }
   final ids = <String, String>{}; // metaId -> type
   final lists = await Future.wait([
     t.library().catchError((_) => <Map<String, dynamic>>[]),

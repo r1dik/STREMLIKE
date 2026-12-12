@@ -225,6 +225,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  /// A small heading that groups the settings inside a section.
+  Widget _subheading(String text) => Padding(
+        padding: const EdgeInsets.only(top: 20, bottom: 2, left: 16),
+        child: Text(text,
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(color: Theme.of(context).colorScheme.primary)),
+      );
+
   Widget _heading(String text) => Padding(
         padding: const EdgeInsets.only(top: 24, bottom: 4),
         child: Text(text, style: Theme.of(context).textTheme.titleLarge),
@@ -390,6 +397,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ];
       case 3:
         return [
+        _subheading('Picking streams'),
         SwitchListTile(
           title: const Text('Auto-play the best stream'),
           subtitle: const Text('Starts the best match for this device after a short countdown'),
@@ -414,36 +422,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
         SwitchListTile(
+          title: const Text('Skip uncached streams'),
+          subtitle: const Text('Only auto-pick streams your debrid can play instantly'),
+          value: state.skipUncached,
+          onChanged: (v) => app.setStreamPrefs(skipUnc: v),
+        ),
+        SwitchListTile(
           title: const Text('Avoid Dolby Vision-only streams'),
           subtitle: const Text('They show wrong colours on most PC screens; DV + HDR is fine'),
           value: state.avoidDvOnly,
           onChanged: (v) => app.setStreamPrefs(avoidDv: v),
         ),
+        _subheading('While watching'),
         SwitchListTile(
-          title: const Text('Background trailers on title pages'),
-          subtitle: const Text('Netflix-style: a muted trailer plays behind the artwork (uses more data)'),
-          value: state.bgTrailers,
-          onChanged: app.setBgTrailers,
+          title: const Text('Skip intros automatically'),
+          subtitle: const Text('Otherwise a "Skip intro" button appears'),
+          value: state.autoSkipIntro,
+          onChanged: app.setAutoSkipIntro,
         ),
         SwitchListTile(
-          title: const Text('Hardware video decoding'),
-          subtitle: const Text('This device only. Turn off if some videos show a garbled, '
-              'striped picture (some TV sticks); costs more battery and CPU'),
-          value: state.hardwareDecoding,
-          onChanged: app.setHardwareDecoding,
+          title: const Text('Play next episode automatically'),
+          subtitle: const Text('Uses a stream from the same source when possible'),
+          value: state.autoNextEpisode,
+          onChanged: app.setAutoNextEpisode,
         ),
-        if (state.badReleases.isNotEmpty)
-          ListTile(
-            title: Text('Skipped releases on this device (${state.badReleases.length})'),
-            subtitle: Text(state.badReleases.map((k) => k.split(':').skip(1).join(':')).join(', '),
-                maxLines: 2, overflow: TextOverflow.ellipsis),
-            trailing: TextButton(onPressed: app.clearBadReleases, child: const Text('Clear')),
-          ),
         SwitchListTile(
-          title: const Text('Skip uncached streams'),
-          subtitle: const Text('Only auto-pick streams your debrid can play instantly'),
-          value: state.skipUncached,
-          onChanged: (v) => app.setStreamPrefs(skipUnc: v),
+          title: const Text('Skip filler episodes (anime)'),
+          subtitle: const Text('Next Up and the next episode skip episodes Anime Filler List marks as filler. '
+              'Filler and mixed episodes are tagged in episode lists either way.'),
+          value: state.skipFiller,
+          onChanged: app.setSkipFiller,
+        ),
+        SwitchListTile(
+          title: const Text('Even out loud scenes'),
+          subtitle: const Text('Turns down sudden loud moments and lifts quiet dialogue'),
+          value: state.normalizeAudio,
+          onChanged: app.setNormalizeAudio,
         ),
         ListTile(
           title: const Text('Progress bar colour'),
@@ -470,31 +484,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
           ]),
         ),
+        _subheading('Title pages'),
         SwitchListTile(
-          title: const Text('Skip filler episodes (anime)'),
-          subtitle: const Text('Next Up and the next episode skip episodes Anime Filler List marks as filler. '
-              'Filler and mixed episodes are tagged in episode lists either way.'),
-          value: state.skipFiller,
-          onChanged: app.setSkipFiller,
+          title: const Text('Background trailers on title pages'),
+          subtitle: const Text('Netflix-style: a muted trailer plays behind the artwork (uses more data)'),
+          value: state.bgTrailers,
+          onChanged: app.setBgTrailers,
         ),
+        _subheading('This device only'),
         SwitchListTile(
-          title: const Text('Skip intros automatically'),
-          subtitle: const Text('Otherwise a "Skip intro" button appears'),
-          value: state.autoSkipIntro,
-          onChanged: app.setAutoSkipIntro,
+          title: const Text('Hardware video decoding'),
+          subtitle: const Text('This device only. Turn off if some videos show a garbled, '
+              'striped picture (some TV sticks); costs more battery and CPU'),
+          value: state.hardwareDecoding,
+          onChanged: app.setHardwareDecoding,
         ),
-        SwitchListTile(
-          title: const Text('Play next episode automatically'),
-          subtitle: const Text('Uses a stream from the same source when possible'),
-          value: state.autoNextEpisode,
-          onChanged: app.setAutoNextEpisode,
-        ),
-        SwitchListTile(
-          title: const Text('Even out loud scenes'),
-          subtitle: const Text('Turns down sudden loud moments and lifts quiet dialogue'),
-          value: state.normalizeAudio,
-          onChanged: app.setNormalizeAudio,
-        ),
+        if (state.badReleases.isNotEmpty)
+          ListTile(
+            title: Text('Skipped releases on this device (${state.badReleases.length})'),
+            subtitle: Text(state.badReleases.map((k) => k.split(':').skip(1).join(':')).join(', '),
+                maxLines: 2, overflow: TextOverflow.ellipsis),
+            trailing: TextButton(onPressed: app.clearBadReleases, child: const Text('Clear')),
+          ),
         ];
       case 4:
         return [

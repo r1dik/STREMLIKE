@@ -211,7 +211,7 @@ class _RandomPickDialogState extends State<_RandomPickDialog> {
                             height: 300,
                             child: p.poster == null
                                 ? Container(color: theme.colorScheme.surfaceContainerHighest)
-                                : Image.network(p.poster!,
+                                : Image.network(p.poster!, cacheWidth: 480,
                                     key: ValueKey(p.poster),
                                     fit: BoxFit.cover,
                                     errorBuilder: (context, error, stack) =>

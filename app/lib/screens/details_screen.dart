@@ -764,6 +764,7 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
                   if (v.thumbnail != null)
                     Image.network(v.thumbnail!,
                         fit: BoxFit.cover,
+                        cacheWidth: 400,
                         errorBuilder: (context, error, stack) => const SizedBox()),
                   if (watched)
                     Container(

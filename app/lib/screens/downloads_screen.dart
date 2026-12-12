@@ -120,7 +120,7 @@ class _DownloadTile extends StatelessWidget {
               height: 80,
               child: i.poster == null
                   ? Container(color: theme.colorScheme.surfaceContainerHighest)
-                  : Image.network(i.poster!,
+                  : Image.network(i.poster!, cacheWidth: 360,
                       fit: BoxFit.cover,
                       errorBuilder: (context, error, stack) =>
                           Container(color: theme.colorScheme.surfaceContainerHighest)),

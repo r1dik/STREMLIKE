@@ -331,7 +331,7 @@ def find_progress(db: Session, uid: int, video_id: str) -> Progress | None:
 
 @app.get("/health")
 def health():
-    features = ["profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings", "update-now", "browse", "server-search", "filler", "debrid", "reports", "because", "trailers"]
+    features = ["profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings", "update-now", "browse", "server-search", "filler", "debrid", "reports", "because", "trailers", "airing"]
     if GITHUB_TOKEN:
         features.append("updates")
     return {"ok": True, "features": features}
@@ -1055,16 +1055,13 @@ def _followed_shows(user_id: int) -> tuple[dict[str, str], dict[str, set[str]]]:
     return shows, seen
 
 
-@app.get("/alerts/new-episodes")
-async def new_episodes(user: CurrentUser, days: Annotated[int, Query(ge=1, le=60)] = 3):
-    """Episodes of shows this profile follows that came out in the last few
-    days and it hasn't watched. Phones check this in the background."""
+async def _episodes_between(user_id: int, since: datetime, until: datetime, unseen_only: bool) -> list[dict]:
+    """Episodes of shows this profile follows released between two times
+    (show details come from the server's addon cache)."""
     settings, (shows, seen) = await asyncio.gather(
-        asyncio.to_thread(_profile_settings, user.id), asyncio.to_thread(_followed_shows, user.id)
+        asyncio.to_thread(_profile_settings, user_id), asyncio.to_thread(_followed_shows, user_id)
     )
     addons = brain.profile_setup(settings, None, 1080)[0]
-    now = utcnow()
-    since = now - timedelta(days=days)
     sem = asyncio.Semaphore(6)
 
     async def one(meta_id: str, type_: str) -> list[dict]:
@@ -1082,22 +1079,48 @@ async def new_episodes(user: CurrentUser, days: Annotated[int, Query(ge=1, le=60
                 continue
             if released.tzinfo is None:
                 released = released.replace(tzinfo=timezone.utc)
-            if since <= released <= now and v["id"] not in seen.get(meta_id, set()):
-                out.append({
-                    "meta_id": meta_id,
-                    "type": type_,
-                    "name": meta.get("name") or "",
-                    "poster": meta.get("poster"),
-                    "video_id": v["id"],
-                    "season": v.get("season"),
-                    "episode": v.get("episode") or v.get("number"),
-                    "title": v.get("title") or v.get("name") or "",
-                    "released": released.isoformat(),
-                })
+            if not since <= released < until:
+                continue
+            if unseen_only and v["id"] in seen.get(meta_id, set()):
+                continue
+            out.append({
+                "meta_id": meta_id,
+                "type": type_,
+                "name": meta.get("name") or "",
+                "poster": meta.get("poster"),
+                "video_id": v["id"],
+                "season": v.get("season"),
+                "episode": v.get("episode") or v.get("number"),
+                "title": v.get("title") or v.get("name") or "",
+                "released": released.isoformat(),
+            })
         return out
 
     found = await asyncio.gather(*(one(m, t) for m, t in shows.items()))
-    return sorted((e for lst in found for e in lst), key=lambda e: e["released"], reverse=True)
+    return [e for lst in found for e in lst]
+
+
+@app.get("/alerts/new-episodes")
+async def new_episodes(user: CurrentUser, days: Annotated[int, Query(ge=1, le=60)] = 3):
+    """Episodes of shows this profile follows that came out in the last few
+    days and it hasn't watched. Phones check this in the background."""
+    now = utcnow()
+    eps = await _episodes_between(user.id, now - timedelta(days=days), now + timedelta(seconds=1), True)
+    return sorted(eps, key=lambda e: e["released"], reverse=True)
+
+
+@app.get("/episodes/airing")
+async def episodes_airing(user: CurrentUser, start: datetime, end: datetime):
+    """Episodes of followed shows released between start and end (the
+    Calendar's week), oldest first."""
+    if start.tzinfo is None:
+        start = start.replace(tzinfo=timezone.utc)
+    if end.tzinfo is None:
+        end = end.replace(tzinfo=timezone.utc)
+    if end <= start or end - start > timedelta(days=62):
+        raise HTTPException(status_code=400, detail="Pick a range of up to two months")
+    eps = await _episodes_between(user.id, start, end, False)
+    return sorted(eps, key=lambda e: e["released"])
 
 
 def _stats(user_id: int, year: int | None) -> dict:
