@@ -9,7 +9,7 @@ import 'device.dart';
 /// (Google Cast) and smart TVs that take DLNA (Samsung, LG, Sony, ...).
 /// The TV plays the stream's link itself; this device is the remote.
 
-enum CastKind { chromecast, dlna }
+enum CastKind { chromecast, dlna, roku }
 
 class CastDevice {
   final CastKind kind;
@@ -24,10 +24,17 @@ class CastDevice {
 
   String get id => '${kind.name}|$host|$port';
 
-  String get kindLabel => kind == CastKind.chromecast ? 'Chromecast' : 'Smart TV (DLNA)';
+  String get kindLabel => switch (kind) {
+        CastKind.chromecast => 'Chromecast',
+        CastKind.dlna => 'Smart TV (DLNA)',
+        CastKind.roku => 'Roku',
+      };
 
-  Future<CastSession> connect() =>
-      kind == CastKind.chromecast ? _ChromecastSession.connect(this) : Future.value(_DlnaSession(this));
+  Future<CastSession> connect() => switch (kind) {
+        CastKind.chromecast => _ChromecastSession.connect(this),
+        CastKind.dlna => Future.value(_DlnaSession(this)),
+        CastKind.roku => Future.value(_RokuSession(this)),
+      };
 }
 
 class CastStatus {
@@ -250,7 +257,8 @@ Future<void> _findDlna(Duration timeout, void Function(CastDevice) add, List<Int
         final text = utf8.decode(dg.data, allowMalformed: true);
         final loc = RegExp(r'^location:\s*(\S+)', caseSensitive: false, multiLine: true).firstMatch(text)?.group(1);
         if (loc != null && locations.add(loc)) {
-          fetches.add(_dlnaDevice(loc).then((d) {
+          final roku = text.toLowerCase().contains('roku:ecp') || text.toLowerCase().contains('server: roku');
+          fetches.add((roku ? _rokuDevice(loc) : _dlnaDevice(loc)).then((d) {
             if (d != null) add(d);
           }).catchError((_) {}));
         }
@@ -261,6 +269,7 @@ Future<void> _findDlna(Duration timeout, void Function(CastDevice) add, List<Int
     for (final st in [
       'urn:schemas-upnp-org:service:AVTransport:1',
       'urn:schemas-upnp-org:device:MediaRenderer:1',
+      'roku:ecp',
       'ssdp:all',
     ]) {
       final msg = 'M-SEARCH * HTTP/1.1\r\n'
@@ -309,6 +318,22 @@ Future<CastDevice?> _dlnaDevice(String location) async {
     port: uri.port,
     controlUrl: controlUri.toString(),
   );
+}
+
+/// A Roku (Roku TVs from TCL, Hisense, ... and Roku sticks), from its
+/// remote-control address (port 8060).
+Future<CastDevice?> _rokuDevice(String location) async {
+  final uri = Uri.parse(location);
+  if (uri.port != 8060) return null;
+  String name = 'Roku';
+  try {
+    final xml = await _httpGet(uri.resolve('/query/device-info'));
+    String? tag(String n) => RegExp('<$n>([^<]*)</$n>').firstMatch(xml)?.group(1)?.trim();
+    name = _xmlUnescape([tag('user-device-name'), tag('friendly-device-name'), tag('friendly-model-name'), tag('model-name')]
+            .firstWhere((x) => x != null && x.isNotEmpty, orElse: () => null) ??
+        'Roku');
+  } catch (_) {}
+  return CastDevice(kind: CastKind.roku, name: name, host: uri.host, port: 8060);
 }
 
 Future<String> _httpGet(Uri uri) async {
@@ -713,4 +738,113 @@ class _ChromecastSession implements CastSession {
     } catch (_) {}
     _closed = true;
   }
+}
+
+// ------------------------------------------------------------------ Roku
+
+/// Rokus play a link with their built-in "Play on Roku" player (the one
+/// phone apps cast to), driven through Roku's remote-control API.
+class _RokuSession implements CastSession {
+  @override
+  final CastDevice device;
+  _RokuSession(this.device);
+
+  static const _playOnRoku = '15985';
+
+  Uri _u(String path, [Map<String, String>? q]) =>
+      Uri(scheme: 'http', host: device.host, port: device.port, path: path, queryParameters: q);
+
+  Future<String> _req(String method, Uri uri) async {
+    final c = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final req = method == 'POST' ? await c.postUrl(uri) : await c.getUrl(uri);
+      if (method == 'POST') req.contentLength = 0;
+      final r = await req.close().timeout(const Duration(seconds: 10));
+      final text = await r.transform(utf8.decoder).join();
+      if (r.statusCode == 403) {
+        throw Exception('The Roku blocked it. On the Roku: Settings > System > Advanced system settings > '
+            'Control by mobile apps > Network access: Default or Permissive');
+      }
+      if (r.statusCode >= 400) throw Exception('The Roku refused it (${r.statusCode})');
+      return text;
+    } finally {
+      c.close(force: true);
+    }
+  }
+
+  Future<void> _key(String key) => _req('POST', _u('/keypress/$key'));
+
+  @override
+  Future<void> load(String url, {required String title, String? poster, String? contentType, double startAt = 0}) async {
+    final type = contentType ?? castContentType(url);
+    final format = type.contains('matroska')
+        ? 'mkv'
+        : type.contains('mpegURL')
+            ? 'hls'
+            : type.contains('mp2t')
+                ? 'ts'
+                : 'mp4';
+    await _req(
+        'POST',
+        _u('/input/$_playOnRoku', {
+          't': 'v',
+          'u': url,
+          'videoName': title,
+          'videoFormat': format,
+          if (poster != null) 'k': poster,
+        }));
+  }
+
+  Future<Map<String, String?>> _player() async {
+    final xml = await _req('GET', _u('/query/media-player'));
+    String? attr(String n) => RegExp('<player[^>]*\\s$n="([^"]*)"').firstMatch(xml)?.group(1);
+    String? tag(String n) => RegExp('<$n[^>]*>([^<]*)</$n>').firstMatch(xml)?.group(1);
+    return {'state': attr('state'), 'position': tag('position'), 'duration': tag('duration')};
+  }
+
+  static double? _ms(String? v) {
+    final n = double.tryParse((v ?? '').replaceAll(RegExp(r'[^0-9.]'), ''));
+    return n == null ? null : n / 1000;
+  }
+
+  @override
+  Future<void> play() async {
+    if ((await _player())['state'] != 'play') await _key('Play');
+  }
+
+  @override
+  Future<void> pause() async {
+    if ((await _player())['state'] == 'play') await _key('Play');
+  }
+
+  @override
+  Future<void> seek(double seconds) async {
+    final now = _ms((await _player())['position']) ?? 0;
+    if (seconds < now) {
+      // Roku's own "instant replay": back a few seconds.
+      await _key('InstantReplay');
+    } else {
+      throw Exception('Rokus can\'t jump ahead from here: use the Roku remote\'s fast-forward');
+    }
+  }
+
+  @override
+  Future<void> stop() => _key('Back');
+
+  @override
+  Future<CastStatus> status() async {
+    final p = await _player();
+    final state = p['state'];
+    return CastStatus(
+      playing: state == 'play',
+      buffering: state == 'buffer' || state == 'startup',
+      ended: state == 'close' || state == 'stop',
+      position: _ms(p['position']),
+      duration: _ms(p['duration']),
+      error: state == 'error' ? 'The Roku couldn\'t play this stream' : null,
+    );
+  }
+
+  @override
+  Future<void> close() async {}
 }
