@@ -39,7 +39,7 @@ Everything Stream Player can do (Windows app, Android phone / Fire TV app, and t
 - Install on a phone or Fire TV straight from your server: open `http://<server>:<port>/app.apk` (on Fire TV, in the Downloader app)
 - One APK (StreamPlayer-Android.apk) for phones and Fire TV / Android TV; the layout picks itself
 - Phone: tabs along the bottom, sideways full-screen player with swipe for brightness (left) and volume (right), double-tap to skip, long-press posters for the menu
-- Fire TV: works with the remote; OK plays/pauses or presses Skip intro / Next episode when they're showing, left/right skip 10 s, rewind/fast-forward 30 s, up/down opens the menu (audio & subtitles, next episode, other stream, stream info, playback, sleep timer), Back closes it; shows on the Fire TV home screen with its own banner
+- Fire TV: works with the remote; OK plays/pauses or presses Skip intro / Next episode when they're showing, left/right skip 10 s, rewind/fast-forward 30 s, up/down opens the menu (audio & subtitles, next episode, other stream, stream info, playback, sleep timer), Back closes it; shows on the Fire TV home screen with its own banner; left from a page goes to the side menu, right goes back; Back on the main screen asks "Exit Stream Player?" first
 - Set up a TV without typing the key: the Fire TV shows a 4-digit code (Settings → Set up from my phone, opens by itself on first start); on your phone or PC tap Settings → Set up a TV, pick it from the list (found on your Wi-Fi) and type the code
 - Play on TV: on a title page tap Play on TV, pick the Fire TV (or a PC with the app open) and your phone becomes the remote (play/pause, back 10 s, forward 30 s, skip intro, next episode, stop); it plays as the profile that sent it. Only TVs and PCs on the same Wi-Fi are listed, so a friend using your server never sees yours (and you don't see theirs)
 - Casting: the same Play on TV list (and the cast button in the player) also finds Chromecasts / Google TVs, Roku TVs and sticks (through Roku's built-in Play on Roku player), and smart TVs that take DLNA (Samsung, LG, Sony, ...) on your Wi-Fi. On a Roku, back-a-few-seconds works but jumping ahead is done with the Roku remote. The TV plays the stream link itself and your phone is the remote (play/pause, seek, Other stream, stop); streams a TV can likely play go first (no TrueHD, no Dolby Vision only), progress and watched status are saved as usual. From the player it carries on from where you are
@@ -165,6 +165,10 @@ Everything Stream Player can do (Windows app, Android phone / Fire TV app, and t
 - Subtitles only when the audio isn't your language (on by default): English audio means subtitles off, keeping "Signs & Songs" if the video has them; other audio languages turn your subtitles on, and switching audio tracks updates it
 - **Seek preview** (Windows): hover the seek bar to see the picture at that point, with the time, before you click
 - Stream info button (or I): resolution, codec, HDR/Dolby Vision, bit depth, frame rate, bitrate, hardware decoding, dropped frames, audio format and channels, subtitle track, file size, buffer and download speed
+- **Garbled picture?** Some TV sticks' video chips can't show some files: Stream info has
+  **Use software decoding** (switches right away, remembered on that device; also in Settings →
+  Playback) and **Garbled picture: skip this release**, which plays the next stream and puts that
+  release group last on that device only (Settings → Playback lists them, with Clear)
 
 - Resumes where you stopped. Progress saves every 15 seconds; 90% watched counts
   as finished.

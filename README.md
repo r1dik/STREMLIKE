@@ -89,6 +89,50 @@ It updates itself too (Android asks you to confirm).
 Settings are saved on your server, so every other device just needs step 1
 (or the TV code) and gets the rest.
 
+## Friends on your server
+
+A friend away from your home can use your server with their own profile:
+
+1. **Share only the server through Tailscale:** in the Tailscale admin console →
+   **Machines** → the server's **⋯** → **Share**, and send them the invite link.
+   They install Tailscale, sign in with any account and accept it. They see that
+   one machine, nothing else on your network.
+2. **Make them a profile** (Settings → Profiles). Putting a PIN on yours keeps
+   them out of it.
+3. On their device they install the app, enter the same server address and API
+   key, and pick their profile. When it asks, choose **start fresh** (not "Copy
+   this device") and add **their own** AIOStreams link with their own debrid:
+   streaming from one debrid account in two homes can get it banned.
+
+Video goes straight from their debrid to their device; your server only sends
+lists, progress and settings, so it barely uses your internet. Each person's
+Play on TV list only shows the TVs and PCs on their own Wi-Fi.
+
+## Casting to TVs
+
+**Play on TV** on a title page (and the cast button in the player) lists:
+
+- TVs and PCs with Stream Player open (Fire TV, Android TV, Windows)
+- **Chromecast / Google TV** and **smart TVs that take DLNA** (Samsung, LG, Sony, ...)
+- **Roku TVs and sticks**, through Roku's built-in "Play on Roku" player. On the
+  Roku, set **Settings → System → Advanced system settings → Control by mobile
+  apps → Network access** to **Permissive**. If the Roku is missing Play on Roku,
+  the app opens it in the Roku Channel Store: press Add with the Roku remote.
+
+The TV plays the stream itself; your phone or PC is the remote.
+
+## Troubleshooting
+
+- **Something's wrong:** Settings → This device → **Report a problem** sends the
+  app's log and the server's log to your server (read them at
+  `http://<server>:<port>/server` → Problem reports).
+- **Garbled, striped picture on a TV stick:** the player's **Stream info** has
+  **Use software decoding** and **Garbled picture: skip this release**.
+- **Background trailers:** your server fetches them (yt-dlp, updated with every
+  server update) and the app plays them with its own player. The Trailer popup on
+  Windows needs Microsoft's WebView2; if it's broken, it opens YouTube in your
+  browser instead.
+
 ## Updating
 
 - **Apps:** update themselves (Settings → Updates to check now).
