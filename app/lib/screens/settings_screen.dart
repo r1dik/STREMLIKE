@@ -733,7 +733,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       leading: Icon(error != null ? Icons.error_outline : Icons.extension,
           color: error != null ? Theme.of(context).colorScheme.error : null),
       title: Text(manifest?.name ?? (error != null ? 'Failed to load' : 'Loading...')),
-      subtitle: Text(error ?? display, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Text(error != null ? '$error\n$display' : display, maxLines: error != null ? 3 : 1, overflow: TextOverflow.ellipsis),
       trailing: Padding(
         padding: const EdgeInsets.only(right: 32),
         child: IconButton(

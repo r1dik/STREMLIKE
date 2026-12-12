@@ -265,6 +265,9 @@ class AppState extends ChangeNotifier {
     skipUncached = p.getBool(_kSkipUncached) ?? true;
   }
 
+  Timer? _addonRetry;
+  int _addonRetries = 0;
+
   Future<void> reloadAddons() async {
     loading = true;
     notifyListeners();
@@ -273,6 +276,16 @@ class AppState extends ChangeNotifier {
     addonErrors = result.errors;
     loading = false;
     notifyListeners();
+    // An addon that was down for a moment (restarting, busy) is tried again
+    // by itself: after 30 s, then less and less often (up to every 5 min).
+    _addonRetry?.cancel();
+    if (addonErrors.isEmpty) {
+      _addonRetries = 0;
+    } else {
+      final wait = Duration(seconds: (30 * (1 << _addonRetries.clamp(0, 3))).clamp(30, 300));
+      _addonRetries++;
+      _addonRetry = Timer(wait, reloadAddons);
+    }
   }
 
   Future<void> saveTracker(String url, String token) async {

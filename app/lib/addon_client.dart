@@ -69,17 +69,26 @@ class AddonClient {
 
   Future<Map<String, dynamic>> _fetchJson(String url) async {
     final proxy = viaServer;
+    String? serverSaid;
     if (proxy != null && !url.contains('/stream/')) {
       try {
         final r = await proxy(url);
         if (r != null) return r;
-      } catch (_) {
+      } catch (e) {
         // server down or addon not synced yet: ask the addon directly
+        serverSaid = '$e'.replaceFirst('Exception: ', '');
       }
     }
-    final res = await _http.get(Uri.parse(url)).timeout(_timeout);
+    final http.Response res;
+    try {
+      res = await _http.get(Uri.parse(url)).timeout(_timeout);
+    } catch (e) {
+      throw Exception(serverSaid != null ? 'Server: $serverSaid' : '$e');
+    }
     if (res.statusCode != 200) {
-      throw Exception('HTTP ${res.statusCode}');
+      throw Exception(serverSaid != null
+          ? 'Server: $serverSaid (this device got HTTP ${res.statusCode} too)'
+          : 'HTTP ${res.statusCode}');
     }
     return jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
   }
