@@ -43,6 +43,30 @@ Future<Map<String, String>> followedShows(AppState app) async {
 Future<List<NewEpisode>> findNewEpisodes(AppState app, {int days = 14}) async {
   final t = app.tracker;
   if (t == null) return [];
+  // The server works it out in one request (and caches the show details),
+  // instead of this device asking for every followed show one by one.
+  if (app.trackerFeatures.contains('alerts')) {
+    try {
+      final list = await t.newEpisodes(days: days);
+      return [
+        for (final e in list)
+          if (DateTime.tryParse('${e['released']}')?.toLocal() case final r?)
+            NewEpisode(
+              MetaDetail(
+                id: '${e['meta_id']}',
+                type: '${e['type'] ?? 'series'}',
+                name: '${e['name'] ?? ''}',
+                poster: e['poster'] as String?,
+              ),
+              Episode('${e['video_id']}', '${e['title'] ?? ''}', (e['season'] as num?)?.toInt(),
+                  (e['episode'] as num?)?.toInt(), '${e['released']}', null, null),
+              r,
+            ),
+      ];
+    } catch (_) {
+      // fall back to working it out here
+    }
+  }
   final now = DateTime.now();
   final since = now.subtract(Duration(days: days));
   final shows = await followedShows(app);

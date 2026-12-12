@@ -530,7 +530,8 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
                 SizedBox(
                   height: headerH,
                   width: double.infinity,
-                  child: BackgroundTrailer(key: _bgTrailer, ytId: meta.trailers.first),
+                  child: BackgroundTrailer(
+                      key: _bgTrailer, ytId: meta.trailers.first, onChanged: () => setState(() {})),
                 ),
               Container(
                 height: headerH,
@@ -548,7 +549,8 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
                   ),
                 ),
               ),
-              if (bgTrailer)
+              // The app's own trailer player shows the picture only: no sound button.
+              if (bgTrailer && _bgTrailer.currentState?.canUnmute != false)
                 Positioned(
                   top: 72,
                   right: 24,

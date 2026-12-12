@@ -4,6 +4,9 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
+import 'package:provider/provider.dart';
 import 'package:webview_flutter/webview_flutter.dart' as wf;
 import 'package:webview_flutter_android/webview_flutter_android.dart' as wfa;
 import 'package:webview_windows/webview_windows.dart';
@@ -11,6 +14,7 @@ import 'package:window_manager/window_manager.dart';
 
 import 'anilist.dart' show AniList;
 import 'app_log.dart';
+import 'settings.dart';
 
 /// A trailer player that's ready to show.
 abstract class TrailerHandle {
@@ -347,7 +351,9 @@ class _TrailerDialogState extends State<_TrailerDialog> {
 /// it's actually playing and fades back to the artwork when it ends.
 class BackgroundTrailer extends StatefulWidget {
   final String ytId;
-  const BackgroundTrailer({super.key, required this.ytId});
+  /// Called when what the trailer can do changes (e.g. no sound to unmute).
+  final VoidCallback? onChanged;
+  const BackgroundTrailer({super.key, required this.ytId, this.onChanged});
 
   @override
   State<BackgroundTrailer> createState() => BackgroundTrailerState();
@@ -355,6 +361,13 @@ class BackgroundTrailer extends StatefulWidget {
 
 class BackgroundTrailerState extends State<BackgroundTrailer> {
   TrailerHandle? _c;
+  // Or played by the app's own video player, from a link the server gets.
+  Player? _p;
+  VideoController? _vc;
+  final _subs = <StreamSubscription>[];
+
+  /// The app's own player plays the picture only (no sound to unmute).
+  bool get canUnmute => _p == null;
   StreamSubscription? _msgs;
   Timer? _start, _timeout;
   bool _visible = false;
@@ -371,6 +384,7 @@ class BackgroundTrailerState extends State<BackgroundTrailer> {
   }
 
   Future<void> _load() async {
+    if (await _loadNative()) return;
     final c = await TrailerWeb.create(widget.ytId, background: true);
     if (!mounted) {
       c?.dispose();
@@ -390,6 +404,50 @@ class BackgroundTrailerState extends State<BackgroundTrailer> {
     setState(() => _c = c);
   }
 
+  /// The lighter way: the server turns the YouTube id into a direct video
+  /// link and the app's own player shows it (muted, 720p at most). False when
+  /// the server can't, so the YouTube web player is used instead.
+  Future<bool> _loadNative() async {
+    final app = context.read<AppState>();
+    final t = app.tracker;
+    if (t == null || !app.trackerFeatures.contains('trailers')) return false;
+    Map<String, dynamic> link;
+    try {
+      link = await t.trailerLink(widget.ytId);
+    } catch (e) {
+      AppLog.add('Trailers: server couldn\'t get ${widget.ytId}: $e');
+      return false;
+    }
+    if (!mounted) return true;
+    final url = link['url'] as String?;
+    if (url == null) return false;
+    final headers = {
+      for (final e in ((link['headers'] as Map?) ?? const {}).entries) '${e.key}': '${e.value}',
+    };
+    final p = Player(configuration: const PlayerConfiguration(muted: true, title: 'Trailer'));
+    final vc = VideoController(p, configuration: const VideoControllerConfiguration(width: 1280, height: 720));
+    _p = p;
+    _vc = vc;
+    _subs.add(p.stream.completed.listen((done) {
+      if (done && mounted) _finish();
+    }));
+    _subs.add(p.stream.error.listen((e) {
+      AppLog.add('Trailers: player error for ${widget.ytId}: $e');
+      if (mounted && !_visible) _finish();
+    }));
+    vc.waitUntilFirstFrameRendered.then((_) {
+      if (mounted && !_ended) setState(() => _visible = true);
+    });
+    _timeout = Timer(const Duration(seconds: 25), () {
+      if (mounted && !_visible) _finish();
+    });
+    await p.setVolume(0);
+    await p.open(Media(url, httpHeaders: headers));
+    if (mounted) setState(() {});
+    widget.onChanged?.call();
+    return true;
+  }
+
   void _finish() {
     setState(() {
       _visible = false;
@@ -398,16 +456,26 @@ class BackgroundTrailerState extends State<BackgroundTrailer> {
     // Free it once the fade-out is done.
     Timer(const Duration(milliseconds: 800), () {
       _c?.dispose();
-      if (mounted) setState(() => _c = null);
+      _p?.dispose();
+      if (mounted) {
+        setState(() {
+          _c = null;
+          _p = null;
+          _vc = null;
+        });
+      }
     });
   }
 
   void pause() {
+    _p?.pause();
     if (_c != null) TrailerWeb.send(_c!, 'pause');
   }
 
   void resume() {
-    if (_c != null && !_ended) TrailerWeb.send(_c!, 'play');
+    if (_ended) return;
+    _p?.play();
+    if (_c != null) TrailerWeb.send(_c!, 'play');
   }
 
   void toggleMute() {
@@ -422,19 +490,25 @@ class BackgroundTrailerState extends State<BackgroundTrailer> {
     _start?.cancel();
     _timeout?.cancel();
     _msgs?.cancel();
+    for (final s in _subs) {
+      s.cancel();
+    }
     _c?.dispose();
+    _p?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final c = _c;
-    if (c == null) return const SizedBox.shrink();
+    final c = _c, vc = _vc;
+    if (c == null && vc == null) return const SizedBox.shrink();
     return IgnorePointer(
       child: AnimatedOpacity(
         opacity: _visible ? 1 : 0,
         duration: const Duration(milliseconds: 700),
-        child: c.view(),
+        child: vc != null
+            ? Video(controller: vc, controls: NoVideoControls, fit: BoxFit.cover, fill: Colors.transparent)
+            : c!.view(),
       ),
     );
   }
