@@ -336,7 +336,7 @@ class _DlnaSession implements CastSession {
     final p = t.split(':');
     if (p.length != 3) return null;
     final v = (int.tryParse(p[0]) ?? 0) * 3600 + (int.tryParse(p[1]) ?? 0) * 60 + (double.tryParse(p[2]) ?? 0);
-    return v;
+    return v.toDouble();
   }
 
   @override
