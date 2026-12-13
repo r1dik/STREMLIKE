@@ -345,6 +345,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           onChanged: app.setSyncSettings,
         ),
         SwitchListTile(
+          contentPadding: EdgeInsets.zero,
           title: const Text('Let my server do the work'),
           subtitle: Text(!state.trackerFeatures.contains('brain')
               ? 'Update your tracker (server release) to use this'

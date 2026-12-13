@@ -179,3 +179,21 @@ def test_problem_reports():
         assert c.get(f"/reports/{rid}").status_code in (401, 403)
         c.delete(f"/reports/{rid}", headers=H)
         assert c.get("/reports", headers=H).json() == []
+
+
+def test_kitsu_episode_has_no_season():
+    from app.main import _season_is_show_id, parse_video_id
+
+    assert parse_video_id("kitsu:47481:1", "series") == ("kitsu:47481", None, 1)
+    assert parse_video_id("tt0903747:1:2", "series") == ("tt0903747", 1, 2)
+    assert parse_video_id("tvdb:81189:1:2", "series") == ("tvdb:81189", 1, 2)
+    assert _season_is_show_id("kitsu:47481:1", 47481)
+    assert not _season_is_show_id("kitsu:47481:1", 1)
+    assert not _season_is_show_id("tt0903747:1:2", 1)
+    with TestClient(app) as c:
+        r = c.put("/progress", headers=H, json={
+            "video_id": "kitsu:47481:1", "type": "series", "meta_id": "kitsu:47481",
+            "position": 600, "duration": 1400})
+        p = r.json()["progress"]
+        assert p["season"] is None and p["episode"] == 1
+        c.delete("/progress/kitsu:47481:1", headers=H)

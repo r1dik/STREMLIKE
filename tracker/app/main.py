@@ -88,6 +88,7 @@ def setup_database() -> None:
                 continue
             conn.execute(text(f"INSERT INTO {new} (user_id, {cols}) SELECT {OWNER_ID}, {cols} FROM {old}"))
             conn.execute(text(f"ALTER TABLE {old} RENAME TO legacy_{old}"))
+    _fix_show_id_seasons()
 
 
 def _all_addon_lists() -> list[list[str]]:
@@ -244,8 +245,29 @@ def parse_video_id(video_id: str, type_: str) -> tuple[str, int | None, int | No
     """
     parts = video_id.split(":")
     if type_ != "movie" and len(parts) >= 3 and parts[-1].isdigit() and parts[-2].isdigit():
+        # "kitsu:47481:1" is show 47481, episode 1: no season in it.
+        if len(parts) == 3 and not parts[0].startswith("tt"):
+            return ":".join(parts[:2]), None, int(parts[2])
         return ":".join(parts[:-2]), int(parts[-2]), int(parts[-1])
     return video_id, None, None
+
+
+def _season_is_show_id(video_id: str, season: int | None) -> bool:
+    """A "kitsu:47481:1" episode saved as season 47481 by older servers."""
+    parts = video_id.split(":")
+    return (season is not None and len(parts) == 3 and not parts[0].startswith("tt")
+            and parts[1] == str(season))
+
+
+def _fix_show_id_seasons() -> None:
+    """Older servers read "kitsu:47481:1" as season 47481; clear those seasons."""
+    with SessionLocal() as db:
+        for model in (Progress, HistoryItem):
+            rows = db.scalars(select(model).where(model.season.is_not(None), ~model.video_id.startswith("tt"))).all()
+            for r in rows:
+                if _season_is_show_id(r.video_id, r.season):
+                    r.season = None
+        db.commit()
 
 
 class VideoRef(BaseModel):
