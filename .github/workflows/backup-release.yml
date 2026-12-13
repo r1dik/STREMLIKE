@@ -1,0 +1,24 @@
+# Runs only on the backup branch: keeps a copy of the apps as they were
+# before the new look, in their own release (the apps never update from it).
+name: Save app backup
+on:
+  push:
+    branches: [backup/before-new-look]
+permissions:
+  contents: write
+jobs:
+  save:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Copy the current apps into the backup release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -e
+          gh release download latest -R "$REPO" -p StreamPlayer-Android.apk -p StreamPlayer-Windows.zip
+          gh release delete backup-before-new-look -R "$REPO" --yes --cleanup-tag || true
+          gh release create backup-before-new-look StreamPlayer-Android.apk StreamPlayer-Windows.zip -R "$REPO" \
+            --target "${{ github.sha }}" --prerelease \
+            --title "Backup: apps before the new look" \
+            --notes "The Windows and Android apps as they were before the new look (code: branch backup/before-new-look). The apps never update from this release; install these by hand to go back."
