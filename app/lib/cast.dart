@@ -752,6 +752,9 @@ class _RokuSession implements CastSession {
   _RokuSession(this.device);
 
   static const _playOnRoku = '15985';
+  /// "Media Assistant", a free Roku app that plays a video link the same way.
+  /// Used when it's installed, and on Rokus that lost "Play on Roku".
+  static const _mediaAssistant = '782875';
 
   Uri _u(String path, [Map<String, String>? q]) =>
       Uri(scheme: 'http', host: device.host, port: device.port, path: path, queryParameters: q);
@@ -769,7 +772,8 @@ class _RokuSession implements CastSession {
       }
       // No "Play on Roku" player on this Roku: handing it a video, or opening
       // the player, both answer 404.
-      if (r.statusCode == 404 && (uri.path.startsWith('/input/') || uri.path == '/launch/$_playOnRoku')) {
+      if (r.statusCode == 404 &&
+          (uri.path.startsWith('/input/') || uri.path == '/launch/$_playOnRoku' || uri.path == '/launch/$_mediaAssistant')) {
         throw _RokuNotFound();
       }
       if (r.statusCode >= 400) throw Exception('The Roku refused it (${r.statusCode})');
@@ -791,31 +795,60 @@ class _RokuSession implements CastSession {
             : type.contains('mp2t')
                 ? 'ts'
                 : 'mp4';
+    // Media Assistant first when it's installed: it keeps working on Rokus
+    // where "Play on Roku" is missing or turned off.
+    if (await _hasApp(_mediaAssistant)) {
+      await _sendTo(_mediaAssistant, url, title, poster, format, running: await _activeApp() == _mediaAssistant);
+      return;
+    }
     try {
       try {
-        await _send(url, title, poster, format);
+        await _sendTo(_playOnRoku, url, title, poster, format, running: true);
       } on _RokuNotFound {
         // Start the player first, then hand it the video.
         await _req('POST', _u('/launch/$_playOnRoku'));
         await Future.delayed(const Duration(seconds: 3));
-        await _send(url, title, poster, format);
+        await _sendTo(_playOnRoku, url, title, poster, format, running: true);
       }
     } on _RokuNotFound {
-      // Some Rokus lose their built-in "Play on Roku" player (the one casting
-      // apps use). Open it in the Roku Channel Store so it can be added back.
+      // No "Play on Roku" on this TV: show Media Assistant's page in the
+      // Roku Channel Store so it can be added with the remote.
       try {
-        await _req('POST', _u('/launch/11', {'contentID': _playOnRoku}));
-      } catch (_) {}
-      throw Exception('This Roku is missing its built-in "Play on Roku" player, which casting needs. '
-          'The TV is now showing it in the Roku Channel Store: press Add/Install with the Roku remote, '
+        await _req('POST', _u('/install/$_mediaAssistant'));
+      } catch (_) {
+        try {
+          await _req('POST', _u('/launch/11', {'contentID': _mediaAssistant}));
+        } catch (_) {}
+      }
+      throw Exception('This Roku can\'t take videos from apps on its own. The TV is now showing '
+          '"Media Assistant" (free) in the Roku Channel Store: press Add app with the Roku remote, '
           'then cast again.');
     }
   }
 
-  Future<void> _send(String url, String title, String? poster, String format) async {
+  Future<bool> _hasApp(String id) async {
+    try {
+      return (await _req('GET', _u('/query/apps'))).contains('id="$id"');
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<String?> _activeApp() async {
+    try {
+      return RegExp(r'<app[^>]*\sid="([^"]+)"').firstMatch(await _req('GET', _u('/query/active-app')))?.group(1);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Hands the video to a player app: straight in when it's open, or by
+  /// starting it with the video.
+  Future<void> _sendTo(String app, String url, String title, String? poster, String format,
+      {required bool running}) async {
     await _req(
         'POST',
-        _u('/input/$_playOnRoku', {
+        _u(running ? '/input/$app' : '/launch/$app', {
           't': 'v',
           'u': url,
           'videoName': title,
