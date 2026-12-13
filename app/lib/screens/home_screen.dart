@@ -9,6 +9,8 @@ import '../nav.dart';
 import '../filler.dart';
 import '../widgets/debrid_settings.dart';
 import '../settings.dart';
+import '../theme.dart';
+import '../trailer.dart' show showTrailer;
 import '../wake.dart';
 import '../widgets/media_menu.dart';
 import '../widgets/poster.dart';
@@ -54,6 +56,9 @@ class _HomeScreenState extends State<HomeScreen> {
   List<Map<String, dynamic>>? _becauseData;
   int _historyVersion = -1;
   String? _trackerKey;
+  // Details (backdrop, summary) for the show in the big hero.
+  String? _heroId;
+  Future<MetaDetail?>? _heroMeta;
 
   void _refreshHistory(AppState app) {
     final t = app.tracker;
@@ -213,6 +218,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ]),
           ),
           const DebridWarning(),
+          if (homeRows(app, includeHidden: false).any((r) => r.key == kRowContinue)) _hero(app),
           ...rows,
         ],
       ),
@@ -342,6 +348,128 @@ class _HomeScreenState extends State<HomeScreen> {
     ];
   }
 
+  /// The show you were last watching, big, with Resume right there.
+  Widget _hero(AppState app) {
+    final d = _continueData;
+    if (d == null || d.isEmpty) return const SizedBox();
+    final p = d.first;
+    final type = '${p['type']}', id = '${p['meta_id']}', vid = '${p['video_id']}';
+    if (_heroId != id) {
+      _heroId = id;
+      _heroMeta = app.addons.meta(app.manifests, type, id).catchError((_) => null);
+    }
+    final narrow = MediaQuery.sizeOf(context).width < 600;
+    final season = (p['season'] as num?)?.toInt(), episode = (p['episode'] as num?)?.toInt();
+    final left = (((p['duration'] as num?) ?? 0) - ((p['position'] as num?) ?? 0)) / 60;
+    final line = [
+      if (season != null) 'Season $season',
+      if (episode != null) 'Episode $episode',
+      if (left >= 1) '${left.round()} min left',
+    ].join(', ');
+    final name = '${p['title'] ?? id}';
+    return FutureBuilder<MetaDetail?>(
+      future: _heroMeta,
+      builder: (context, snap) {
+        final meta = snap.data;
+        final h = narrow ? 340.0 : 460.0;
+        return SizedBox(
+          height: h,
+          child: Stack(children: [
+            // A soft violet glow in the corner, the room's lamp.
+            Positioned(
+              left: narrow ? -120 : 40,
+              top: -200,
+              child: Container(
+                width: narrow ? 480 : 820,
+                height: 560,
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(colors: [
+                    Sp.violet.withValues(alpha: 0.45),
+                    Sp.violet.withValues(alpha: 0.0),
+                  ]),
+                ),
+              ),
+            ),
+            if (meta?.background != null && !narrow)
+              Positioned(
+                right: 0,
+                top: 0,
+                bottom: 0,
+                width: MediaQuery.sizeOf(context).width * 0.62,
+                child: ShaderMask(
+                  blendMode: BlendMode.dstIn,
+                  shaderCallback: (r) => const LinearGradient(
+                    colors: [Colors.transparent, Colors.black],
+                    stops: [0.0, 0.55],
+                  ).createShader(r),
+                  child: ShaderMask(
+                    blendMode: BlendMode.dstIn,
+                    shaderCallback: (r) => const LinearGradient(
+                      begin: Alignment.bottomCenter,
+                      end: Alignment.topCenter,
+                      colors: [Colors.transparent, Colors.black],
+                      stops: [0.0, 0.4],
+                    ).createShader(r),
+                    child: Image.network(meta!.background!,
+                        fit: BoxFit.cover,
+                        cacheWidth: 1280,
+                        opacity: const AlwaysStoppedAnimation(0.7),
+                        errorBuilder: (context, error, stack) => const SizedBox()),
+                  ),
+                ),
+              ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(narrow ? 20 : 40, narrow ? 24 : 40, narrow ? 20 : 40, 8),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1000),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    if (line.isNotEmpty)
+                      Text(line, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Sp.muted)),
+                    const SizedBox(height: 10),
+                    Text(name.toUpperCase(),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Sp.title(narrow ? 60 : 112)),
+                    if (meta?.description != null && meta!.description!.isNotEmpty) ...[
+                      const SizedBox(height: 14),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 600),
+                        child: Text(meta.description!,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodyLarge),
+                      ),
+                    ],
+                    const SizedBox(height: 20),
+                    Wrap(spacing: 12, runSpacing: 10, children: [
+                      FilledButton.icon(
+                        icon: const Icon(Icons.play_arrow_rounded),
+                        label: const Text('Resume'),
+                        onPressed: () => openStreams(context, type: type, metaId: id, videoId: vid),
+                      ),
+                      OutlinedButton(
+                        onPressed: () => openDetails(context, type, id),
+                        child: Text(type == 'movie' ? 'Details' : 'Episodes'),
+                      ),
+                      if (!narrow && meta != null && meta.trailers.isNotEmpty)
+                        OutlinedButton(
+                          onPressed: () => showTrailer(context, meta.trailers.first, meta.name),
+                          child: const Text('Trailer'),
+                        ),
+                    ]),
+                  ],
+                ),
+              ),
+            ),
+          ]),
+        );
+      },
+    );
+  }
+
   String _ago(DateTime d) {
     final days = DateTime.now().difference(d).inDays;
     return days <= 0 ? 'today' : days == 1 ? 'yesterday' : '$days days ago';
@@ -415,7 +543,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       : '${episodeLabel(n.video!.season, n.video!.episode)}  ${n.video!.title}',
                   imageUrl: n.poster,
                   tag: n.tag,
-                  tagColor: n.tag == 'Completed' ? Colors.blueGrey.shade700 : Colors.green.shade700,
+                  tagColor: n.tag == 'Completed' ? Sp.inkHighest : null,
                   onTap: () => n.video == null
                       ? openDetails(context, n.type, n.metaId)
                       : openStreams(context, type: n.type, metaId: n.metaId, videoId: n.video!.id),

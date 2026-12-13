@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../device.dart';
 import '../ratings.dart';
 import '../settings.dart';
+import '../theme.dart';
 
 class PosterCard extends StatefulWidget {
   final String title;
@@ -147,7 +148,9 @@ class _PosterCardState extends State<PosterCard> {
     return InkWell(
         onTap: widget.onTap,
         onFocusChange: (f) => setState(() => _focused = f),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
+        // The poster's own amber ring shows focus; no grey wash over the card.
+        focusColor: Colors.transparent,
         child: Padding(
           padding: const EdgeInsets.all(4),
           child: Column(
@@ -159,14 +162,18 @@ class _PosterCardState extends State<PosterCard> {
                   // A clear outline on the poster you've moved to with the keyboard.
                   foregroundDecoration: _focused
                       ? BoxDecoration(
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                              color: Device.isTv ? Colors.white : theme.colorScheme.primary,
-                              width: Device.isTv ? 4 : 3),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: Sp.amber, width: Device.isTv ? 4 : 3),
+                        )
+                      : null,
+                  decoration: _focused
+                      ? BoxDecoration(
+                          borderRadius: BorderRadius.circular(10),
+                          boxShadow: [BoxShadow(color: Sp.violet.withValues(alpha: 0.55), blurRadius: 28, spreadRadius: -4, offset: const Offset(0, 10))],
                         )
                       : null,
                   child: ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(10),
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
@@ -200,15 +207,17 @@ class _PosterCardState extends State<PosterCard> {
                           top: 6,
                           right: 6,
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                             decoration: BoxDecoration(
-                              color: widget.tagColor ?? theme.colorScheme.primary,
-                              borderRadius: BorderRadius.circular(5),
+                              color: widget.tagColor ?? Sp.amber,
+                              borderRadius: BorderRadius.circular(10),
                               boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 4)],
                             ),
-                            child: Text(widget.tag!.toUpperCase(),
-                                style: const TextStyle(
-                                    color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.4)),
+                            child: Text(widget.tag!,
+                                style: TextStyle(
+                                    color: widget.tagColor == null ? Sp.ink : Sp.cream,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700)),
                           ),
                         )
                       else if (watched)
@@ -247,7 +256,7 @@ class _PosterCardState extends State<PosterCard> {
               Text(title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium),
+                  style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
               if (subtitle != null)
                 Text(subtitle!,
                     maxLines: 1,

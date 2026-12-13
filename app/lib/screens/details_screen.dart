@@ -16,6 +16,7 @@ import '../kids.dart';
 import '../remote.dart';
 import '../settings.dart';
 import '../filler.dart';
+import '../theme.dart';
 
 class DetailsScreen extends StatefulWidget {
   final String type;
@@ -512,6 +513,7 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
     final episodes = isSeries
         ? meta.videos.where((v) => (v.season ?? 0) == _season).toList()
         : <Episode>[];
+    final upNext = isSeries ? _continueTarget(meta)?.$1.id : null;
 
     return CustomScrollView(
       slivers: [
@@ -586,8 +588,10 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(meta.name,
-                              style: narrow ? theme.textTheme.headlineSmall : theme.textTheme.displaySmall),
+                          Text(meta.name.toUpperCase(),
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: Sp.title(narrow ? 44 : 96)),
                           const SizedBox(height: 8),
                           Text(
                             [
@@ -731,7 +735,7 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
         if (tab == 'Episodes')
           SliverList.builder(
             itemCount: episodes.length,
-            itemBuilder: (context, i) => _episodeTile(meta, episodes[i]),
+            itemBuilder: (context, i) => _episodeTile(meta, episodes[i], upNext: episodes[i].id == upNext),
           ),
         if (tab == 'More like this') _similarSliver(meta),
         if (tab == 'Cast') _castSliver(meta),
@@ -740,20 +744,37 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
     );
   }
 
-  Widget _episodeTile(MetaDetail meta, Episode v) {
+  Widget _episodeTile(MetaDetail meta, Episode v, {bool upNext = false}) {
     final theme = Theme.of(context);
     final narrow = MediaQuery.sizeOf(context).width < 600;
     final watched = _watched.contains(v.id);
     final released = v.isReleased;
-    return InkWell(
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: narrow ? 6 : 20, vertical: 2),
+      child: Material(
+      // The episode you're up to sits on a raised strip with an amber edge.
+      color: upNext ? Sp.inkMid : Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: upNext ? const BorderSide(color: Sp.amber, width: 2) : BorderSide.none,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
       onTap: released
           ? () => openStreams(context, type: meta.type, metaId: meta.id, videoId: v.id)
           : null,
       child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: narrow ? 12 : 28, vertical: 8),
+        padding: EdgeInsets.symmetric(horizontal: narrow ? 6 : 8, vertical: 8),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (v.episode != null)
+              SizedBox(
+                width: narrow ? 36 : 60,
+                child: Text('${v.episode}',
+                    style: Sp.title(narrow ? 30 : 44,
+                        color: upNext ? Sp.amber : (watched || !released) ? Sp.line : Sp.muted)),
+              ),
             ClipRRect(
               borderRadius: BorderRadius.circular(6),
               child: SizedBox(
@@ -781,7 +802,7 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('${v.episode ?? ''}. ${v.title}',
+                  Text(v.title,
                       style: theme.textTheme.titleMedium?.copyWith(
                           color: released ? null : theme.disabledColor)),
                   FutureBuilder<FillerInfo?>(
@@ -836,6 +857,8 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
             ),
           ],
         ),
+      ),
+      ),
       ),
     );
   }

@@ -897,6 +897,7 @@ class AppState extends ChangeNotifier {
 
   /// Bright colours that stand out against the grey bar and the picture.
   static const seekBarColors = [
+    0xFFF2B33D, // amber (the app's own colour)
     0xFF8B5CF6, // purple
     0xFFFF1744, // red
     0xFF2979FF, // blue

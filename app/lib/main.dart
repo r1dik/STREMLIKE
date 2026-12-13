@@ -2,6 +2,7 @@ import 'dart:io' show Platform;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'theme.dart';
 
 import 'app_log.dart';
 import 'package:flutter/services.dart';
@@ -74,13 +75,7 @@ class StreamPlayerApp extends StatelessWidget {
         dragDevices: {PointerDeviceKind.touch, PointerDeviceKind.mouse, PointerDeviceKind.trackpad, PointerDeviceKind.stylus},
       ),
       themeMode: ThemeMode.dark,
-      darkTheme: ThemeData(
-        brightness: Brightness.dark,
-        colorSchemeSeed: const Color(0xFF7B5BF2),
-        useMaterial3: true,
-        // Easy to see where you are when moving with the keyboard.
-        focusColor: const Color(0x557B5BF2),
-      ),
+      darkTheme: buildTheme(),
       // Esc and the mouse's back button go back a page.
       builder: (context, child) => Listener(
         onPointerDown: (e) {
