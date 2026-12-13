@@ -33,10 +33,19 @@ class CastRequest {
 
 /// Streams a TV can most likely play go first: no extra headers needed, no
 /// TrueHD audio (most TVs can't decode it), and not Dolby Vision only.
-List<StreamItem> castFriendlyOrder(List<StreamItem> ranked) {
+/// Audio Rokus often play out of sync (or not at all) from a video link.
+final _rokuTroubleAudio = RegExp(
+    r'(?<![a-z])(dts|ddp|dd\+|e-?ac-?3|atmos|truehd|flac|opus)(?![a-z])',
+    caseSensitive: false);
+
+List<StreamItem> castFriendlyOrder(List<StreamItem> ranked, {CastKind? kind}) {
   int score(StreamItem s) {
     final i = StreamInfo.parse(s);
     var n = 0;
+    if (kind == CastKind.roku) {
+      final text = [s.name, s.title, s.description, s.filename].whereType<String>().join(' ');
+      if (_rokuTroubleAudio.hasMatch(text)) n += 4;
+    }
     if (s.url == null) n += 100;
     if (s.requestHeaders.isNotEmpty) n += 10;
     if (i.trueHd) n += 3;
@@ -99,12 +108,12 @@ class _CastScreenState extends State<CastScreen> {
       _session = await widget.device.connect();
       if (!mounted) return;
       if (r.streams.isNotEmpty) {
-        _streams = castFriendlyOrder(r.streams);
+        _streams = castFriendlyOrder(r.streams, kind: widget.device.kind);
       } else {
         setState(() => _message = 'Finding streams...');
         final found = await findStreams(app,
             type: r.type, videoId: r.videoId, metaId: r.metaId);
-        _streams = castFriendlyOrder(found.ranked);
+        _streams = castFriendlyOrder(found.ranked, kind: widget.device.kind);
       }
       if (_streams.isEmpty) throw Exception('No streams found');
       await _play(0, r.startAt > 0 ? r.startAt : await _resumeAt());
