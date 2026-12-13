@@ -767,7 +767,11 @@ class _RokuSession implements CastSession {
         throw Exception('The Roku blocked it. On the Roku: Settings > System > Advanced system settings > '
             'Control by mobile apps > Network access: Default or Permissive');
       }
-      if (r.statusCode == 404 && uri.path.startsWith('/input/')) throw _RokuNotFound();
+      // No "Play on Roku" player on this Roku: handing it a video, or opening
+      // the player, both answer 404.
+      if (r.statusCode == 404 && (uri.path.startsWith('/input/') || uri.path == '/launch/$_playOnRoku')) {
+        throw _RokuNotFound();
+      }
       if (r.statusCode >= 400) throw Exception('The Roku refused it (${r.statusCode})');
       return text;
     } finally {
