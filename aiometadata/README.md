@@ -28,7 +28,7 @@ services:
       REDIS_URL: redis://aiometadata_redis:6379
       DATABASE_URI: sqlite://addon/data/db.sqlite
     volumes:
-      - ./data:/app/addon/data
+      - aiometadata_data:/app/addon/data
     depends_on:
       aiometadata_redis:
         condition: service_healthy
@@ -45,12 +45,18 @@ services:
     restart: unless-stopped
     command: redis-server --appendonly yes --save 3600 1
     volumes:
-      - ./cache:/data
+      - aiometadata_cache:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
+
+# Kept in Docker's own storage, not a Windows folder: AIOMetadata's
+# database (SQLite) can lose saved setups on a folder shared from Windows.
+volumes:
+  aiometadata_data:
+  aiometadata_cache:
 ```
 
 ## 2. Set it up
