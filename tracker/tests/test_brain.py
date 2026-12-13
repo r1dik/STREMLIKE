@@ -691,3 +691,13 @@ def test_trailer_links(monkeypatch):
         assert calls == ["dQw4w9WgXcQ"]  # cached
         assert c.get("/trailer/bad id", headers=AUTH).status_code == 502
         assert c.get("/trailer/dQw4w9WgXcQ").status_code == 401
+
+
+def test_updates_need_no_profile_pin(monkeypatch):
+    # The main profile has a PIN: app updates (which send no profile) still work.
+    with TestClient(app) as c:
+        c.put("/users/1/pin", headers=AUTH, json={"pin": "1234"})
+        assert c.get("/library", headers=AUTH).status_code == 423
+        r = c.get("/updates/latest", headers=AUTH, params={"platform": "windows"})
+        assert r.status_code != 423
+        c.put("/users/1/pin", headers=AUTH, json={"pin": None, "current_pin": "1234"})

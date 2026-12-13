@@ -940,7 +940,7 @@ async def _gh_latest() -> dict:
 
 
 @app.get("/updates/latest")
-async def updates_latest(_: CurrentUser, platform: Literal["windows", "android"]):
+async def updates_latest(_: LoginOnly, platform: Literal["windows", "android"]):
     """The newest app build for this kind of device."""
     rel = await _gh_latest()
     m = re.search(r"build (\d+)", rel.get("name") or "")
@@ -982,7 +982,7 @@ async def _send_asset(asset_name: str) -> StreamingResponse:
 
 
 @app.get("/updates/download/{asset_name}")
-async def updates_download(asset_name: str, _: CurrentUser):
+async def updates_download(asset_name: str, _: LoginOnly):
     """Streams an app build from GitHub to the device."""
     return await _send_asset(asset_name)
 
