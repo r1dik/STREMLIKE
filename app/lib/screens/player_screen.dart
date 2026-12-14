@@ -2103,7 +2103,8 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
         ],
       );
 
-  /// The player's own keys (same as media_kit's), except that F, F11 and Esc
+  /// The player's own keys (same as media_kit's), except that L (not I) skips ahead
+  /// 10 s, so I stays free for stream info, and F, F11 and Esc
   /// follow the window: F toggles full screen like a double click, F11
   /// toggles cinema mode, and Esc leaves either.
   Map<ShortcutActivator, VoidCallback> _desktopKeys() {
@@ -2117,7 +2118,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       const SingleActivator(LogicalKeyboardKey.mediaTrackPrevious): () => player.previous(),
       const SingleActivator(LogicalKeyboardKey.space): () => player.playOrPause(),
       const SingleActivator(LogicalKeyboardKey.keyJ): () => seekBy(-10),
-      const SingleActivator(LogicalKeyboardKey.keyI): () => seekBy(10),
+      const SingleActivator(LogicalKeyboardKey.keyL): () => seekBy(10),
       const SingleActivator(LogicalKeyboardKey.arrowLeft): () => seekBy(-2),
       const SingleActivator(LogicalKeyboardKey.arrowRight): () => seekBy(2),
       const SingleActivator(LogicalKeyboardKey.arrowUp): () => volumeBy(5),
