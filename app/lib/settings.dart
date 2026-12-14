@@ -53,6 +53,7 @@ class AppState extends ChangeNotifier {
     _kAniToken, _kAniClient, _kAniSync, _kNotifyNew, _kNormalize, _kAvoidDv,
     _kSkipUncached, 'skipdbShare', 'skipdbKey', 'tmdbKey', 'bgTrailers', 'showLangs', 'hiddenTitles', 'catchupDeclined',
     'recentSearches', 'subsOnlyForeign', 'omdbKey', 'mdblistKey', 'posterRatings', 'seekBarColor', 'skipFiller', 'torboxKey', 'realdebridKey', 'hiddenDebrid', 'newEpsCleared',
+    'stillWatchingAfter',
   ];
 
   String trackerUrl = '';
@@ -221,6 +222,10 @@ class AppState extends ChangeNotifier {
     autoSkipIntro = p.getBool(_kAutoSkipIntro) ?? false;
     seekBarColor = p.getInt('seekBarColor') ?? seekBarColors.first;
     skipFiller = p.getBool('skipFiller') ?? false;
+    stillWatchingAfter = p.getInt('stillWatchingAfter') ?? 2;
+    upscaleWhen = p.getString('upscaleWhen') ?? 'anime';
+    upscaleMode = p.getString('upscaleMode') ?? 'A';
+    matchFrameRate = p.getBool('matchFrameRate') ?? true;
     torboxKey = p.getString('torboxKey') ?? '';
     realdebridKey = p.getString('realdebridKey') ?? '';
     try {
@@ -890,6 +895,53 @@ class AppState extends ChangeNotifier {
   Future<void> setSkipFiller(bool v) async {
     skipFiller = v;
     (await SharedPreferences.getInstance()).setBool('skipFiller', v);
+    notifyListeners();
+  }
+
+  // ---------------- Still watching? ----------------
+
+  /// Ask "Still watching?" instead of playing the next episode after this
+  /// many episodes in a row with no key, click, touch or remote press.
+  /// 0 = never ask.
+  int stillWatchingAfter = 2;
+
+  Future<void> setStillWatchingAfter(int v) async {
+    stillWatchingAfter = v;
+    (await SharedPreferences.getInstance()).setInt('stillWatchingAfter', v);
+    notifyListeners();
+  }
+
+  // ---------------- Upscaling (Windows, this device only) ----------------
+
+  /// When the Anime4K upscaler turns on by itself: 'off', 'anime' (anime and
+  /// animation) or 'all'.
+  String upscaleWhen = 'anime';
+
+  /// Anime4K preset: 'A' (most anime), 'B' (softer), 'C' (cleans up
+  /// low-resolution or noisy video).
+  String upscaleMode = 'A';
+
+  Future<void> setUpscale({String? when, String? mode}) async {
+    final p = await SharedPreferences.getInstance();
+    if (when != null) {
+      upscaleWhen = when;
+      p.setString('upscaleWhen', when);
+    }
+    if (mode != null) {
+      upscaleMode = mode;
+      p.setString('upscaleMode', mode);
+    }
+    notifyListeners();
+  }
+
+  // ---------------- Frame rate matching (TV, this device only) ----------------
+
+  /// Ask the TV to switch to the video's frame rate (24 Hz for movies...).
+  bool matchFrameRate = true;
+
+  Future<void> setMatchFrameRate(bool v) async {
+    matchFrameRate = v;
+    (await SharedPreferences.getInstance()).setBool('matchFrameRate', v);
     notifyListeners();
   }
 

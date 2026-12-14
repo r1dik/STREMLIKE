@@ -194,6 +194,10 @@ jobs:
       - name: Package
         run: |
           $out = "build/windows/x64/runner/Release"
+          # Anime4K upscaling shaders (MIT), read by the player from shaders\anime4k.
+          New-Item -ItemType Directory -Force -Path "$out/shaders" | Out-Null
+          Copy-Item windows_overlay/shaders/anime4k "$out/shaders/anime4k" -Recurse -Force
+          if (-not (Test-Path "$out/shaders/anime4k/Anime4K_Upscale_CNN_x2_VL.glsl")) { throw "Anime4K shaders weren't copied" }
           Rename-Item "$out/stream_player.exe" "Stream Player.exe"
           Compress-Archive -Path "$out/*" -DestinationPath "../StreamPlayer-Windows.zip"
 

@@ -73,6 +73,18 @@ class Device {
     } catch (_) {}
   }
 
+  /// TV: ask the display to switch to a refresh rate that fits [fps]
+  /// (24 Hz for most films). 0 puts the TV's own rate back a few seconds
+  /// later. Returns the refresh rate in use, or null if it stayed as it was.
+  static Future<double?> matchFrameRate(double fps) async {
+    if (!android) return null;
+    try {
+      return await _ch.invokeMethod<double>('frameRate', {'fps': fps});
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<void> init() async {
     final sep = Platform.pathSeparator;
     if (android) {

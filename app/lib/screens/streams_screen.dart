@@ -19,13 +19,16 @@ class StreamsScreen extends StatefulWidget {
   final bool allowAutoPlay;
   /// Coming from a fullscreen episode: open the player fullscreen too.
   final bool fullscreen;
+  /// Reached by auto-play from the episode before (for "Still watching?").
+  final bool autoPlayed;
   const StreamsScreen(
       {super.key,
       required this.type,
       required this.metaId,
       required this.videoId,
       this.allowAutoPlay = true,
-      this.fullscreen = false});
+      this.fullscreen = false,
+      this.autoPlayed = false});
 
   @override
   State<StreamsScreen> createState() => _StreamsScreenState();
@@ -112,7 +115,7 @@ class _StreamsScreenState extends State<StreamsScreen> {
       if (_countdown! <= 1) {
         t.cancel();
         setState(() => _countdown = null);
-        _play(_best!);
+        _play(_best!, auto: true);
       } else {
         setState(() => _countdown = _countdown! - 1);
       }
@@ -126,7 +129,7 @@ class _StreamsScreenState extends State<StreamsScreen> {
 
   Episode? get _video => _meta?.videos.where((v) => v.id == widget.videoId).firstOrNull;
 
-  void _play(StreamItem s) {
+  void _play(StreamItem s, {bool auto = false}) {
     _cancelCountdown();
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => PlayerScreen(
@@ -138,6 +141,8 @@ class _StreamsScreenState extends State<StreamsScreen> {
           stream: s,
           alternatives: _ranked ?? const [],
           fullscreen: widget.fullscreen,
+          // Only when it started by itself (no stream picked by hand).
+          autoPlayed: widget.autoPlayed && auto,
         ),
       ),
     ));

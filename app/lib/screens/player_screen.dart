@@ -18,6 +18,7 @@ import '../skip_service.dart';
 import '../stream_finder.dart';
 import '../stream_picker.dart';
 import '../tracker_client.dart';
+import '../upscale.dart';
 import '../widgets/episode_panel.dart';
 import '../filler.dart';
 import '../app_log.dart';
@@ -59,7 +60,11 @@ class PlayerArgs {
     this.episode,
     this.party,
     this.fullscreen = false,
+    this.autoPlayed = false,
   });
+
+  /// Started by itself after the episode before (auto-play), not by you.
+  final bool autoPlayed;
 
   /// Open straight into fullscreen (the episode before was fullscreen).
   final bool fullscreen;
@@ -78,6 +83,7 @@ class _Overlay {
   final int? catchUp; // earlier unwatched episodes to offer marking
   final int? countdown; // Up Next seconds left
   final bool sleeping; // sleep timer paused playback
+  final bool stillWatching; // "Still watching?" before the next episode
   const _Overlay({
     this.skipLabel,
     this.skipTo,
@@ -86,6 +92,7 @@ class _Overlay {
     this.failure,
     this.countdown,
     this.sleeping = false,
+    this.stillWatching = false,
     this.catchUp,
   });
 }
@@ -144,6 +151,17 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   Future<List<StreamItem>>? _prefetch;
   bool _fading = false;
   bool _sleeping = false;
+
+  /// "Still watching?": episodes in a row (across player pages) that played
+  /// to the end and moved on by themselves with no key, click, touch or
+  /// remote press.
+  static int _untouchedRun = 0;
+  /// Any key, click, touch, scroll or remote press while this player is open.
+  bool _touched = false;
+  bool _askingStill = false;
+
+  /// Anime4K upscaling (Windows) on for this video.
+  bool _upscaleOn = false;
   bool _aniSynced = false;
   bool _audioPicked = false;
   bool _subsPicked = false;
@@ -191,6 +209,11 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     super.initState();
     app = context.read<AppState>();
     RemoteTarget.current = this;
+    // You started this one yourself: the "still watching" count starts over.
+    if (!a.autoPlayed) _untouchedRun = 0;
+    HardwareKeyboard.instance.addHandler(_onAnyKey);
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_onAnyPointer);
+    _upscaleOn = _upscaleByDefault;
     if (a.party != null) WidgetsBinding.instance.addPostFrameCallback((_) => _partyStartPolling());
     Fillers.of(app, a.meta).then((f) {
       if (mounted && f != null) setState(() => _filler = f);
@@ -226,6 +249,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
         // This stream works: prefer the same release for this show's next episodes.
         if (a.type != 'movie') app.rememberRelease(a.metaId, _current);
         _maybeCatchUp();
+        _matchFrameRate();
       }
       _onTick();
     }));
@@ -298,13 +322,18 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       });
     }));
     _subs.add(player.stream.tracks.listen(_applyLanguagePrefs));
+    if (Upscale.supported) _subs.add(player.stream.videoParams.listen((_) => _sizeForUpscale()));
 
     _saveTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (_playing) _saveProgress();
     });
 
     _loadResume();
-    _setupNetwork().then((_) => _setupAudio()).then((_) => _setLanguageDefaults()).whenComplete(_openCurrent);
+    _setupNetwork()
+        .then((_) => _setupAudio())
+        .then((_) => _setLanguageDefaults())
+        .then((_) => _applyUpscale(quiet: true))
+        .whenComplete(_openCurrent);
   }
 
   /// Start at your saved volume (before anything plays), then remember
@@ -619,6 +648,33 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
                       onSelected: (_) => setLocal(() => player.setRate(sp)),
                     ),
                 ]),
+                if (Upscale.supported) ...[
+                  const Divider(height: 32),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Anime upscaling (U)',
+                        style: TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: Text(app.hardwareDecoding
+                        ? 'Anime4K sharpens line art and upscales to your screen on the graphics card. '
+                            'For this video; Settings > Playback sets when it turns on by itself.'
+                        : 'Needs hardware decoding (Settings > Playback)'),
+                    value: _upscaleOn,
+                    onChanged: app.hardwareDecoding ? (_) => setLocal(_toggleUpscale) : null,
+                  ),
+                  if (_upscaleOn)
+                    Wrap(spacing: 6, runSpacing: 6, children: [
+                      for (final m in Upscale.presets.keys)
+                        ChoiceChip(
+                          label: Text(Upscale.presetNames[m]!),
+                          selected: app.upscaleMode == m,
+                          onSelected: (_) async {
+                            await app.setUpscale(mode: m);
+                            await _applyUpscale();
+                            setLocal(() {});
+                          },
+                        ),
+                    ]),
+                ],
                 const Divider(height: 32),
                 const Text('Subtitles', style: TextStyle(fontWeight: FontWeight.bold)),
                 Row(children: [
@@ -1034,7 +1090,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
 
       // Up Next: 5-second countdown from the credits (or the last 15 s).
       final zone = outro != null ? outro.contains(_pos, _dur) : (_pos > _dur - 15 && _dur > 300);
-      final auto = app.autoNextEpisode && !app.sleepTimerOn && !_goingNext;
+      final auto = app.autoNextEpisode && !app.sleepTimerOn && !_goingNext && !_askBeforeNext;
       if (zone && auto && !_upNextCancelled && _countdown == null) {
         _startCountdown();
       } else if (!zone && _countdown != null) {
@@ -1053,6 +1109,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
         cur.failure != _failure ||
         cur.countdown != _countdown ||
         cur.sleeping != _sleeping ||
+        cur.stillWatching != _askingStill ||
         cur.catchUp != _catchUpCount) {
       _overlay.value = _Overlay(
           skipLabel: label,
@@ -1062,6 +1119,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
           failure: _failure,
           countdown: _countdown,
           sleeping: _sleeping,
+          stillWatching: _askingStill,
           catchUp: _catchUpCount);
     }
   }
@@ -1115,8 +1173,193 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       return;
     }
     if (_nextVideo != null && app.autoNextEpisode && !_upNextCancelled && !app.sleepTimerOn) {
-      _goNext();
+      _autoNext();
     }
+  }
+
+  // ---------------- still watching? ----------------
+
+  /// Key presses (keyboard, TV remote) and pointer presses anywhere in the
+  /// app while this player is open, full screen included. Just moving the
+  /// mouse doesn't count. Never handles the event itself.
+  bool _onAnyKey(KeyEvent e) {
+    if (e is KeyDownEvent) _noteInput();
+    return false;
+  }
+
+  void _onAnyPointer(PointerEvent e) {
+    if (e is PointerDownEvent || e is PointerScrollEvent || e is PointerPanZoomStartEvent) _noteInput();
+  }
+
+  void _noteInput() {
+    _touched = true;
+    _untouchedRun = 0;
+  }
+
+  /// Ask before playing the next episode by itself: this episode and the
+  /// ones before it played with nobody touching anything (Settings >
+  /// Playback). Not while watching together (others are watching too).
+  bool get _askBeforeNext {
+    final after = app.stillWatchingAfter;
+    if (after <= 0 || _touched || _party != null) return false;
+    return _untouchedRun + 1 >= after;
+  }
+
+  /// The episode ended (or the Up Next countdown ran out) with auto-play on.
+  void _autoNext() {
+    if (_nextVideo == null) return;
+    if (_askBeforeNext) {
+      _showStillWatching();
+      return;
+    }
+    _untouchedRun = _touched ? 0 : _untouchedRun + 1;
+    _goNext(auto: true);
+  }
+
+  /// Stop before the next episode: it isn't opened, so nothing of it is
+  /// saved, marked watched or sent to AniList until you say so.
+  void _showStillWatching() {
+    _stopCountdown();
+    _askingStill = true;
+    if (player.state.playing) player.pause();
+    AppLog.add('Still watching? asked after $_untouchedRun untouched episodes in a row');
+    _onTick();
+  }
+
+  void _keepWatching() {
+    _askingStill = false;
+    _untouchedRun = 0;
+    _onTick();
+    if (_nextVideo != null) _goNext();
+  }
+
+  Widget _stillWatchingCard() {
+    final next = _nextVideo;
+    return Card(
+      color: Colors.black87,
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.visibility_outlined, color: Colors.white, size: 40),
+          const SizedBox(height: 12),
+          const Text('Still watching?',
+              style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Text(
+              next == null
+                  ? 'Paused here until you\'re back.'
+                  : '${episodeLabel(next.season, next.episode)} hasn\'t started, so it won\'t be '
+                      'marked as watched until you\'re back.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white70),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            TextButton(
+              onPressed: () => Navigator.of(context).maybePop(),
+              child: const Text('Stop'),
+            ),
+            const SizedBox(width: 8),
+            FilledButton(
+              autofocus: true,
+              onPressed: _keepWatching,
+              child: const Text('Keep watching'),
+            ),
+          ]),
+        ]),
+      ),
+    );
+  }
+
+  // ---------------- upscaling (Windows) ----------------
+
+  /// On by itself for this video? (Settings > Playback, this device only.)
+  /// Needs hardware decoding: without it the picture isn't drawn by the
+  /// graphics card, so shaders can't run.
+  bool get _upscaleByDefault {
+    if (!Upscale.supported || !app.hardwareDecoding) return false;
+    return switch (app.upscaleWhen) {
+      'all' => true,
+      'anime' => Upscale.looksAnime(a.metaId, a.meta),
+      _ => false,
+    };
+  }
+
+  Future<void> _applyUpscale({bool quiet = false}) async {
+    if (!Upscale.supported) return;
+    if (!_upscaleOn) {
+      await _setMpv('glsl-shaders', '');
+      await _sizeForUpscale();
+      if (!quiet) _showToast('Upscaling off');
+      return;
+    }
+    final list = Upscale.shaderList(app.upscaleMode);
+    if (list == null) {
+      _upscaleOn = false;
+      if (!quiet) _showToast('Upscaling files are missing; update the app');
+      return;
+    }
+    await _setMpv('glsl-shaders', list);
+    await _sizeForUpscale();
+    if (!quiet) _showToast('Upscaling on (Anime4K ${app.upscaleMode})');
+  }
+
+  /// The player normally draws the video at its own size and the app
+  /// stretches that; the upscaler needs to draw at screen size to add detail.
+  /// So while it's on, draw at the screen's size (same shape as the video).
+  Future<void> _sizeForUpscale() async {
+    if (!Upscale.supported || !mounted) return;
+    try {
+      final p = player.state.videoParams;
+      final vw = p.dw ?? p.w, vh = p.dh ?? p.h;
+      final screen = View.of(context).display.size;
+      if (!_upscaleOn || vw == null || vh == null || vw <= 0 || vh <= 0 || screen.isEmpty) {
+        await controller.setSize();
+        return;
+      }
+      var w = screen.width, h = screen.width * vh / vw;
+      if (h > screen.height) {
+        h = screen.height;
+        w = screen.height * vw / vh;
+      }
+      // Already at least screen size (4K on a 4K screen): nothing to add.
+      if (w <= vw * 1.05) {
+        await controller.setSize();
+        return;
+      }
+      await controller.setSize(width: w.round() & ~1, height: h.round() & ~1);
+    } catch (e) {
+      AppLog.add('Upscaling size: $e');
+    }
+  }
+
+  void _toggleUpscale() {
+    if (!Upscale.supported) return;
+    if (!app.hardwareDecoding) {
+      _showToast('Upscaling needs hardware decoding (Settings > Playback)');
+      return;
+    }
+    _upscaleOn = !_upscaleOn;
+    _applyUpscale();
+    if (mounted) setState(() {});
+  }
+
+  // ---------------- frame rate matching (TV) ----------------
+
+  /// Fire TV / Android TV: switch the TV to the video's frame rate, so 24 fps
+  /// films don't judder on a 60 Hz screen.
+  Future<void> _matchFrameRate() async {
+    if (!Device.isTv || !app.matchFrameRate) return;
+    try {
+      final v = await (player.platform as NativePlayer).getProperty('container-fps');
+      final fps = double.tryParse(v.trim()) ?? 0;
+      if (fps < 10 || fps > 121) return;
+      final hz = await Device.matchFrameRate(fps);
+      AppLog.add('Frame rate ${fps.toStringAsFixed(3)} fps -> TV ${hz?.toStringAsFixed(3) ?? 'unchanged'} Hz');
+    } catch (_) {}
   }
 
   // ---------------- catch-up prompt ----------------
@@ -1249,7 +1492,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       final left = (_countdown ?? 0) - 1;
       if (left <= 0) {
         t.cancel();
-        _goNext();
+        _autoNext();
       } else {
         _countdown = left;
         _onTick();
@@ -1364,10 +1607,11 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     _onTick();
   }
 
-  Future<void> _goNext() async {
+  /// [auto]: moving on by itself (auto-play), not because you asked.
+  Future<void> _goNext({bool auto = false}) async {
     final next = _nextVideo;
     if (next == null) return;
-    await _playEpisode(next);
+    await _playEpisode(next, auto: auto);
   }
 
   /// The episode list beside the player.
@@ -1384,7 +1628,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   }
 
   /// Switch to another episode of this show (next, or one picked from the list).
-  Future<void> _playEpisode(Episode next) async {
+  Future<void> _playEpisode(Episode next, {bool auto = false}) async {
     // Watching together: the host moves everyone on.
     if (_party != null && !_party!.isHost) return;
     if (_goingNext) return;
@@ -1412,11 +1656,13 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
                       stream: match,
                       alternatives: alternatives,
                       party: _party,
-                      fullscreen: full),
+                      fullscreen: full,
+                      autoPlayed: auto),
                 ))
         : MaterialPageRoute(
             builder: (_) =>
-                StreamsScreen(type: a.type, metaId: a.metaId, videoId: next.id, fullscreen: full));
+                StreamsScreen(
+                    type: a.type, metaId: a.metaId, videoId: next.id, fullscreen: full, autoPlayed: auto));
     // Leave fullscreen first if we're in it, then swap this player out.
     final nav = Navigator.of(context);
     final self = ModalRoute.of(context);
@@ -1858,6 +2104,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
                 ),
               ),
             ),
+          if (o.stillWatching) Center(child: _stillWatchingCard()),
           if (o.catchUp != null)
             Positioned(left: 32, top: 70, child: _catchUpCard(o.catchUp!)),
           if (o.countdown != null && _nextVideo != null)
@@ -1948,6 +2195,10 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
         title: _title,
         onSelect: () {
           final o = _overlay.value;
+          if (o.stillWatching) {
+            _keepWatching();
+            return true;
+          }
           if (o.skipLabel != null && o.skipTo != null) {
             _seekTo(o.skipTo!);
             return true;
@@ -2167,6 +2418,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       const SingleActivator(LogicalKeyboardKey.arrowDown): () => volumeBy(-5),
       const SingleActivator(LogicalKeyboardKey.keyF): _toggleFullscreen,
       const SingleActivator(LogicalKeyboardKey.f11): _toggleAppFullscreen,
+      const SingleActivator(LogicalKeyboardKey.keyU): _toggleUpscale,
       const SingleActivator(LogicalKeyboardKey.escape): _leaveFullscreen,
     };
   }
@@ -2344,6 +2596,11 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   @override
   void remoteCommand(Map<String, dynamic> cmd) {
     if (!mounted) return;
+    _noteInput(); // a press on the phone remote counts as you being there
+    if (_askingStill && (cmd['action'] == 'resume' || cmd['action'] == 'toggle')) {
+      _keepWatching();
+      return;
+    }
     switch (cmd['action']) {
       case 'pause':
         player.pause();
@@ -2372,6 +2629,9 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     if (_party != null && !_party!.isHost && !_followingParty) _party!.end();
     if (Device.touch) Device.setPipReady(false);
     if (RemoteTarget.current == this) RemoteTarget.current = null;
+    HardwareKeyboard.instance.removeHandler(_onAnyKey);
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_onAnyPointer);
+    if (Device.isTv && app.matchFrameRate) Device.matchFrameRate(0);
     if (Device.touch) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       SystemChrome.setPreferredOrientations(const []);
