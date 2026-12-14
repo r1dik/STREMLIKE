@@ -165,24 +165,30 @@ jobs:
 
       # media_kit's own libmpv leaves out some audio formats (Dolby TrueHD
       # plays silent). Swap in a full mpv build (shinchiro, the usual
-      # Windows mpv builds). If anything goes wrong, keep the bundled one.
+      # Windows mpv builds), pinned to one version that's been tested in the
+      # app, checked against its SHA-256. If it can't be swapped in, the
+      # build fails, so the apps never update to the basic engine.
+      # To move to a newer mpv: change all three values below together.
       - name: Use the full mpv engine
-        continue-on-error: true
         env:
-          GH_TOKEN: ${{ github.token }}
+          MPV_TAG: "20261210"
+          MPV_ASSET: mpv-dev-x86_64-20261210-git-afd386480c.7z
+          MPV_SHA256: 9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5
         run: |
+          $ErrorActionPreference = "Stop"
           $out = "build/windows/x64/runner/Release"
           if (-not (Test-Path "$out/libmpv-2.dll")) { throw "No libmpv-2.dll in the build to replace" }
-          $rel = gh api repos/shinchiro/mpv-winbuild-cmake/releases/latest | ConvertFrom-Json
-          $asset = $rel.assets | Where-Object { $_.name -match '^mpv-dev-x86_64-\d{8}-git-.*\.7z$' } | Select-Object -First 1
-          if (-not $asset) { throw "No mpv-dev x86_64 build in $($rel.tag_name)" }
-          Write-Host "Using $($asset.name)"
-          Invoke-WebRequest $asset.browser_download_url -OutFile mpv-full.7z
+          $url = "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/$env:MPV_TAG/$env:MPV_ASSET"
+          Write-Host "Using $env:MPV_ASSET"
+          Invoke-WebRequest $url -OutFile mpv-full.7z
+          $hash = (Get-FileHash mpv-full.7z -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne $env:MPV_SHA256) { throw "$env:MPV_ASSET doesn't match its pinned SHA-256 (got $hash)" }
           7z x mpv-full.7z -ompv-full -y | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "Couldn't unpack $env:MPV_ASSET" }
           $dll = Get-ChildItem mpv-full -Recurse -Filter libmpv-2.dll | Select-Object -First 1
-          if (-not $dll) { throw "libmpv-2.dll not found in $($asset.name)" }
+          if (-not $dll) { throw "libmpv-2.dll not found in $env:MPV_ASSET" }
           Copy-Item $dll.FullName "$out/libmpv-2.dll" -Force
-          Set-Content "$out/mpv-engine.txt" "Full mpv: $($asset.name)"
+          Set-Content "$out/mpv-engine.txt" "Full mpv: $env:MPV_ASSET"
           Write-Host "Swapped in the full libmpv ($([math]::Round($dll.Length / 1MB)) MB)"
 
       - name: Package
