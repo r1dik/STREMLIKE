@@ -132,7 +132,8 @@ class Desktop with WindowListener, TrayListener {
   }
 
   Future<void> _saveMaximized(bool v) async {
-    if (inMini) return;
+    // Going full screen un-maximizes for a moment; keep "maximized" saved.
+    if (inMini || _maxBeforeFull) return;
     (await SharedPreferences.getInstance()).setBool(_kMax, v);
   }
 
@@ -186,10 +187,28 @@ class Desktop with WindowListener, TrayListener {
     if (!inMini) await _applyFullScreen();
   }
 
+  /// Whether the window was maximized before going full screen.
+  bool _maxBeforeFull = false;
+
   Future<void> _applyFullScreen() async {
     final want = _cinema || _videoFull;
     try {
-      if (await windowManager.isFullScreen() != want) await windowManager.setFullScreen(want);
+      if (await windowManager.isFullScreen() != want) {
+        if (want) {
+          // A maximized window only loses its title bar and stays under the
+          // taskbar, so un-maximize it first and maximize it again after.
+          // (Still set when coming back from the mini player.)
+          _maxBeforeFull = _maxBeforeFull || await windowManager.isMaximized();
+          if (_maxBeforeFull) await windowManager.unmaximize();
+          await windowManager.setFullScreen(true);
+        } else {
+          await windowManager.setFullScreen(false);
+          if (_maxBeforeFull) {
+            _maxBeforeFull = false;
+            await windowManager.maximize();
+          }
+        }
+      }
     } catch (_) {}
     fullScreen.value = want;
   }
@@ -218,6 +237,8 @@ class Desktop with WindowListener, TrayListener {
     _cinema = false;
     _videoFull = false;
     fullScreen.value = false;
+    // (A window that was maximized before full screen is maximized again
+    // when the mini player closes.)
     if (await windowManager.isFullScreen()) await windowManager.setFullScreen(false);
     if (await windowManager.isMaximized()) await windowManager.unmaximize();
     _savedBounds = await windowManager.getBounds();
@@ -242,6 +263,9 @@ class Desktop with WindowListener, TrayListener {
     if (_cinemaBeforeMini) {
       _cinemaBeforeMini = false;
       await setAppFullScreen(true);
+    } else if (_maxBeforeFull) {
+      _maxBeforeFull = false;
+      await windowManager.maximize();
     }
   }
 
