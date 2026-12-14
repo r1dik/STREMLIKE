@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show PlatformDispatcher, Rect, Size;
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:launch_at_startup/launch_at_startup.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 // The classic tray API (kept by the package as legacy.dart).
@@ -147,6 +148,63 @@ class Desktop with WindowListener, TrayListener {
   @override
   void onWindowUnmaximize() => _saveMaximized(false);
 
+  // ---------------- full screen ----------------
+  //
+  // Two things can make the window cover the screen: cinema mode (the whole
+  // app, F11 or the button under the side menu) and the player's own full
+  // screen (double-click, F). Both go through here so one can't undo the
+  // other: leaving the player's full screen keeps cinema mode on.
+
+  /// Whether the window covers the whole screen right now.
+  final fullScreen = ValueNotifier<bool>(false);
+  bool _cinema = false;
+  bool _videoFull = false;
+  bool _cinemaBeforeMini = false;
+
+  /// Cinema mode on or off (F11).
+  Future<void> toggleAppFullScreen() => setAppFullScreen(!fullScreen.value);
+
+  Future<void> setAppFullScreen(bool on) async {
+    if (!supported || inMini) return;
+    _cinema = on;
+    // Turning it off means off, even if the player had gone full screen too.
+    if (!on) _videoFull = false;
+    await _applyFullScreen();
+  }
+
+  /// Called by the player when its video goes full screen.
+  Future<void> enterVideoFullScreen() async {
+    if (!supported || inMini) return;
+    _videoFull = true;
+    await _applyFullScreen();
+  }
+
+  /// Called by the player when its video leaves full screen.
+  Future<void> exitVideoFullScreen() async {
+    if (!supported) return;
+    _videoFull = false;
+    if (!inMini) await _applyFullScreen();
+  }
+
+  Future<void> _applyFullScreen() async {
+    final want = _cinema || _videoFull;
+    try {
+      if (await windowManager.isFullScreen() != want) await windowManager.setFullScreen(want);
+    } catch (_) {}
+    fullScreen.value = want;
+  }
+
+  @override
+  void onWindowEnterFullScreen() => fullScreen.value = true;
+
+  @override
+  void onWindowLeaveFullScreen() {
+    // Left some other way (e.g. Windows itself): forget both reasons.
+    _cinema = false;
+    _videoFull = false;
+    fullScreen.value = false;
+  }
+
   // ---------------- mini player ----------------
 
   Rect? _savedBounds;
@@ -155,6 +213,11 @@ class Desktop with WindowListener, TrayListener {
   /// Shrinks the whole window to a small always-on-top video in the corner.
   Future<void> enterMini() async {
     if (!supported || inMini) return;
+    // Back to cinema mode afterwards if it was on.
+    _cinemaBeforeMini = _cinema;
+    _cinema = false;
+    _videoFull = false;
+    fullScreen.value = false;
     if (await windowManager.isFullScreen()) await windowManager.setFullScreen(false);
     if (await windowManager.isMaximized()) await windowManager.unmaximize();
     _savedBounds = await windowManager.getBounds();
@@ -176,6 +239,10 @@ class Desktop with WindowListener, TrayListener {
     await windowManager.setTitleBarStyle(TitleBarStyle.normal);
     await windowManager.setBounds(b);
     await windowManager.setMinimumSize(const Size(900, 560));
+    if (_cinemaBeforeMini) {
+      _cinemaBeforeMini = false;
+      await setAppFullScreen(true);
+    }
   }
 
   Future<void> setCloseToTray(bool v) async {

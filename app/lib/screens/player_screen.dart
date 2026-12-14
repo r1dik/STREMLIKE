@@ -2012,6 +2012,11 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   MaterialDesktopVideoControlsThemeData _desktopTheme(BuildContext ctx) =>
       MaterialDesktopVideoControlsThemeData(
         modifyVolumeOnScroll: false,
+        // Clicks are handled in build(): one click plays/pauses, a double
+        // click goes full screen (without the pause flicker in between).
+        playAndPauseOnTap: false,
+        toggleFullscreenOnDoublePress: false,
+        keyboardShortcuts: _desktopKeys(),
         // A bright bar on a dark track so it's easy to see over any picture.
         seekBarPositionColor: Color(app.seekBarColor),
         seekBarThumbColor: Color(app.seekBarColor),
@@ -2085,9 +2090,107 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
               icon: const Icon(Icons.picture_in_picture_alt_outlined),
               onPressed: _enterMini,
             ),
-          const MaterialDesktopFullscreenButton(),
+          if (Desktop.supported)
+            ValueListenableBuilder<bool>(
+              valueListenable: Desktop.instance.fullScreen,
+              builder: (_, full, __) => MaterialDesktopCustomButton(
+                icon: Icon(full ? Icons.fullscreen_exit : Icons.fullscreen),
+                onPressed: _toggleFullscreen,
+              ),
+            )
+          else
+            const MaterialDesktopFullscreenButton(),
         ],
       );
+
+  /// The player's own keys (same as media_kit's), except that F, F11 and Esc
+  /// follow the window: F toggles full screen like a double click, F11
+  /// toggles cinema mode, and Esc leaves either.
+  Map<ShortcutActivator, VoidCallback> _desktopKeys() {
+    void seekBy(int seconds) => player.seek(player.state.position + Duration(seconds: seconds));
+    void volumeBy(double d) => player.setVolume((player.state.volume + d).clamp(0.0, 100.0));
+    return {
+      const SingleActivator(LogicalKeyboardKey.mediaPlay): () => player.play(),
+      const SingleActivator(LogicalKeyboardKey.mediaPause): () => player.pause(),
+      const SingleActivator(LogicalKeyboardKey.mediaPlayPause): () => player.playOrPause(),
+      const SingleActivator(LogicalKeyboardKey.mediaTrackNext): () => player.next(),
+      const SingleActivator(LogicalKeyboardKey.mediaTrackPrevious): () => player.previous(),
+      const SingleActivator(LogicalKeyboardKey.space): () => player.playOrPause(),
+      const SingleActivator(LogicalKeyboardKey.keyJ): () => seekBy(-10),
+      const SingleActivator(LogicalKeyboardKey.keyI): () => seekBy(10),
+      const SingleActivator(LogicalKeyboardKey.arrowLeft): () => seekBy(-2),
+      const SingleActivator(LogicalKeyboardKey.arrowRight): () => seekBy(2),
+      const SingleActivator(LogicalKeyboardKey.arrowUp): () => volumeBy(5),
+      const SingleActivator(LogicalKeyboardKey.arrowDown): () => volumeBy(-5),
+      const SingleActivator(LogicalKeyboardKey.keyF): _toggleFullscreen,
+      const SingleActivator(LogicalKeyboardKey.f11): _toggleAppFullscreen,
+      const SingleActivator(LogicalKeyboardKey.escape): _leaveFullscreen,
+    };
+  }
+
+  // ---------------- clicks & full screen (PC) ----------------
+
+  Timer? _clickTimer;
+  DateTime? _lastClickAt;
+  Offset? _lastClickPos;
+
+  /// Leave this much at the bottom alone: the seek bar and the button row.
+  static const _controlsZone = 110.0;
+
+  /// One click plays/pauses, a double click toggles full screen. The pause
+  /// waits a moment so a double click doesn't also pause and play.
+  void _onVideoClick(TapUpDetails d, double height) {
+    if (d.localPosition.dy > height - _controlsZone) return;
+    final now = DateTime.now();
+    final last = _lastClickAt;
+    final lastPos = _lastClickPos;
+    if (last != null &&
+        lastPos != null &&
+        now.difference(last) < kDoubleTapTimeout &&
+        (d.globalPosition - lastPos).distance < kDoubleTapSlop) {
+      _clickTimer?.cancel();
+      _clickTimer = null;
+      _lastClickAt = null;
+      _toggleFullscreen();
+      return;
+    }
+    _lastClickAt = now;
+    _lastClickPos = d.globalPosition;
+    _clickTimer?.cancel();
+    _clickTimer = Timer(kDoubleTapTimeout, () {
+      _clickTimer = null;
+      if (mounted) player.playOrPause();
+    });
+  }
+
+  /// Double click, F and the full-screen button. What you see is whether the
+  /// window covers the screen, so that's what this flips: in cinema mode it
+  /// leaves full screen instead of doing nothing.
+  Future<void> _toggleFullscreen() async {
+    final v = _videoKey.currentState;
+    if (v == null) return;
+    if (v.isFullscreen()) return v.exitFullscreen();
+    if (Desktop.supported && Desktop.instance.fullScreen.value) {
+      return Desktop.instance.setAppFullScreen(false);
+    }
+    return v.enterFullscreen();
+  }
+
+  /// Esc: out of the player's full screen and cinema mode.
+  Future<void> _leaveFullscreen() async {
+    final v = _videoKey.currentState;
+    if (v != null && v.isFullscreen()) await v.exitFullscreen();
+    if (Desktop.supported && Desktop.instance.fullScreen.value) {
+      await Desktop.instance.setAppFullScreen(false);
+    }
+  }
+
+  /// F11 in the player: cinema mode on or off.
+  Future<void> _toggleAppFullscreen() async {
+    if (!Desktop.supported) return;
+    if (Desktop.instance.fullScreen.value) return _leaveFullscreen();
+    return Desktop.instance.setAppFullScreen(true);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2097,6 +2200,10 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       key: _videoKey,
       controller: controller,
       subtitleViewConfiguration: _subConfig(),
+      // On Windows the window's full screen goes through Desktop, so the
+      // player's full screen and cinema mode (F11) work together.
+      onEnterFullscreen: Desktop.supported ? Desktop.instance.enterVideoFullScreen : defaultEnterNativeFullscreen,
+      onExitFullscreen: Desktop.supported ? Desktop.instance.exitVideoFullScreen : defaultExitNativeFullscreen,
       // Extra keys on top of the player's built-in ones. Placed inside the
       // controls so they also work in fullscreen.
       controls: (state) => CallbackShortcuts(
@@ -2117,7 +2224,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
               _changeVolume(dy < 0 ? 5 : -5);
             });
           },
-          child: Stack(children: [
+          child: _clickable(desktop && !Device.isTv, Stack(children: [
             if (Device.isTv)
               Positioned.fill(child: _floatingButtons())
             else ...[
@@ -2129,7 +2236,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
               Positioned.fill(child: _floatingButtons()),
             ],
             if (Device.isTv) Positioned.fill(child: _tvControls(context)),
-          ]),
+          ])),
         ),
       ),
     );
@@ -2147,6 +2254,19 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       );
     }
     return _scaffold(context, desktop, video);
+  }
+
+  /// PC: click the picture to play/pause, double-click for full screen.
+  /// Buttons on top still get their own clicks.
+  Widget _clickable(bool on, Widget child) {
+    if (!on) return child;
+    return LayoutBuilder(
+      builder: (context, box) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapUp: (d) => _onVideoClick(d, box.maxHeight),
+        child: child,
+      ),
+    );
   }
 
   Widget _scaffold(BuildContext context, bool desktop, Widget video) {
@@ -2222,6 +2342,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     _stallTimer?.cancel();
     _reconnectTimer?.cancel();
     _toastTimer?.cancel();
+    _clickTimer?.cancel();
     for (final s in _subs) {
       s.cancel();
     }
