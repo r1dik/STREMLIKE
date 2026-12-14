@@ -147,6 +147,13 @@ class MainActivity : FlutterActivity() {
                         }
                         result.success(true)
                     }
+                    "frameRate" -> {
+                        // 0 = back to the TV's normal rate (a moment later, so
+                        // the next episode can keep the same rate without a
+                        // second blank screen).
+                        val fps = call.argument<Double>("fps") ?: 0.0
+                        result.success(if (fps > 0) matchFrameRate(fps) else { resetFrameRateSoon(); null })
+                    }
                     "takeLaunchPayload" -> {
                         result.success(launchPayload)
                         launchPayload = null
@@ -207,6 +214,81 @@ class MainActivity : FlutterActivity() {
             return
         }
         intent.getStringExtra(EXTRA_PAYLOAD)?.let { channel?.invokeMethod("notificationTap", it) }
+    }
+
+    // ---- frame rate matching (TV): 24 Hz for 24 fps films and so on ----
+    private val frameRateHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val resetFrameRate = Runnable { wantedModeId = 0; setDisplayMode(0) }
+    /** The mode the player asked for (0 = none), asked again on coming back. */
+    private var wantedModeId = 0
+
+    @Suppress("DEPRECATION")
+    private fun currentDisplay(): android.view.Display? =
+        if (Build.VERSION.SDK_INT >= 30) display else windowManager.defaultDisplay
+
+    /**
+     * Asks for the display mode with the same resolution whose refresh rate
+     * fits [fps] (equal, or a whole multiple). Keeps the current mode when it
+     * already fits or nothing does. Returns the rate in use afterwards, or
+     * null when nothing changed. Fire TV only follows this with "Match
+     * Original Frame Rate" on in its Display settings.
+     */
+    private fun matchFrameRate(fps: Double): Double? {
+        frameRateHandler.removeCallbacks(resetFrameRate)
+        if (Build.VERSION.SDK_INT < 23) return null
+        val d = currentDisplay() ?: return null
+        val cur = d.mode
+        fun fits(rate: Float): Int? {
+            for (k in 1..5) {
+                val want = fps * k
+                // 23.976 and 24 are different rates; allow only rounding.
+                if (Math.abs(rate - want) <= 0.01 * k) return k
+            }
+            return null
+        }
+        if (fits(cur.refreshRate) != null) {
+            wantedModeId = if (window.attributes.preferredDisplayModeId != 0) cur.modeId else 0
+            return cur.refreshRate.toDouble()
+        }
+        val best = d.supportedModes
+            .filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
+            .mapNotNull { m -> fits(m.refreshRate)?.let { k -> m to k } }
+            .minByOrNull { it.second }
+            ?.first
+        if (best == null) {
+            // Nothing fits: the TV's normal rate (not the last video's).
+            wantedModeId = 0
+            setDisplayMode(0)
+            return null
+        }
+        wantedModeId = best.modeId
+        setDisplayMode(best.modeId)
+        return best.refreshRate.toDouble()
+    }
+
+    private fun resetFrameRateSoon() {
+        frameRateHandler.removeCallbacks(resetFrameRate)
+        frameRateHandler.postDelayed(resetFrameRate, 8000)
+    }
+
+    private fun setDisplayMode(id: Int) {
+        if (Build.VERSION.SDK_INT < 23) return
+        val attrs = window.attributes
+        if (attrs.preferredDisplayModeId == id) return
+        attrs.preferredDisplayModeId = id
+        window.attributes = attrs
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // Leaving the app: give the TV its own rate back.
+        frameRateHandler.removeCallbacks(resetFrameRate)
+        setDisplayMode(0)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (wantedModeId != 0) setDisplayMode(wantedModeId)
     }
 
     private fun isTv(): Boolean {

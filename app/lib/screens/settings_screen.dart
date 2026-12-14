@@ -8,6 +8,7 @@ import '../downloads.dart';
 import '../languages.dart';
 import 'customize_home_screen.dart';
 import '../settings.dart';
+import '../upscale.dart';
 import '../tracker_client.dart';
 import '../updater.dart';
 import '../widgets/anilist_settings.dart';
@@ -447,6 +448,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
           value: state.autoNextEpisode,
           onChanged: app.setAutoNextEpisode,
         ),
+        ListTile(
+          enabled: state.autoNextEpisode,
+          title: const Text('Ask "Still watching?"'),
+          subtitle: const Text('Stops before the next episode when nothing was pressed for this many '
+              'episodes in a row, so episodes don\'t keep playing (and counting as watched) if you fall asleep'),
+          trailing: DropdownButton<int>(
+            value: const [0, 1, 2, 3, 4, 5].contains(state.stillWatchingAfter) ? state.stillWatchingAfter : 2,
+            onChanged: state.autoNextEpisode ? (v) => app.setStillWatchingAfter(v ?? 2) : null,
+            items: const [
+              DropdownMenuItem(value: 0, child: Text('Never')),
+              DropdownMenuItem(value: 1, child: Text('After 1 episode')),
+              DropdownMenuItem(value: 2, child: Text('After 2 episodes')),
+              DropdownMenuItem(value: 3, child: Text('After 3 episodes')),
+              DropdownMenuItem(value: 4, child: Text('After 4 episodes')),
+              DropdownMenuItem(value: 5, child: Text('After 5 episodes')),
+            ],
+          ),
+        ),
         SwitchListTile(
           title: const Text('Skip filler episodes (anime)'),
           subtitle: const Text('Next Up and the next episode skip episodes Anime Filler List marks as filler. '
@@ -500,6 +519,46 @@ class _SettingsScreenState extends State<SettingsScreen> {
           value: state.hardwareDecoding,
           onChanged: app.setHardwareDecoding,
         ),
+        if (Upscale.supported) ...[
+          ListTile(
+            title: const Text('Anime upscaling (Anime4K)'),
+            subtitle: Text(state.hardwareDecoding
+                ? 'Sharpens line art and upscales to your screen on the graphics card. '
+                    'U in the player turns it on or off for that video'
+                : 'Needs hardware decoding (above)'),
+            trailing: DropdownButton<String>(
+              value: const ['off', 'anime', 'all'].contains(state.upscaleWhen) ? state.upscaleWhen : 'anime',
+              onChanged: state.hardwareDecoding ? (v) => app.setUpscale(when: v ?? 'anime') : null,
+              items: const [
+                DropdownMenuItem(value: 'anime', child: Text('Anime only')),
+                DropdownMenuItem(value: 'all', child: Text('Everything')),
+                DropdownMenuItem(value: 'off', child: Text('Off')),
+              ],
+            ),
+          ),
+          ListTile(
+            enabled: state.hardwareDecoding && state.upscaleWhen != 'off',
+            title: const Text('Upscaling style'),
+            subtitle: const Text('A suits most anime; B is softer; C cleans up older or low-resolution video'),
+            trailing: DropdownButton<String>(
+              value: Upscale.presets.containsKey(state.upscaleMode) ? state.upscaleMode : 'A',
+              onChanged: state.hardwareDecoding ? (v) => app.setUpscale(mode: v ?? 'A') : null,
+              items: [
+                for (final m in Upscale.presets.keys)
+                  DropdownMenuItem(value: m, child: Text(Upscale.presetNames[m]!)),
+              ],
+            ),
+          ),
+        ],
+        if (Device.isTv)
+          SwitchListTile(
+            title: const Text('Match the video\'s frame rate'),
+            subtitle: const Text('Switches the TV to 24 Hz for films (and other rates to match), so '
+                'camera pans don\'t judder. On Fire TV, also turn on Match Original Frame Rate in '
+                'Settings > Display & Sounds > Display'),
+            value: state.matchFrameRate,
+            onChanged: app.setMatchFrameRate,
+          ),
         if (state.badReleases.isNotEmpty)
           ListTile(
             title: Text('Skipped releases on this device (${state.badReleases.length})'),

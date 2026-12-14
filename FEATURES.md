@@ -200,6 +200,18 @@ Everything Stream Player can do (Windows app, Android phone / Fire TV app, and t
 - **Catch-up prompt**: starting an episode with earlier ones unwatched offers to mark
   them watched or start at the first unwatched one.
 - **Sleep timer** (🌙): end of episode or 15/30/60/90 minutes, with a volume fade-out.
+- **Still watching?**: when episodes keep playing by themselves and nothing was pressed
+  (key, click, touch, remote or the phone remote) for 2 episodes in a row, the next one
+  doesn't start until you press Keep watching, so it isn't marked watched or sent to
+  AniList while you sleep. Settings → Playback: never, or after 1 to 5 episodes.
+- **Anime upscaling** (Windows): Anime4K shaders sharpen line art and upscale to your
+  screen on the graphics card. On by itself for anime and animation (Settings →
+  Playback: Anime only / Everything / Off, styles A, B, C); U or the ⚙ menu turns it on
+  or off for the video you're watching. Needs hardware decoding.
+- **Frame rate matching** (Fire TV / Android TV): the TV switches to the video's own
+  rate (24 Hz for most films and anime) and back afterwards, so camera pans don't
+  judder. On Fire TV also turn on Match Original Frame Rate (Settings → Display &
+  Sounds → Display). Settings → Playback to turn it off.
 
 ### Player shortcuts
 
@@ -210,10 +222,12 @@ Everything Stream Player can do (Windows app, Android phone / Fire TV app, and t
 | J / L | Back / forward 10 seconds |
 | ↑ / ↓ or mouse wheel | Volume |
 | C | Subtitles on / off |
+| U | Anime upscaling on / off (Windows) |
 | I | Stream info |
 | Z / X | Subtitle timing earlier / later |
 | [ / ] | Slower / faster |
 | F or double-click | Fullscreen |
+| F11 | Cinema mode (whole app full screen) |
 | Esc | Exit fullscreen / mini player |
 
 ## Keyboard navigation (whole app)
