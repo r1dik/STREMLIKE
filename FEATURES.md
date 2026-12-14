@@ -174,6 +174,9 @@ Everything Stream Player can do (Windows app, Android phone / Fire TV app, and t
   as finished.
 - **Skip intro, recap and credits** using SkipDB, IntroDB, AniSkip, or times you
   marked yourself. Optional auto-skip.
+- **Chapter skip**: when none of those know an episode, the video's own chapters
+  named like Opening / OP, Ending / ED, Credits or Recap give the Skip button
+  (and the Up Next timing). Files without named chapters work as before.
 - **Mark intro or credits** yourself with the clock button: saved for that episode
   (recaps and cold opens move the intro around), and used on other episodes of the
   season that have no time of their own (as a button only, never auto-skipped).
