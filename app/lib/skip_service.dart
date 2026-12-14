@@ -23,14 +23,30 @@ class SkipTimes {
   Segment? intro;
   Segment? recap;
   Segment? outro;
-  bool get isEmpty => intro == null && recap == null && outro == null;
+
+  /// From the playing file's own chapters ("Opening", "OP", "Ending",
+  /// "ED"...), by kind. They belong to one file, so the player replaces
+  /// them when it switches streams.
+  Map<String, Segment> chapters = const {};
+
+  bool get isEmpty => intro == null && recap == null && outro == null && chapters.isEmpty;
+
+  /// What to use for 'intro', 'recap' or 'outro': a real time (yours or an
+  /// online list's) first, then the file's chapters, then your season mark.
+  Segment? use(String kind) {
+    final found = switch (kind) { 'intro' => intro, 'recap' => recap, _ => outro };
+    if (found != null && !found.guess) return found;
+    return chapters[kind] ?? found;
+  }
 }
 
 /// Finds intro / recap / outro times from (in order):
 ///   1. times you marked yourself for this exact episode
 ///   2. SkipDB and IntroDB for IMDb ids (TV and movies), per episode
 ///   3. AniSkip for anime ids (mal:, kitsu:, anilist:), per episode
-///   4. times you marked for the whole season or show (a fallback: the intro
+///   4. the video file's own chapters, when they're named like Opening / OP
+///      or Ending / ED (read by the player, see [chapterSegments])
+///   5. times you marked for the whole season or show (a fallback: the intro
 ///      often moves when an episode has a longer recap or cold open)
 class SkipService {
   static final http.Client _http = http.Client();
@@ -44,6 +60,46 @@ class SkipService {
   }
 
   static double? _sec(dynamic ms) => ms is num ? ms / 1000.0 : null;
+
+  static final _introNames = RegExp(
+      r'^(op|opening|intro|introduction|op theme|opening theme|opening song|opening credits|opening titles)( ?\d+)?$');
+  static final _outroNames = RegExp(
+      r'^(ed|ending|outro|credits|end credits|closing credits|ed theme|ending theme|ending song|ending credits)( ?\d+)?$');
+  static final _recapNames = RegExp(r'^(recap|previously|previously on)$');
+
+  /// Intro / recap / outro from a file's chapters ([time] in seconds, sorted
+  /// or not). Only chapters whose whole name says what they are count
+  /// ("Opening", "OP 2", "Ending", "ED", "Credits", "Recap"), so a chapter
+  /// called "The Opening Move" or "Part A" is left alone. Unnamed chapters
+  /// give nothing.
+  static Map<String, Segment> chapterSegments(
+      List<({double time, String title})> chapters, double duration) {
+    final list = [...chapters.where((c) => c.time >= 0 && (duration <= 0 || c.time < duration))]
+      ..sort((a, b) => a.time.compareTo(b.time));
+    final out = <String, Segment>{};
+    for (var i = 0; i < list.length; i++) {
+      final name = list[i].title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
+      if (name.isEmpty) continue;
+      final start = list[i].time;
+      final isLast = i == list.length - 1;
+      final end = isLast ? null : list[i + 1].time;
+      final length = (end ?? duration) - start;
+      if (length < 5) continue;
+      if (_introNames.hasMatch(name)) {
+        // An opening runs a few minutes at most; a longer one is mislabelled.
+        if (length <= 240) out['intro'] ??= Segment(start, end, 'chapters');
+      } else if (_recapNames.hasMatch(name)) {
+        if (length <= 300) out['recap'] ??= Segment(start, end, 'chapters');
+      } else if (_outroNames.hasMatch(name)) {
+        // Credits come after the opening and in the second half.
+        final afterIntro = out['intro'] == null || start >= (out['intro']!.end ?? start);
+        if (afterIntro && (duration <= 0 || start > duration / 2)) {
+          out['outro'] ??= Segment(start, isLast ? null : end, 'chapters');
+        }
+      }
+    }
+    return out;
+  }
 
   Future<SkipTimes> find({
     required String metaId,

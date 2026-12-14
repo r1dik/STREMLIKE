@@ -130,6 +130,10 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   String? _failure;
   SkipTimes? _skips;
   bool _skipsRequested = false;
+
+  /// Intro / credits from the playing file's chapters (read once per file).
+  Map<String, Segment> _chapterSkips = const {};
+  bool _chaptersRead = false;
   final Set<String> _autoSkipped = {};
   double? _markedIntroStart;
   bool _goingNext = false;
@@ -388,6 +392,10 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   void _openCurrent() {
     _started = false;
     _dur = 0;
+    // Chapters belong to one file: read the new one's.
+    _chaptersRead = false;
+    _chapterSkips = const {};
+    _skips?.chapters = const {};
     _watchdog?.cancel();
     _watchdog = Timer(const Duration(seconds: 35), () {
       if (!_started) _failover('it took too long to start');
@@ -943,8 +951,42 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
             duration: _dur,
             tracker: app.tracker,
           )
-          .then((s) => _skips = s);
+          .then((s) => _skips = s..chapters = _chapterSkips);
     }
+    if (!_chaptersRead) {
+      _chaptersRead = true;
+      _readChapters();
+    }
+  }
+
+  /// The file's chapters named like Opening / OP or Ending / ED: used for
+  /// Skip intro / Skip credits when nothing better is known.
+  Future<void> _readChapters() async {
+    final native = player.platform;
+    if (native is! NativePlayer) return;
+    final url = _current.url;
+    final list = <({double time, String title})>[];
+    try {
+      final count = int.tryParse((await native.getProperty('chapter-list/count')).trim()) ?? 0;
+      for (var i = 0; i < count && i < 100; i++) {
+        final time = double.tryParse((await native.getProperty('chapter-list/$i/time')).trim());
+        if (time == null) continue;
+        var title = '';
+        try {
+          title = (await native.getProperty('chapter-list/$i/title')).trim();
+        } catch (_) {}
+        list.add((time: time, title: title));
+      }
+    } catch (e) {
+      AppLog.add('Chapters: couldn\'t read them ($e)');
+      return;
+    }
+    if (!mounted || _current.url != url || list.isEmpty) return;
+    _chapterSkips = SkipService.chapterSegments(list, _dur);
+    if (_chapterSkips.isNotEmpty) {
+      AppLog.add('Chapters: ${list.length}, skip from ${_chapterSkips.keys.join(', ')}');
+    }
+    _skips?.chapters = _chapterSkips;
   }
 
   void _onTick() {
@@ -955,8 +997,8 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
 
     if (s != null && _dur > 0) {
       for (final (kind, seg, text) in [
-        ('intro', s.intro, 'Skip intro'),
-        ('recap', s.recap, 'Skip recap'),
+        ('intro', s.use('intro'), 'Skip intro'),
+        ('recap', s.use('recap'), 'Skip recap'),
       ]) {
         if (seg != null && seg.contains(_pos, _dur)) {
           final end = seg.end ?? _dur;
@@ -973,7 +1015,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     }
 
     // Credits: from the outro start, or the last 40 s if we have no data.
-    final outro = s?.outro;
+    final outro = s?.use('outro');
     final inCredits = _dur > 0 &&
         (outro != null ? outro.contains(_pos, _dur) : _pos > _dur - 40 && _dur > 300);
     if (inCredits) {
@@ -1709,7 +1751,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
             return;
           }
           await _saveMark(t, ids, 'intro', start, now);
-          _skips = (_skips ?? SkipTimes())..intro = Segment(start, now, 'you');
+          _skips = (_skips ?? (SkipTimes()..chapters = _chapterSkips))..intro = Segment(start, now, 'you');
           _markedIntroStart = null;
           _showToast('Intro saved');
           SkipDbShare.submit(
@@ -1720,7 +1762,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
           });
         case 'outro':
           await _saveMark(t, ids, 'outro', now, null);
-          _skips = (_skips ?? SkipTimes())..outro = Segment(now, null, 'you');
+          _skips = (_skips ?? (SkipTimes()..chapters = _chapterSkips))..outro = Segment(now, null, 'you');
           _showToast('Credits saved');
           SkipDbShare.submit(
                   metaId: ids.metaId, kind: 'outro', season: ids.season, episode: ids.episode,
