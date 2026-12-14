@@ -204,7 +204,7 @@ Everything Stream Player can do (Windows app, Android phone / Fire TV app, and t
 |---|---|
 | Space | Play / pause |
 | ← / → | Back / forward 2 seconds |
-| J / I | Back / forward 10 seconds |
+| J / L | Back / forward 10 seconds |
 | ↑ / ↓ or mouse wheel | Volume |
 | C | Subtitles on / off |
 | I | Stream info |
