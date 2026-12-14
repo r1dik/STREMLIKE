@@ -89,8 +89,18 @@ class StreamPlayerApp extends StatelessWidget {
           },
           child: CallbackShortcuts(
             bindings: {
-              const SingleActivator(LogicalKeyboardKey.escape): () =>
-                  navigatorKey.currentState?.maybePop(),
+              // Back a page; on the first page, leave full screen.
+              const SingleActivator(LogicalKeyboardKey.escape): () {
+                final nav = navigatorKey.currentState;
+                if (nav != null && nav.canPop()) {
+                  nav.maybePop();
+                } else if (Desktop.instance.fullScreen.value) {
+                  Desktop.instance.setAppFullScreen(false);
+                }
+              },
+              // Cinema mode: the whole app full screen (Windows).
+              const SingleActivator(LogicalKeyboardKey.f11): () =>
+                  Desktop.instance.toggleAppFullScreen(),
               const SingleActivator(LogicalKeyboardKey.goBack): () =>
                   navigatorKey.currentState?.maybePop(),
               // Restart the app (Windows).
@@ -396,6 +406,20 @@ class _ShellState extends State<Shell> {
               NavigationRailDestination(icon: Icon(Icons.download_outlined), selectedIcon: Icon(Icons.download), label: Text('Downloads')),
               NavigationRailDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: Text('Settings')),
             ],
+            // Cinema mode: the whole app full screen (also F11).
+            trailing: Desktop.supported
+                ? ValueListenableBuilder<bool>(
+                    valueListenable: Desktop.instance.fullScreen,
+                    builder: (context, full, _) => Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: IconButton(
+                        tooltip: full ? 'Leave full screen (F11)' : 'Full screen (F11)',
+                        icon: Icon(full ? Icons.fullscreen_exit : Icons.fullscreen),
+                        onPressed: Desktop.instance.toggleAppFullScreen,
+                      ),
+                    ),
+                  )
+                : null,
           ),
           ),
           const VerticalDivider(width: 1),
