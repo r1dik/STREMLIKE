@@ -406,12 +406,13 @@ class _ShellState extends State<Shell> {
               NavigationRailDestination(icon: Icon(Icons.download_outlined), selectedIcon: Icon(Icons.download), label: Text('Downloads')),
               NavigationRailDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: Text('Settings')),
             ],
-            // Cinema mode: the whole app full screen (also F11).
+            // Cinema mode: the whole app full screen (also F11), bottom left.
+            trailingAtBottom: true,
             trailing: Desktop.supported
                 ? ValueListenableBuilder<bool>(
                     valueListenable: Desktop.instance.fullScreen,
                     builder: (context, full, _) => Padding(
-                      padding: const EdgeInsets.only(top: 12),
+                      padding: const EdgeInsets.only(bottom: 12),
                       child: IconButton(
                         tooltip: full ? 'Leave full screen (F11)' : 'Full screen (F11)',
                         icon: Icon(full ? Icons.fullscreen_exit : Icons.fullscreen),
