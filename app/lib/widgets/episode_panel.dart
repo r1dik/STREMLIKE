@@ -216,7 +216,7 @@ class _EpisodePanelState extends State<_EpisodePanel> {
                   current
                       ? 'Playing now'
                       : !aired
-                          ? 'Airs ${(e.released ?? '').split('T').first}'
+                          ? (e.releaseDate != null ? 'Airs ${e.released!.split('T').first}' : 'Not aired yet')
                           : (e.overview ?? ''),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,

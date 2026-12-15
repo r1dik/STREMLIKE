@@ -166,10 +166,43 @@ class Episode {
         (m['overview'] ?? m['description'])?.toString(),
       );
 
-  bool get isReleased {
-    if (released == null) return true;
-    final d = DateTime.tryParse(released!);
-    return d == null || d.isBefore(DateTime.now());
+  DateTime? get releaseDate => released == null ? null : DateTime.tryParse(released!);
+
+  /// For an episode with no (readable) air date: the earliest air date of
+  /// the episodes after it, and whether the show gives any dates at all.
+  /// Set by [MetaDetail] from the whole episode list.
+  DateTime? _laterAirDate;
+  bool _showHasDates = false;
+
+  /// Whether the episode is out. A dated episode is out once its date has
+  /// passed. An undated one is out when a later episode has already aired
+  /// (a gap in the data) or the show gives no dates at all; undated
+  /// episodes after the newest aired one, or after one that hasn't aired
+  /// yet, are still to come.
+  bool get isReleased => releasedAt(DateTime.now());
+
+  bool releasedAt(DateTime now) {
+    final d = releaseDate;
+    if (d != null) return d.isBefore(now);
+    if (!_showHasDates) return true;
+    final later = _laterAirDate;
+    return later != null && later.isBefore(now);
+  }
+
+  /// Fills in what [isReleased] needs to judge undated episodes.
+  static void settleAirDates(List<Episode> videos) {
+    final ordered = [...videos]..sort((a, b) {
+        final s = (a.season ?? 0).compareTo(b.season ?? 0);
+        return s != 0 ? s : (a.episode ?? 0).compareTo(b.episode ?? 0);
+      });
+    final hasDates = ordered.any((v) => v.releaseDate != null);
+    DateTime? earliestLater;
+    for (final v in ordered.reversed) {
+      v._showHasDates = hasDates;
+      v._laterAirDate = earliestLater;
+      final d = v.releaseDate;
+      if (d != null && (earliestLater == null || d.isBefore(earliestLater))) earliestLater = d;
+    }
   }
 }
 
@@ -218,7 +251,9 @@ class MetaDetail {
     this.cast = const [],
     this.ids = const {},
     this.certification,
-  });
+  }) {
+    Episode.settleAirDates(videos);
+  }
 
   /// Age rating, when the addon gives one.
   final String? certification;
@@ -306,12 +341,16 @@ class MetaDetail {
     return s;
   }
 
-  /// The episode after (season, episode), skipping specials and unreleased.
-  Episode? nextAfter(int season, int episode) {
-    final regular = videos.where((v) => (v.season ?? 0) > 0 && v.isReleased).toList();
-    for (final v in regular) {
+  /// The episode after (season, episode), skipping specials. Null when
+  /// there's none, or when that next episode hasn't aired yet: never jump
+  /// over an unaired episode to a later one.
+  Episode? nextAfter(int season, int episode, {DateTime? now}) {
+    for (final v in videos) {
       final s = v.season ?? 0, e = v.episode ?? 0;
-      if (s > season || (s == season && e > episode)) return v;
+      if (s <= 0) continue;
+      if (s > season || (s == season && e > episode)) {
+        return v.releasedAt(now ?? DateTime.now()) ? v : null;
+      }
     }
     return null;
   }

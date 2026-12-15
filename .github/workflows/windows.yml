@@ -76,6 +76,9 @@ jobs:
       - name: Check code
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
+      - name: Run tests
+        run: flutter test unit_test
+
       # The video engine (media_kit) downloads archives from GitHub while
       # building. Read exactly which ones from the installed package, keep a
       # saved copy and retry, so a brief GitHub hiccup can't fail a build.
