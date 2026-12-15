@@ -80,6 +80,7 @@ def test_streams_endpoint_uses_the_profiles_addons(monkeypatch):
         # With sharing off, each profile has only its own addons again
         import app.main as m
         monkeypatch.setattr(m, "SHARE_ADDONS", False)
+        c.put("/settings/app", headers=fp, json={"data": {"addonUrls": json.dumps(["https://old.example/manifest.json"])}})
         hosts.clear()
         c.get("/brain/streams", headers=fp, params={"type": "movie", "id": "tt123"})
         assert "old.example" in hosts and "a.example" not in hosts

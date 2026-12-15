@@ -1560,6 +1560,10 @@ def put_settings(name: str, body: SettingsIn, user: CurrentUser, db: Session = D
     raw = json.dumps(body.data)
     if len(raw) > 2_000_000:
         raise HTTPException(413, "Settings too large")
+    if name == "app" and SHARE_ADDONS and user.id != OWNER_ID:
+        # Only the main profile changes addons: another profile's list is
+        # never saved (it gets the main one back below).
+        raw = json.dumps({k: v for k, v in body.data.items() if k not in SHARED_KEYS})
     row = find_settings(db, user.id, name) or SyncedSettings(user_id=user.id, name=name)
     row.data, row.updated_at = raw, utcnow()
     db.add(row)
