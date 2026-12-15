@@ -17,6 +17,8 @@ dependencies:
   media_kit_libs_video: ^1.0.7
   local_notifier: ^0.1.6
   window_manager: ">=0.4.0 <0.6.0"
+  # Lists the connected monitors (window_manager already uses it).
+  screen_retriever: ">=0.2.0 <0.3.0"
   tray_manager: ">=0.2.3 <0.8.0"
   webview_windows: ^0.4.0
   launch_at_startup: ">=0.2.2 <0.6.0"
