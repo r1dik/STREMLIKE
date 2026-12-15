@@ -355,7 +355,7 @@ def find_progress(db: Session, uid: int, video_id: str) -> Progress | None:
 
 @app.get("/health")
 def health():
-    features = ["profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings", "update-now", "browse", "server-search", "filler", "debrid", "reports", "because", "trailers", "airing"]
+    features = ["profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings", "update-now", "browse", "server-search", "filler", "debrid", "reports", "because", "trailers", "airing", "settings-merge"]
     if SHARE_ADDONS:
         features.append("shared-addons")
     if GITHUB_TOKEN:
@@ -806,6 +806,68 @@ def delete_skip(skip_id: int, user: CurrentUser, db: Session = Depends(get_db)):
 
 class SettingsIn(BaseModel):
     data: dict
+    # Newer apps also send the updated_at their settings were last synced
+    # from ("base") and, for each setting changed on the device since then,
+    # what it was before ("was"). When the server has a newer copy than
+    # "base", only those changes are applied to it, so a device that missed
+    # an update (an old addon list) can't put its stale values back.
+    base: str | None = None
+    was: dict | None = None
+
+
+def _parse_at(v: str | None) -> datetime | None:
+    try:
+        return _aware(datetime.fromisoformat(v.replace("Z", "+00:00"))) if v else None
+    except ValueError:
+        return None
+
+
+def _merge_list(stored: list, mine: list, before: list) -> list:
+    """A list changed on a device (before -> mine) applied to the newer
+    stored list: what the device added or removed, the rest as stored."""
+    removed = [x for x in before if x not in mine]
+    added = [x for x in mine if x not in before]
+    if not removed and not added:
+        # Only the order changed on the device: use its order.
+        out = [x for x in mine if x in stored]
+        return out + [x for x in stored if x not in out]
+    out = [x for x in stored if x not in removed]
+    return out + [x for x in added if x not in out]
+
+
+def _as_list(v) -> list | None:
+    """A list setting, also when the app keeps it as JSON text (addonUrls)."""
+    if isinstance(v, list):
+        return v
+    if isinstance(v, str) and v.startswith("["):
+        try:
+            got = json.loads(v)
+        except ValueError:
+            return None
+        return got if isinstance(got, list) else None
+    return None
+
+
+def merge_stale(stored: dict, incoming: dict, was: dict) -> dict:
+    """Settings from a device that hadn't seen the stored (newer) copy:
+    keep the stored values except the ones the device changed itself.
+    For a list (like the addon list) only what the device added or removed
+    is applied, so the other device's additions stay too."""
+    out = dict(stored)
+    for k, before in was.items():
+        if k not in incoming:
+            out.pop(k, None)  # removed on the device
+            continue
+        mine = incoming[k]
+        lists = [_as_list(v) for v in (stored.get(k), mine, before)]
+        if all(x is not None for x in lists):
+            merged = _merge_list(*lists)
+            # Stored the way the app wrote it (Dart's jsonEncode for text).
+            out[k] = merged if isinstance(mine, list) else json.dumps(
+                merged, separators=(",", ":"), ensure_ascii=False)
+        else:
+            out[k] = mine
+    return out
 
 
 def find_settings(db: Session, uid: int, name: str) -> SyncedSettings | None:
@@ -1560,15 +1622,32 @@ def put_settings(name: str, body: SettingsIn, user: CurrentUser, db: Session = D
     raw = json.dumps(body.data)
     if len(raw) > 2_000_000:
         raise HTTPException(413, "Settings too large")
+    data, was = body.data, body.was
     if name == "app" and SHARE_ADDONS and user.id != OWNER_ID:
         # Only the main profile changes addons: another profile's list is
         # never saved (it gets the main one back below).
-        raw = json.dumps({k: v for k, v in body.data.items() if k not in SHARED_KEYS})
-    row = find_settings(db, user.id, name) or SyncedSettings(user_id=user.id, name=name)
-    row.data, row.updated_at = raw, utcnow()
+        data = {k: v for k, v in data.items() if k not in SHARED_KEYS}
+        if was is not None:
+            was = {k: v for k, v in was.items() if k not in SHARED_KEYS}
+    row = find_settings(db, user.id, name)
+    base = _parse_at(body.base)
+    merged = False
+    if row is not None and was is not None and base is not None and _aware(row.updated_at) > base:
+        # This device missed a newer save from another device.
+        try:
+            stored = json.loads(row.data)
+        except ValueError:
+            stored = None
+        if isinstance(stored, dict):
+            data, merged = merge_stale(stored, data, was), True
+    row = row or SyncedSettings(user_id=user.id, name=name)
+    row.data, row.updated_at = json.dumps(data), utcnow()
     db.add(row)
     db.commit()
     out: dict = {"status": "saved", "updated_at": row.updated_at}
+    if merged:
+        # What's saved now; the device takes these values.
+        out["current"] = with_shared(db, user.id, data) if name == "app" else data
     if name == "app":
         values, _ = shared_addons(db)  # notes the main profile's change right away
         if user.id != OWNER_ID:

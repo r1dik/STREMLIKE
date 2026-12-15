@@ -172,16 +172,26 @@ class TrackerClient {
   Future<Map<String, dynamic>?> getSettings(String name) async =>
       await _get('/settings/$name') as Map<String, dynamic>?;
 
-  /// Returns the server's timestamp for the save, and any settings this
-  /// profile has to take from the main profile (its shared addon list).
-  Future<({String? at, Map<String, dynamic> shared})> putSettings(String name, Map<String, dynamic> data) async {
-    final r = await _put('/settings/$name', {'data': data});
+  /// Returns the server's timestamp for the save, any settings this
+  /// profile has to take from the main profile (its shared addon list), and
+  /// [current]: the merged settings when another device had saved newer ones
+  /// than [base] (the server applied only the changes in [was]).
+  Future<({String? at, Map<String, dynamic> shared, Map<String, dynamic>? current})> putSettings(
+      String name, Map<String, dynamic> data,
+      {String? base, Map<String, dynamic>? was}) async {
+    final r = await _put('/settings/$name', {
+      'data': data,
+      if (base != null) 'base': base,
+      if (was != null) 'was': was,
+    });
     if (r == null) throw Exception('404'); // tracker too old for settings sync
     final m = r as Map;
     final shared = m['shared'];
+    final current = m['current'];
     return (
       at: m['updated_at']?.toString(),
       shared: shared is Map ? Map<String, dynamic>.from(shared) : const <String, dynamic>{},
+      current: current is Map ? Map<String, dynamic>.from(current) : null,
     );
   }
 

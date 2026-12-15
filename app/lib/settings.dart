@@ -9,6 +9,7 @@ import 'downloads.dart';
 import 'models.dart';
 import 'kids.dart';
 import 'profiles.dart';
+import 'settings_sync.dart';
 import 'stream_finder.dart';
 import 'stream_picker.dart';
 import 'tracker_client.dart';
@@ -43,6 +44,9 @@ class AppState extends ChangeNotifier {
   static const _kAutoUpdate = 'autoCheckUpdates';
   static const _kSyncOn = 'syncSettings';
   static const _kSyncAt = 'syncLastAt';
+  /// The synced settings as they were at the last sync (JSON), to tell which
+  /// ones this device changed since.
+  static const _kSyncData = 'syncLastData';
 
   /// Settings that follow you between devices through your tracker.
   /// Device-specific ones (tracker login, volume, download folder, quality
@@ -481,6 +485,14 @@ class AppState extends ChangeNotifier {
   bool _applyingRemote = false;
   String? _lastPushed;
   Timer? _pushTimer;
+  /// Settings aren't sent before this run has checked the server once, so a
+  /// device that was away doesn't send its old copy first.
+  bool _pulled = false;
+  bool _pulling = false;
+  bool _pushWaiting = false;
+
+  Future<void> _saveSnapshot(Map<String, dynamic> data) async =>
+      (await SharedPreferences.getInstance()).setString(_kSyncData, jsonEncode(data));
 
   @override
   void notifyListeners() {
@@ -495,6 +507,11 @@ class AppState extends ChangeNotifier {
 
   void _schedulePush() {
     if (_applyingRemote || !syncSettings || tracker == null || pendingRemoteSettings != null) return;
+    if (!_pulled) {
+      _pushWaiting = true;
+      if (!_pulling) pullSettings();
+      return;
+    }
     _pushTimer?.cancel();
     _pushTimer = Timer(const Duration(seconds: 3), pushSettings);
   }
@@ -507,10 +524,25 @@ class AppState extends ChangeNotifier {
     final json = jsonEncode(data);
     if (!force && json == _lastPushed) return;
     try {
-      final saved = await t.putSettings('app', data);
-      _lastPushed = json;
       final p = await SharedPreferences.getInstance();
+      final base = p.getString(_kSyncAt);
+      // What changed here since the last sync (nothing known without a
+      // snapshot): if another device saved since, the server applies only
+      // these to its newer copy instead of taking this device's old values.
+      Map<String, dynamic>? was;
+      if (base != null && base.isNotEmpty) {
+        final snap = SettingsSync.readSnapshot(p.getString(_kSyncData));
+        was = snap == null ? const <String, dynamic>{} : SettingsSync.changedSince(snap, data);
+      }
+      final saved = await t.putSettings('app', data, base: was == null ? null : base, was: was);
+      _lastPushed = json;
       if (saved.at != null) await p.setString(_kSyncAt, saved.at!);
+      if (saved.current != null) {
+        // Another device had saved newer settings: take the merged copy.
+        await applyRemoteSettings(saved.current!, saved.at, true);
+      } else {
+        await _saveSnapshot(data);
+      }
       // This profile uses the main profile's addons: take them.
       if (saved.shared.isNotEmpty) await applyRemoteSettings(saved.shared, saved.at);
       syncStatus = 'Synced';
@@ -525,6 +557,7 @@ class AppState extends ChangeNotifier {
   Future<void> pullSettings({bool forSwitch = false}) async {
     final t = tracker;
     if (t == null || (!syncSettings && !forSwitch)) return;
+    _pulling = true;
     try {
       final remote = await t.getSettings('app');
       final p = await SharedPreferences.getInstance();
@@ -559,12 +592,24 @@ class AppState extends ChangeNotifier {
         await applyRemoteSettings(data, remoteAt);
       } else {
         _lastPushed = jsonEncode(await exportSettings());
+        // Up to date (a device from before snapshots starts from the
+        // server's copy).
+        if (SettingsSync.readSnapshot(p.getString(_kSyncData)) == null) await _saveSnapshot(data);
       }
       syncStatus = 'Synced';
     } catch (e) {
       syncStatus = '$e'.contains('404') || '$e'.contains('405')
           ? 'Your tracker needs updating for settings sync'
           : 'Couldn\'t sync: $e';
+    } finally {
+      _pulling = false;
+      if (!_pulled) {
+        _pulled = true;
+        if (_pushWaiting) {
+          _pushWaiting = false;
+          _schedulePush();
+        }
+      }
     }
   }
 
@@ -618,7 +663,9 @@ class AppState extends ChangeNotifier {
       if (remoteAt != null) await p.setString(_kSyncAt, remoteAt);
       pendingRemoteSettings = null;
       await _loadPrefs();
-      _lastPushed = jsonEncode(await exportSettings());
+      final now = await exportSettings();
+      _lastPushed = jsonEncode(now);
+      if (remoteAt != null) await _saveSnapshot(now);
       if (!listEquals(oldAddons, addonUrls)) await reloadAddons();
       syncStatus = 'Synced';
       super.notifyListeners();
@@ -1105,6 +1152,7 @@ class AppState extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt('profileId', profileId);
     await prefs.remove(_kSyncAt);
+    await prefs.remove(_kSyncData);
     _lastPushed = null;
     _addonsAt = null;
     newProfileNeedsSettings = false;

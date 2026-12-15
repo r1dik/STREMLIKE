@@ -9,7 +9,9 @@ Everything Stream Player can do (Windows app, Android phone / Fire TV app, and t
 - **Tracker**: connects to your self-hosted server for watch progress, history,
   library and syncing.
 - **Settings sync**: addons, preferences, Home layout and AniList login are saved to
-  your server, so another device gets them just by connecting.
+  your server, so another device gets them just by connecting. A device that
+  missed a newer change (say an older addon list) only sends what it changed
+  itself, so it can't put old settings back.
 - **Auto-update**: offers new builds from GitHub on startup or from
   Settings → Updates, and tells you if an update failed.
 - **Settings in categories**: Profiles, Server, Addons, Playback, Audio & subtitles,
