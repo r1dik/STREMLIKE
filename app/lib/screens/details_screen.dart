@@ -835,8 +835,8 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
                     Text(_left(v.id),
                         style: theme.textTheme.bodySmall
                             ?.copyWith(color: theme.colorScheme.primary)),
-                  if (!released && v.released != null)
-                    Text('Airs ${v.released!.split('T').first}',
+                  if (!released)
+                    Text(v.releaseDate != null ? 'Airs ${v.released!.split('T').first}' : 'Not aired yet',
                         style: theme.textTheme.bodySmall),
                   if (v.overview != null)
                     Text(v.overview!,
