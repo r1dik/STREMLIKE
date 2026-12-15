@@ -140,14 +140,15 @@ class RemoteReceiver {
     _busy = true;
     try {
       _id ??= await deviceId();
-      final cmds = await t.remoteHello(
+      final hello = await t.remoteHello(
         deviceId: _id!,
         name: deviceName,
         kind: kind,
         receives: true,
         state: RemoteTarget.current?.remoteState(),
       );
-      for (final c in cmds) {
+      app.noteAddonsAt(hello.addonsAt);
+      for (final c in hello.commands) {
         await _run(c);
       }
     } catch (_) {

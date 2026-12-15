@@ -503,10 +503,12 @@ class AppState extends ChangeNotifier {
     final json = jsonEncode(data);
     if (!force && json == _lastPushed) return;
     try {
-      final at = await t.putSettings('app', data);
+      final saved = await t.putSettings('app', data);
       _lastPushed = json;
       final p = await SharedPreferences.getInstance();
-      if (at != null) await p.setString(_kSyncAt, at);
+      if (saved.at != null) await p.setString(_kSyncAt, saved.at!);
+      // This profile uses the main profile's addons: take them.
+      if (saved.shared.isNotEmpty) await applyRemoteSettings(saved.shared, saved.at);
       syncStatus = 'Synced';
     } catch (e) {
       syncStatus = '$e'.contains('404') || '$e'.contains('405')
@@ -561,6 +563,25 @@ class AppState extends ChangeNotifier {
           : 'Couldn\'t sync: $e';
     }
   }
+
+  /// When the shared addon list last changed, as the server said in the
+  /// last check-in. A new value means another device changed the list.
+  String? _addonsAt;
+
+  /// Called on every check-in with the server (every few seconds).
+  void noteAddonsAt(String? at) {
+    if (at == null || at == _addonsAt) return;
+    final first = _addonsAt == null;
+    _addonsAt = at;
+    // The first time is just this run's starting point (settings were
+    // pulled when the app opened).
+    if (!first && syncSettings) pullSettings();
+  }
+
+  /// Every profile on this server uses the main profile's addons, so they're
+  /// only added or removed there.
+  bool get addonsFromMainProfile =>
+      trackerFeatures.contains('shared-addons') && profileId != 1 && tracker != null && syncSettings;
 
   /// [replace]: also clear synced settings the other profile doesn't have
   /// (so one person's AniList login or addons never carry over to another).
@@ -1080,6 +1101,7 @@ class AppState extends ChangeNotifier {
     await prefs.setInt('profileId', profileId);
     await prefs.remove(_kSyncAt);
     _lastPushed = null;
+    _addonsAt = null;
     newProfileNeedsSettings = false;
     libraryIds = {};
     completedIds = {};

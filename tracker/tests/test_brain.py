@@ -43,7 +43,10 @@ def test_release_memory_and_show_languages():
 
 
 def test_streams_endpoint_uses_the_profiles_addons(monkeypatch):
+    hosts = []
+
     def handler(req: httpx.Request):
+        hosts.append(req.url.host)
         if req.url.path.endswith("manifest.json"):
             if req.url.host == "broken":
                 return httpx.Response(500)
@@ -65,11 +68,21 @@ def test_streams_endpoint_uses_the_profiles_addons(monkeypatch):
         gi, si = r["ranked"][0]
         assert r["addons"][gi]["streams"][si]["name"] == "1080p English"
 
-        # Another profile has no addons, so nothing comes back
-        p = c.post("/users", headers=AUTH, json={"name": "Kid"}).json()
-        r2 = c.get("/brain/streams", headers={**AUTH, "X-Profile": str(p["id"])},
-                   params={"type": "movie", "id": "tt123"}).json()
-        assert r2["addons"] == [] and r2["ranked"] == []
+        # Another profile uses the main profile's addons, even with an old list of its own
+        p = c.post("/users", headers=AUTH, json={"name": "Friend"}).json()
+        fp = {**AUTH, "X-Profile": str(p["id"])}
+        c.put("/settings/app", headers=fp, json={"data": {"addonUrls": json.dumps(["https://old.example/manifest.json"])}})
+        hosts.clear()
+        r2 = c.get("/brain/streams", headers=fp, params={"type": "movie", "id": "tt123"}).json()
+        assert "Addon A" in [a["addon"] for a in r2["addons"]] and r2["ranked"]
+        assert "a.example" in hosts and "old.example" not in hosts
+
+        # With sharing off, each profile has only its own addons again
+        import app.main as m
+        monkeypatch.setattr(m, "SHARE_ADDONS", False)
+        hosts.clear()
+        c.get("/brain/streams", headers=fp, params={"type": "movie", "id": "tt123"})
+        assert "old.example" in hosts and "a.example" not in hosts
 
 
 def test_addon_proxy_only_for_the_profiles_addons_and_caches(monkeypatch):

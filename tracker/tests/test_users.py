@@ -57,6 +57,41 @@ def test_profiles_are_separate():
         assert all(u["id"] != sam["id"] for u in c.get("/users", headers=OWNER).json())
 
 
+def test_main_profiles_addons_reach_every_profile():
+    import json
+    with TestClient(app) as c:
+        assert "shared-addons" in c.get("/health").json()["features"]
+        mine = json.dumps(["https://new.example/manifest.json"])
+        c.put("/settings/app", headers=OWNER, json={"data": {"addonUrls": mine, "anilistToken": "owner-secret"}})
+        pal = c.post("/users", headers=OWNER, json={"name": "Pal"}).json()
+        pp = as_profile(pal["id"])
+
+        # The friend's device still has the old list: it's told to use the main one
+        r = c.put("/settings/app", headers=pp, json={"data": {
+            "addonUrls": json.dumps(["https://old.example/manifest.json"]), "audioLang": "jpn"}}).json()
+        assert r["shared"] == {"addonUrls": mine}
+        got = c.get("/settings/app", headers=pp).json()
+        assert got["data"] == {"addonUrls": mine, "audioLang": "jpn"}  # own options kept, no owner login
+        # The main profile's own settings are untouched and get no "shared" note
+        assert "shared" not in c.put("/settings/app", headers=OWNER, json={"data": {
+            "addonUrls": mine, "anilistToken": "owner-secret"}}).json()
+        assert c.get("/settings/app", headers=OWNER).json()["data"]["anilistToken"] == "owner-secret"
+
+        # Devices see when the main list changes, and the friend's settings count as newer
+        at1 = c.post("/remote/hello", headers=pp, json={"device_id": "pal-tv", "name": "TV", "receives": False}).json()["addons_at"]
+        before = got["updated_at"]
+        newer = json.dumps(["https://new.example/manifest.json", "https://more.example/manifest.json"])
+        c.put("/settings/app", headers=OWNER, json={"data": {"addonUrls": newer}})
+        at2 = c.post("/remote/hello", headers=pp, json={"device_id": "pal-tv", "name": "TV", "receives": False}).json()["addons_at"]
+        assert at2 != at1
+        got2 = c.get("/settings/app", headers=pp).json()
+        assert got2["data"]["addonUrls"] == newer and got2["updated_at"] > before
+        # Same list again: nothing changes for the other devices
+        c.put("/settings/app", headers=OWNER, json={"data": {"addonUrls": newer, "audioLang": "eng"}})
+        assert c.post("/remote/hello", headers=pp, json={"device_id": "pal-tv", "name": "TV", "receives": False}).json()["addons_at"] == at2
+        c.delete(f"/users/{pal['id']}", headers=OWNER)
+
+
 def test_data_from_before_profiles_moves_to_the_owner():
     with TestClient(app) as c:
         with engine.begin() as conn:
@@ -81,7 +116,7 @@ def test_play_on_tv_commands():
     with TestClient(app) as c:
         tv = {"device_id": "tv-123", "name": "Living room", "kind": "tv"}
         phone = {"device_id": "ph-456", "name": "Phone", "kind": "phone", "receives": False}
-        assert c.post("/remote/hello", headers=OWNER, json=tv).json() == {"commands": []}
+        assert c.post("/remote/hello", headers=OWNER, json=tv).json()["commands"] == []
         c.post("/remote/hello", headers=OWNER, json=phone)
         devs = c.get("/remote/devices", headers=OWNER, params={"exclude": "ph-456"}).json()
         assert [d["name"] for d in devs] == ["Living room"]

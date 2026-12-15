@@ -45,7 +45,7 @@ docker exec media-tracker-db pg_dump -U tracker tracker > tracker-backup.sql
 
 Everyone in the house can have their own profile with its own history,
 Continue Watching, library and settings, all under the one login (`API_TOKEN`).
-Skip times are shared. Add profiles in the app (Settings → Profiles). Profile 1
+Skip times and the addon list (the main profile's) are shared. Add profiles in the app (Settings → Profiles). Profile 1
 is the main one; data recorded before profiles existed is moved there.
 
 Pick a profile by sending `X-Profile: <id>` with each request (no header =
@@ -184,6 +184,7 @@ an entry in Continue Watching.
 | Variable | Default | |
 |---|---|---|
 | `API_TOKEN` | required | Refuses to start without a 16+ char token. |
+| `SHARE_ADDONS` | `1` | Every profile uses the main profile's addon list. `0` gives each profile its own. |
 | `WATCHED_THRESHOLD` | `0.90` | Fraction watched that counts as finished. |
 | `MIN_RESUME_SECONDS` | `60` | Shorter plays don't show in Continue Watching. |
 

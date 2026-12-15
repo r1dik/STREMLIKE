@@ -362,11 +362,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
         return const [PeopleSettings()];
       case 2:
         return [
+        if (state.addonsFromMainProfile) ...[
+        Text(
+          'Every profile on your server uses the main profile\'s addons, so they\'re added and removed '
+          'there. Changes reach this device by themselves.',
+          style: theme.textTheme.bodyMedium,
+        ),
+        const SizedBox(height: 12),
+        if (state.loading) const LinearProgressIndicator(),
+        for (final url in state.addonUrls) _addonTile(state, url, key: ValueKey(url), canRemove: false),
+        ] else ...[
         Text(
           'Paste each addon\'s manifest link (from AIOStreams, AIOMetadata, StremThru, ...). '
           'Order matters: the first addon with details for a title is used.',
           style: theme.textTheme.bodyMedium,
         ),
+        if (state.trackerFeatures.contains('shared-addons') && state.syncSettings && state.tracker != null) ...[
+          const SizedBox(height: 4),
+          Text('Every profile on your server uses this list.', style: theme.textTheme.bodySmall),
+        ],
         const SizedBox(height: 12),
         Row(children: [
           Expanded(
@@ -396,6 +410,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _addonTile(state, url, key: ValueKey(url)),
           ],
         ),
+        ],
         ];
       case 3:
         return [
@@ -784,7 +799,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  Widget _addonTile(AppState state, String url, {required Key key}) {
+  Widget _addonTile(AppState state, String url, {required Key key, bool canRemove = true}) {
     final manifest = state.manifests.where((m) => m.transportUrl == url).firstOrNull;
     final error = state.addonErrors[url];
     final display = url.length > 70 ? '${url.substring(0, 40)}...${url.substring(url.length - 25)}' : url;
@@ -794,14 +809,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
           color: error != null ? Theme.of(context).colorScheme.error : null),
       title: Text(manifest?.name ?? (error != null ? 'Failed to load' : 'Loading...')),
       subtitle: Text(error != null ? '$error\n$display' : display, maxLines: error != null ? 3 : 1, overflow: TextOverflow.ellipsis),
-      trailing: Padding(
-        padding: const EdgeInsets.only(right: 32),
-        child: IconButton(
-          tooltip: 'Remove',
-          icon: const Icon(Icons.delete_outline),
-          onPressed: () => app.removeAddon(url),
-        ),
-      ),
+      trailing: !canRemove
+          ? null
+          : Padding(
+              padding: const EdgeInsets.only(right: 32),
+              child: IconButton(
+                tooltip: 'Remove',
+                icon: const Icon(Icons.delete_outline),
+                onPressed: () => app.removeAddon(url),
+              ),
+            ),
     );
   }
 }

@@ -97,9 +97,11 @@ def _all_addon_lists() -> list[list[str]]:
         out = []
         for r in rows:
             try:
-                out.append(brain.profile_setup(json.loads(r.data), None, 1080)[0])
+                lst = brain.profile_setup(with_shared(db, r.user_id, json.loads(r.data)), None, 1080)[0]
             except Exception:  # noqa: BLE001
                 continue
+            if lst not in out:
+                out.append(lst)
         return out
 
 
@@ -354,6 +356,8 @@ def find_progress(db: Session, uid: int, video_id: str) -> Progress | None:
 @app.get("/health")
 def health():
     features = ["profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings", "update-now", "browse", "server-search", "filler", "debrid", "reports", "because", "trailers", "airing"]
+    if SHARE_ADDONS:
+        features.append("shared-addons")
     if GITHUB_TOKEN:
         features.append("updates")
     return {"ok": True, "features": features}
@@ -810,15 +814,76 @@ def find_settings(db: Session, uid: int, name: str) -> SyncedSettings | None:
     ).first()
 
 
+# Every profile uses the main profile's addon list (SHARE_ADDONS=0 in .env
+# gives each profile its own again). Other per-profile things (AniList,
+# languages, history) stay separate.
+SHARE_ADDONS = os.environ.get("SHARE_ADDONS", "1") != "0"
+SHARED_KEYS = ("addonUrls",)
+# A settings row on the main profile that remembers its addon list and when
+# it last changed, so other profiles' devices can tell they need it.
+_SHARED_MARK = "shared-addons"
+_shared_cache: dict = {}
+
+
+def _aware(dt: datetime | None) -> datetime | None:
+    """SQLite gives times back without a time zone; they're all UTC."""
+    if dt is not None and dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def shared_addons(db: Session) -> tuple[dict, datetime | None]:
+    """The main profile's shared settings ({"addonUrls": ...}, stored the way
+    the app keeps them) and when they last changed. ({}, None) if none yet."""
+    if not SHARE_ADDONS:
+        return {}, None
+    owner_at = db.scalars(select(SyncedSettings.updated_at).where(
+        SyncedSettings.user_id == OWNER_ID, SyncedSettings.name == "app")).first()
+    if owner_at is None:
+        return {}, None
+    if _shared_cache.get("owner_at") == owner_at:
+        return _shared_cache["values"], _shared_cache["at"]
+    row = find_settings(db, OWNER_ID, "app")
+    try:
+        data = json.loads(row.data) if row else {}
+    except ValueError:
+        data = {}
+    values = {k: data[k] for k in SHARED_KEYS if isinstance(data, dict) and data.get(k) is not None}
+    raw = json.dumps(values, sort_keys=True)
+    mark = find_settings(db, OWNER_ID, _SHARED_MARK)
+    if mark is None or mark.data != raw:
+        mark = mark or SyncedSettings(user_id=OWNER_ID, name=_SHARED_MARK)
+        mark.data, mark.updated_at = raw, utcnow()
+        db.add(mark)
+        try:
+            db.commit()
+        except Exception:  # noqa: BLE001 - another request saved it at the same moment
+            db.rollback()
+            mark = find_settings(db, OWNER_ID, _SHARED_MARK)
+    at = _aware(mark.updated_at) if mark else None
+    _shared_cache.update(owner_at=owner_at, values=values, at=at)
+    return values, at
+
+
+def with_shared(db: Session, user_id: int, data: dict) -> dict:
+    """A profile's settings with the main profile's addon list in place."""
+    if user_id == OWNER_ID or not SHARE_ADDONS:
+        return data
+    values, _ = shared_addons(db)
+    return {**data, **values} if values else data
+
+
 def _profile_settings(user_id: int) -> dict:
-    """This profile's synced app settings (short DB visit, off the event loop)."""
+    """This profile's synced app settings (short DB visit, off the event loop),
+    with the main profile's addons when they're shared."""
     with SessionLocal() as db:
         row = find_settings(db, user_id, "app")
         try:
             data = json.loads(row.data) if row else {}
         except ValueError:
             data = {}
-    return data if isinstance(data, dict) else {}
+        data = data if isinstance(data, dict) else {}
+        return with_shared(db, user_id, data)
 
 
 @app.get("/brain/streams")
@@ -904,7 +969,13 @@ def remote_hello(body: RemoteHello, user: CurrentUser):
         "state": body.state or {},
         "seen": now,
     }
-    return {"commands": _queues.pop(body.device_id, [])}
+    out: dict = {"commands": _queues.pop(body.device_id, [])}
+    with SessionLocal() as db:
+        _, at = shared_addons(db)
+    if at:
+        # Devices pull settings again when this changes (new addon list).
+        out["addons_at"] = at.isoformat()
+    return out
 
 
 @app.get("/remote/devices")
@@ -1473,7 +1544,15 @@ def get_settings(name: str, user: CurrentUser, db: Session = Depends(get_db)):
     row = find_settings(db, user.id, name)
     if not row:
         raise HTTPException(404, "No settings saved yet")
-    return {"data": json.loads(row.data), "updated_at": row.updated_at}
+    data, at = json.loads(row.data), _aware(row.updated_at)
+    if name == "app" and user.id != OWNER_ID and isinstance(data, dict):
+        # Other profiles get the main profile's addons, and count as changed
+        # when those change, so their devices pick the new list up.
+        data = with_shared(db, user.id, data)
+        _, shared_at = shared_addons(db)
+        if shared_at and shared_at > at:
+            at = shared_at
+    return {"data": data, "updated_at": at}
 
 
 @app.put("/settings/{name}")
@@ -1485,7 +1564,15 @@ def put_settings(name: str, body: SettingsIn, user: CurrentUser, db: Session = D
     row.data, row.updated_at = raw, utcnow()
     db.add(row)
     db.commit()
-    return {"status": "saved", "updated_at": row.updated_at}
+    out: dict = {"status": "saved", "updated_at": row.updated_at}
+    if name == "app":
+        values, _ = shared_addons(db)  # notes the main profile's change right away
+        if user.id != OWNER_ID:
+            # This device has another addon list: it takes the main profile's.
+            fix = {k: v for k, v in values.items() if body.data.get(k) != v}
+            if fix:
+                out["shared"] = fix
+    return out
 
 
 @app.get("/library")
