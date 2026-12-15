@@ -277,9 +277,12 @@ Future<void> switchToProfile(BuildContext context, Profile p) async {
       barrierDismissible: false,
       builder: (d) => AlertDialog(
         title: Text('Set up ${p.name}'),
-        content: const Text('This profile has no addons or settings yet.\n\n'
-            'Copy this device\'s addons and options (good for family sharing your debrid), or start '
-            'fresh so they can add their own?'),
+        content: Text(app.addonsFromMainProfile
+            ? 'This profile has no settings yet. It uses the main profile\'s addons.\n\n'
+                'Copy this device\'s options (languages, subtitles, playback), or start fresh?'
+            : 'This profile has no addons or settings yet.\n\n'
+                'Copy this device\'s addons and options (good for family sharing your debrid), or start '
+                'fresh so they can add their own?'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Start fresh')),
           FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Copy this device')),

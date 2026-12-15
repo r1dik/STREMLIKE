@@ -172,11 +172,17 @@ class TrackerClient {
   Future<Map<String, dynamic>?> getSettings(String name) async =>
       await _get('/settings/$name') as Map<String, dynamic>?;
 
-  /// Returns the server's timestamp for the save.
-  Future<String?> putSettings(String name, Map<String, dynamic> data) async {
+  /// Returns the server's timestamp for the save, and any settings this
+  /// profile has to take from the main profile (its shared addon list).
+  Future<({String? at, Map<String, dynamic> shared})> putSettings(String name, Map<String, dynamic> data) async {
     final r = await _put('/settings/$name', {'data': data});
     if (r == null) throw Exception('404'); // tracker too old for settings sync
-    return (r as Map)['updated_at']?.toString();
+    final m = r as Map;
+    final shared = m['shared'];
+    return (
+      at: m['updated_at']?.toString(),
+      shared: shared is Map ? Map<String, dynamic>.from(shared) : const <String, dynamic>{},
+    );
   }
 
   /// What this tracker can do, e.g. ['profiles', 'brain'].
@@ -283,8 +289,9 @@ class TrackerClient {
 
   // ---------------- Play on TV ----------------
 
-  /// Check in; returns commands waiting for this device.
-  Future<List<Map<String, dynamic>>> remoteHello({
+  /// Check in; returns commands waiting for this device, and when the
+  /// shared addon list last changed (null on older trackers).
+  Future<({List<Map<String, dynamic>> commands, String? addonsAt})> remoteHello({
     required String deviceId,
     required String name,
     required String kind,
@@ -299,7 +306,10 @@ class TrackerClient {
       if (state != null) 'state': state,
     });
     final list = r is Map ? r['commands'] : null;
-    return [for (final c in (list as List? ?? const [])) Map<String, dynamic>.from(c as Map)];
+    return (
+      commands: [for (final c in (list as List? ?? const [])) Map<String, dynamic>.from(c as Map)],
+      addonsAt: r is Map ? r['addons_at']?.toString() : null,
+    );
   }
 
   Future<List<Map<String, dynamic>>> remoteDevices({String? exclude}) async {

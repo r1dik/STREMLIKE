@@ -255,7 +255,8 @@ Everything Stream Player can do (Windows app, Android phone / Fire TV app, and t
 - All under your one login: profiles are saved on your server, so they show up on every device
 - "Who's watching?" picker on start (can be turned off) and a profile button at the top of the sidebar to switch
 - Add, rename and delete profiles in Settings → Profiles
-- New profile: copy this device's addons and options (never your AniList or SkipDB logins), or start fresh
+- Every profile uses the main profile's addons: change them on the main profile and the new list reaches every profile and device within seconds (no restart), and the server finds streams for everyone with it. Other profiles show the list but can't edit it. Each profile keeps its own languages, options and AniList login. Turn it off with `SHARE_ADDONS=0` in the server's .env
+- New profile: copy this device's options (never your AniList or SkipDB logins), or start fresh
 - Intro/outro skip times stay shared between everyone
 
 ## Server (tracker)
