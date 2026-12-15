@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../desktop.dart';
@@ -364,8 +365,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         return [
         if (state.addonsFromMainProfile) ...[
         Text(
-          'Every profile on your server uses the main profile\'s addons, so they\'re added and removed '
-          'there. Changes reach this device by themselves.',
+          'Every profile on your server uses the main profile\'s addons, and only the main profile can '
+          'add, remove or reorder them. Changes reach this device by themselves.',
           style: theme.textTheme.bodyMedium,
         ),
         const SizedBox(height: 12),
@@ -379,7 +380,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         if (state.trackerFeatures.contains('shared-addons') && state.syncSettings && state.tracker != null) ...[
           const SizedBox(height: 4),
-          Text('Every profile on your server uses this list.', style: theme.textTheme.bodySmall),
+          Text('Every profile on your server uses this list, and only this profile can change it.',
+              style: theme.textTheme.bodySmall),
         ],
         const SizedBox(height: 12),
         Row(children: [
@@ -809,16 +811,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
           color: error != null ? Theme.of(context).colorScheme.error : null),
       title: Text(manifest?.name ?? (error != null ? 'Failed to load' : 'Loading...')),
       subtitle: Text(error != null ? '$error\n$display' : display, maxLines: error != null ? 3 : 1, overflow: TextOverflow.ellipsis),
-      trailing: !canRemove
-          ? null
-          : Padding(
-              padding: const EdgeInsets.only(right: 32),
-              child: IconButton(
-                tooltip: 'Remove',
-                icon: const Icon(Icons.delete_outline),
-                onPressed: () => app.removeAddon(url),
-              ),
+      trailing: Padding(
+        // Room for the drag handle when the list can be reordered.
+        padding: EdgeInsets.only(right: canRemove ? 32 : 0),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          IconButton(
+            tooltip: 'Copy manifest link',
+            icon: const Icon(Icons.copy),
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: url));
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Copied ${manifest?.name ?? 'the manifest link'}')));
+            },
+          ),
+          if (canRemove)
+            IconButton(
+              tooltip: 'Remove',
+              icon: const Icon(Icons.delete_outline),
+              onPressed: () => app.removeAddon(url),
             ),
+        ]),
+      ),
     );
   }
 }

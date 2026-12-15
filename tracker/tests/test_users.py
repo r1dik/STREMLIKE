@@ -70,6 +70,11 @@ def test_main_profiles_addons_reach_every_profile():
         r = c.put("/settings/app", headers=pp, json={"data": {
             "addonUrls": json.dumps(["https://old.example/manifest.json"]), "audioLang": "jpn"}}).json()
         assert r["shared"] == {"addonUrls": mine}
+        # Only the main profile changes addons: the friend's list isn't even saved
+        from app.db import SessionLocal
+        from app.main import find_settings
+        with SessionLocal() as db:
+            assert "addonUrls" not in json.loads(find_settings(db, pal["id"], "app").data)
         got = c.get("/settings/app", headers=pp).json()
         assert got["data"] == {"addonUrls": mine, "audioLang": "jpn"}  # own options kept, no owner login
         # The main profile's own settings are untouched and get no "shared" note

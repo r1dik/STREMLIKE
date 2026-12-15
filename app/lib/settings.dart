@@ -313,15 +313,19 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> addAddon(String url) async {
+    if (addonsFromMainProfile) return; // only the main profile changes addons
     final normalized = AddonClient.normalizeUrl(url);
     if (addonUrls.contains(normalized)) return;
     await setAddons([...addonUrls, normalized]);
   }
 
-  Future<void> removeAddon(String url) =>
-      setAddons(addonUrls.where((u) => u != url).toList());
+  Future<void> removeAddon(String url) async {
+    if (addonsFromMainProfile) return;
+    await setAddons(addonUrls.where((u) => u != url).toList());
+  }
 
   Future<void> moveAddon(int from, int to) async {
+    if (addonsFromMainProfile) return;
     final list = [...addonUrls];
     final item = list.removeAt(from);
     list.insert(to, item);
@@ -578,10 +582,11 @@ class AppState extends ChangeNotifier {
     if (!first && syncSettings) pullSettings();
   }
 
-  /// Every profile on this server uses the main profile's addons, so they're
-  /// only added or removed there.
+  /// Every profile on this server uses the main profile's addons, and only
+  /// the main profile can add, remove or reorder them (the server ignores
+  /// other profiles' changes too).
   bool get addonsFromMainProfile =>
-      trackerFeatures.contains('shared-addons') && profileId != 1 && tracker != null && syncSettings;
+      trackerFeatures.contains('shared-addons') && profileId != 1 && tracker != null;
 
   /// [replace]: also clear synced settings the other profile doesn't have
   /// (so one person's AniList login or addons never carry over to another).
