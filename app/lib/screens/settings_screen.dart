@@ -866,7 +866,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget _addonTile(AppState state, String url, {required Key key, bool canRemove = true}) {
     final manifest = state.manifests.where((m) => m.transportUrl == url).firstOrNull;
     final error = state.addonErrors[url];
-    final display = url.length > 70 ? '${url.substring(0, 40)}...${url.substring(url.length - 25)}' : url;
+    // A friend's app uses your addons but never shows their links: an addon
+    // link lets anyone stream with your setup.
+    final hide = state.isFriendLogin;
+    final display = hide
+        ? 'Added by the server\'s owner'
+        : url.length > 70
+            ? '${url.substring(0, 40)}...${url.substring(url.length - 25)}'
+            : url;
     return ListTile(
       key: key,
       leading: Icon(error != null ? Icons.error_outline : Icons.extension,
@@ -877,6 +884,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         // Room for the drag handle when the list can be reordered.
         padding: EdgeInsets.only(right: canRemove ? 32 : 0),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (!hide)
           IconButton(
             tooltip: 'Copy manifest link',
             icon: const Icon(Icons.copy),
