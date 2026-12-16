@@ -37,6 +37,9 @@ class User(Base):
     # A friend's profile (made or invited for someone outside the home): kept
     # out of the owner's "Who's watching?" and listed under Friends instead.
     friend: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # Bumped by Remove access: every device's friend key for this profile
+    # stops working, and the next invite makes a new one.
+    key_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # A friend's invite: SHA-256 of the one-time code, and when it runs out.
     invite_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     invite_expires: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

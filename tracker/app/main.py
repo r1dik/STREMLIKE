@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import hashlib
 import hmac
 import json
@@ -51,6 +52,7 @@ _NEW_COLUMNS = [
     ("users", "kids_level", "VARCHAR(16) NOT NULL DEFAULT 'young'"),
     ("users", "invite_hash", "VARCHAR(64)"),
     ("users", "friend", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("users", "key_version", "INTEGER NOT NULL DEFAULT 0"),
     ("users", "invite_expires", "TIMESTAMP WITH TIME ZONE"),
     ("user_history", "duration", "FLOAT"),
     ("user_library", "status", "VARCHAR(16) NOT NULL DEFAULT 'watching'"),
@@ -2025,6 +2027,11 @@ INVITE_DAYS = 7
 _bad_joins: list[float] = []
 
 
+def friend_key(u: User) -> str:
+    raw = hmac.new(API_TOKEN.encode(), f"friend:{u.id}:{u.key_version or 0}".encode(), hashlib.sha256).digest()
+    return FRIEND_PREFIX + base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
 def _new_code() -> str:
     raw = "".join(secrets.choice(_INVITE_ALPHABET) for _ in range(12))
     return f"{raw[:4]}-{raw[4:8]}-{raw[8:]}"
@@ -2059,6 +2066,7 @@ def remove_access(user_id: int, me: CurrentUser, db: Session = Depends(get_db)):
     if not u:
         raise HTTPException(404, "No such person")
     u.token_hash = u.invite_hash = u.invite_expires = None
+    u.key_version = (u.key_version or 0) + 1
     db.commit()
     return user_out(u)
 
@@ -2079,7 +2087,9 @@ def join(body: JoinIn, db: Session = Depends(get_db)):
         _bad_joins.append(now)
         raise HTTPException(404, "That invite doesn't work: it was already used, ran out, or was typed wrong. "
                                  "Ask for a new one")
-    key = FRIEND_PREFIX + secrets.token_urlsafe(32)
+    # The same key for every device of theirs (each joined with its own
+    # invite), so adding a device never signs out the others.
+    key = friend_key(u)
     u.token_hash, u.invite_hash, u.invite_expires = _sha(key), None, None
     db.commit()
     return {"token": key, "profile": user_out(u)}

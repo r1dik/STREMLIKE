@@ -51,9 +51,17 @@ def test_invite_gives_a_key_for_one_profile():
         got = c.get("/settings/app", headers=friend).json()["data"]
         assert got["tmdbKey"] == "owner-tmdb" and got["audioLang"] == "jpn"
 
+        # A second device with a new invite: both stay signed in
+        code2 = c.post(f"/users/{pal['id']}/invite", headers=OWNER).json()["code"]
+        assert c.post("/join", json={"code": code2}).json()["token"] == key
+        assert c.get("/me", headers=friend).status_code == 200
+
         # Removing access signs the friend out; the profile stays
         assert c.delete(f"/users/{pal['id']}/access", headers=OWNER).status_code == 200
         assert c.get("/me", headers=friend).status_code == 401
+        # Invited again later: a new key (the old one stays dead)
+        code3 = c.post(f"/users/{pal['id']}/invite", headers=OWNER).json()["code"]
+        assert c.post("/join", json={"code": code3}).json()["token"] != key
         assert any(u["id"] == pal["id"] for u in c.get("/users", headers=OWNER).json())
         # Moved back to the home's profiles
         assert not c.patch(f"/users/{pal['id']}", headers=OWNER, json={"friend": False}).json()["is_friend"]

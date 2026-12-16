@@ -104,6 +104,9 @@ A friend away from your home can use your server with their own profile:
    download links), go to Settings → Server → **Join with an invite** and paste
    the link. Their app is signed in to only their profile: they can't see or open
    other profiles, change addons or manage the server. No API key to send.
+   For more devices in their home, make another invite link for the same
+   profile (one per device), or use **Set up a TV** from a device that's
+   already signed in. All their devices stay signed in.
 
 Every profile uses your addons, server settings and TMDB / ratings keys; everything
 else (languages, subtitles, playback options, library, history, AniList, debrid)
