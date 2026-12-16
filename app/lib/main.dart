@@ -217,7 +217,7 @@ class _ShellState extends State<Shell> {
         shellTab.value = null;
       }
     });
-    if (app.profiles.length > 1 && app.askWhoOnStart) {
+    if (app.homeProfiles.length > 1 && app.askWhoOnStart) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) showWhoIsWatching(context);
       });
@@ -241,7 +241,7 @@ class _ShellState extends State<Shell> {
           }
         },
         itemBuilder: (_) => [
-          for (final o in app.profiles)
+          for (final o in app.homeProfiles)
             PopupMenuItem<Object>(
               value: o,
               enabled: o.id != p.id,
@@ -357,7 +357,7 @@ class _ShellState extends State<Shell> {
             bottom: false,
             child: Stack(children: [
               body,
-              if (app.activeProfile != null && app.profiles.length > 1 && _index == 0)
+              if (app.activeProfile != null && app.homeProfiles.length > 1 && _index == 0)
                 Positioned(top: 4, right: 4, child: _profileButton(app, compact: true)),
             ]),
           ),

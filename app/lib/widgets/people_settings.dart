@@ -191,6 +191,9 @@ class _PeopleSettingsState extends State<PeopleSettings> {
           await _delete(p);
         case 'invite':
           await _showInvite(p);
+        case 'home':
+          await app.setFriendProfile(p, false);
+          _snack('${p.name} is back in "Who\'s watching?"');
         case 'access':
           final ok = await showDialog<bool>(
             context: context,
@@ -276,48 +279,7 @@ class _PeopleSettingsState extends State<PeopleSettings> {
         Text('Update your tracker (server release) to use profiles.',
             style: TextStyle(color: theme.colorScheme.error))
       else ...[
-        for (final p in state.profiles)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: CircleAvatar(child: Text(p.initial)),
-            title: Row(children: [
-              Flexible(child: Text(p.name, overflow: TextOverflow.ellipsis)),
-              if (p.hasPin) const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.lock, size: 16)),
-              if (p.kids) const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.child_care, size: 16)),
-            ]),
-            subtitle: Text([
-              if (p.id == state.profileId) 'Watching now',
-              if (p.kids) 'Kids (${p.kidsLevel == 'older' ? 'older kids' : 'young kids'})',
-              if (!friend && p.hasFriendKey) 'Signed in with an invite',
-              if (!friend && p.invitePending) 'Invite waiting',
-            ].join('  ·  ')),
-            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-              if (p.id != state.profileId)
-                TextButton(onPressed: () => switchToProfile(context, p), child: const Text('Switch')),
-              PopupMenuButton<String>(
-                tooltip: 'More',
-                onSelected: (v) => _menu(p, v),
-                itemBuilder: (_) => [
-                  if (!friend) const PopupMenuItem(value: 'rename', child: Text('Rename')),
-                  PopupMenuItem(value: 'pin', child: Text(p.hasPin ? 'Change PIN' : 'Add a PIN')),
-                  if (p.hasPin) const PopupMenuItem(value: 'nopin', child: Text('Remove PIN')),
-                  if (friend) ...const <PopupMenuEntry<String>>[] else ...[
-                  if (!p.isMain && state.trackerFeatures.contains('invites'))
-                    PopupMenuItem(value: 'invite', child: Text(p.hasFriendKey ? 'New invite link' : 'Invite link')),
-                  if (!p.isMain && (p.hasFriendKey || p.invitePending))
-                    const PopupMenuItem(value: 'access', child: Text('Remove access')),
-                  if (!friend)
-                  PopupMenuItem(value: 'kids', child: Text(p.kids ? 'Make it a normal profile' : 'Make it a kids profile')),
-                  if (!friend && p.kids)
-                    PopupMenuItem(
-                        value: 'level',
-                        child: Text(p.kidsLevel == 'older' ? 'Kids: young kids only' : 'Kids: allow older kids (PG)')),
-                  if (!p.isMain && p.id != state.profileId) const PopupMenuItem(value: 'delete', child: Text('Delete')),
-                  ],
-                ],
-              ),
-            ]),
-          ),
+        for (final p in state.homeProfiles) _tile(state, p, friend),
         Wrap(spacing: 12, runSpacing: 8, children: [
           if (!friend)
           OutlinedButton.icon(
@@ -337,16 +299,98 @@ class _PeopleSettingsState extends State<PeopleSettings> {
             onPressed: () => showJoinParty(context),
           ),
         ]),
-        if (state.profiles.length > 1)
+        if (state.homeProfiles.length > 1)
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Ask "Who\'s watching?" when the app starts'),
             value: state.askWhoOnStart,
             onChanged: app.setAskWhoOnStart,
           ),
+        if (state.friendProfiles.isNotEmpty) ...[
+          const Divider(height: 40),
+          Text('Friends', style: theme.textTheme.titleLarge),
+          const SizedBox(height: 4),
+          Text('People you invited. They watch from their own devices, so they\'re not in "Who\'s watching?" '
+              'here. Make a new invite link or remove their access from the menu.',
+              style: theme.textTheme.bodyMedium),
+          const SizedBox(height: 4),
+          for (final p in state.friendProfiles) _friendTile(state, p),
+        ],
       ],
     ]);
   }
+
+  Widget _tile(AppState state, Profile p, bool friend) =>
+          ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: CircleAvatar(child: Text(p.initial)),
+        title: Row(children: [
+          Flexible(child: Text(p.name, overflow: TextOverflow.ellipsis)),
+          if (p.hasPin) const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.lock, size: 16)),
+          if (p.kids) const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.child_care, size: 16)),
+        ]),
+        subtitle: Text([
+          if (p.id == state.profileId) 'Watching now',
+          if (p.kids) 'Kids (${p.kidsLevel == 'older' ? 'older kids' : 'young kids'})',
+          if (!friend && p.hasFriendKey) 'Signed in with an invite',
+          if (!friend && p.invitePending) 'Invite waiting',
+        ].join('  ·  ')),
+        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (p.id != state.profileId)
+            TextButton(onPressed: () => switchToProfile(context, p), child: const Text('Switch')),
+          PopupMenuButton<String>(
+            tooltip: 'More',
+            onSelected: (v) => _menu(p, v),
+            itemBuilder: (_) => [
+              if (!friend) const PopupMenuItem(value: 'rename', child: Text('Rename')),
+              PopupMenuItem(value: 'pin', child: Text(p.hasPin ? 'Change PIN' : 'Add a PIN')),
+              if (p.hasPin) const PopupMenuItem(value: 'nopin', child: Text('Remove PIN')),
+              if (friend) ...const <PopupMenuEntry<String>>[] else ...[
+              if (!p.isMain && state.trackerFeatures.contains('invites'))
+                PopupMenuItem(value: 'invite', child: Text(p.hasFriendKey ? 'New invite link' : 'Invite link')),
+              if (!p.isMain && (p.hasFriendKey || p.invitePending))
+                const PopupMenuItem(value: 'access', child: Text('Remove access')),
+              if (!friend)
+              PopupMenuItem(value: 'kids', child: Text(p.kids ? 'Make it a normal profile' : 'Make it a kids profile')),
+              if (!friend && p.kids)
+                PopupMenuItem(
+                    value: 'level',
+                    child: Text(p.kidsLevel == 'older' ? 'Kids: young kids only' : 'Kids: allow older kids (PG)')),
+              if (!p.isMain && p.id != state.profileId) const PopupMenuItem(value: 'delete', child: Text('Delete')),
+              ],
+            ],
+          ),
+        ]),
+      );
+
+  /// A friend's profile: no switching to it here, just their invite and access.
+  Widget _friendTile(AppState state, Profile p) => ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: CircleAvatar(child: Text(p.initial)),
+        title: Text(p.name, overflow: TextOverflow.ellipsis),
+        subtitle: Text(p.hasFriendKey
+            ? 'Signed in with an invite'
+            : p.invitePending
+                ? 'Invite waiting'
+                : 'Not signed in (no invite)'),
+        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+          TextButton(
+            onPressed: () => _menu(p, 'invite'),
+            child: Text(p.hasFriendKey ? 'New link' : 'Invite link'),
+          ),
+          PopupMenuButton<String>(
+            tooltip: 'More',
+            onSelected: (v) => _menu(p, v),
+            itemBuilder: (_) => [
+              if (p.hasFriendKey || p.invitePending)
+                const PopupMenuItem(value: 'access', child: Text('Remove access')),
+              const PopupMenuItem(value: 'rename', child: Text('Rename')),
+              const PopupMenuItem(value: 'home', child: Text('Move to my profiles')),
+              if (p.id != state.profileId) const PopupMenuItem(value: 'delete', child: Text('Delete')),
+            ],
+          ),
+        ]),
+      );
 }
 
 /// Switch profile, and for someone new, ask how to set them up.
@@ -425,7 +469,7 @@ Future<void> showWhoIsWatching(BuildContext context) async {
     builder: (d) => AlertDialog(
       title: const Center(child: Text('Who\'s watching?')),
       content: Wrap(spacing: 24, runSpacing: 16, alignment: WrapAlignment.center, children: [
-        for (final p in app.profiles)
+        for (final p in app.homeProfiles)
           InkWell(
             borderRadius: BorderRadius.circular(12),
             onTap: () => Navigator.pop(d, p),

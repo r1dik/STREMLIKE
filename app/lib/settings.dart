@@ -1202,6 +1202,19 @@ class AppState extends ChangeNotifier {
     return ('$base/join/${r['code']}', DateTime.tryParse('${r['expires_at'] ?? ''}')?.toLocal());
   }
 
+  /// The home's profiles: the ones "Who's watching?" and the profile menu
+  /// offer. Friends' profiles live under Settings › Profiles › Friends.
+  List<Profile> get homeProfiles => isFriendLogin
+      ? profiles
+      : [for (final p in profiles) if (!p.isFriend || p.id == profileId) p];
+
+  List<Profile> get friendProfiles => isFriendLogin ? const [] : [for (final p in profiles) if (p.isFriend) p];
+
+  Future<void> setFriendProfile(Profile p, bool friend) async {
+    await tracker!.setFriend(p.id, friend);
+    await refreshProfiles();
+  }
+
   Future<void> removeFriendAccess(Profile p) async {
     await tracker!.removeFriendAccess(p.id);
     await refreshProfiles();

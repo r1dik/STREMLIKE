@@ -34,6 +34,9 @@ class User(Base):
     # Kids profile: only family-friendly titles. "young" or "older".
     kids: Mapped[bool] = mapped_column(default=False, server_default=false())
     kids_level: Mapped[str] = mapped_column(String(16), default="young", server_default="young")
+    # A friend's profile (made or invited for someone outside the home): kept
+    # out of the owner's "Who's watching?" and listed under Friends instead.
+    friend: Mapped[bool] = mapped_column(default=False, server_default=false())
     # A friend's invite: SHA-256 of the one-time code, and when it runs out.
     invite_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     invite_expires: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

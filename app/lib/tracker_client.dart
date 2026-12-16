@@ -389,6 +389,9 @@ class TrackerClient {
   Future<Map<String, dynamic>> inviteProfile(int id) async =>
       Map<String, dynamic>.from(await _post('/users/$id/invite', {}) as Map);
 
+  /// A friend's profile (out of "Who's watching?") or one of the home's.
+  Future<void> setFriend(int id, bool friend) => _patch('/users/$id', {'friend': friend});
+
   /// Signs out a friend's devices; their profile stays.
   Future<void> removeFriendAccess(int id) => _delete('/users/$id/access');
 

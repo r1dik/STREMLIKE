@@ -23,6 +23,10 @@ class Profile {
   /// An invite for this profile is waiting to be used.
   final bool invitePending;
 
+  /// A friend's profile (someone outside the home): not in "Who's watching?",
+  /// listed under Friends in Settings › Profiles.
+  final bool isFriend;
+
   const Profile({
     required this.id,
     required this.name,
@@ -32,6 +36,7 @@ class Profile {
     this.friendLogin = false,
     this.hasFriendKey = false,
     this.invitePending = false,
+    this.isFriend = false,
   });
 
   /// The first profile; it holds everything from before profiles existed.
@@ -39,7 +44,7 @@ class Profile {
 
   Map<String, dynamic> toJson() => {
         'id': id, 'n': name, 'pin': hasPin, 'kids': kids, 'kl': kidsLevel,
-        'fl': friendLogin, 'fk': hasFriendKey, 'ip': invitePending,
+        'fl': friendLogin, 'fk': hasFriendKey, 'ip': invitePending, 'fr': isFriend,
       };
   factory Profile.fromJson(Map<String, dynamic> j) => Profile(
         id: (j['id'] as num?)?.toInt() ?? 1,
@@ -50,6 +55,7 @@ class Profile {
         friendLogin: (j['fl'] ?? j['is_friend_login']) == true,
         hasFriendKey: (j['fk'] ?? j['has_friend_key']) == true,
         invitePending: (j['ip'] ?? j['invite_pending']) == true,
+        isFriend: (j['fr'] ?? j['is_friend']) == true,
       );
 
   String get initial => name.trim().isEmpty ? '?' : name.trim()[0].toUpperCase();

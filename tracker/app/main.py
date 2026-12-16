@@ -50,6 +50,7 @@ _NEW_COLUMNS = [
     ("users", "kids", "BOOLEAN NOT NULL DEFAULT FALSE"),
     ("users", "kids_level", "VARCHAR(16) NOT NULL DEFAULT 'young'"),
     ("users", "invite_hash", "VARCHAR(64)"),
+    ("users", "friend", "BOOLEAN NOT NULL DEFAULT FALSE"),
     ("users", "invite_expires", "TIMESTAMP WITH TIME ZONE"),
     ("user_history", "duration", "FLOAT"),
     ("user_library", "status", "VARCHAR(16) NOT NULL DEFAULT 'watching'"),
@@ -1870,6 +1871,7 @@ def user_out(u: User) -> dict:
         "kids": bool(u.kids),
         "kids_level": u.kids_level or "young",
         "has_friend_key": bool(u.token_hash),
+        "is_friend": bool(u.friend),
         "invite_pending": bool(u.invite_hash and u.invite_expires and _aware(u.invite_expires) > utcnow()),
     }
 
@@ -1881,6 +1883,8 @@ class UserPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=64)
     kids: bool | None = None
     kids_level: Literal["young", "older"] | None = None
+    # A friend's profile (out of "Who's watching?") or one of the home's.
+    friend: bool | None = None
     # Making a kids profile a normal one again needs the main profile's PIN
     # (when it has one), so kids can't do it themselves.
     main_pin: str | None = Field(default=None, max_length=8)
@@ -1944,6 +1948,8 @@ def update_user(user_id: int, body: UserPatch, me: CurrentUser, db: Session = De
         u.kids = body.kids
     if body.kids_level is not None:
         u.kids_level = body.kids_level
+    if body.friend is not None and u.id != OWNER_ID:
+        u.friend = body.friend
     db.commit()
     return user_out(u)
 
@@ -2026,6 +2032,7 @@ def make_invite(user_id: int, me: CurrentUser, db: Session = Depends(get_db)):
         raise HTTPException(400, "Invites are for other profiles")
     code = _new_code()
     u.invite_hash, u.invite_expires = _code_hash(code), utcnow() + timedelta(days=INVITE_DAYS)
+    u.friend = True
     db.commit()
     return {"code": code, "expires_at": u.invite_expires, "profile": user_out(u)}
 

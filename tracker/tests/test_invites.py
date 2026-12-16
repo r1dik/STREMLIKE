@@ -21,6 +21,8 @@ def test_invite_gives_a_key_for_one_profile():
         joined = c.post("/join", json={"code": code.lower().replace("-", "")}).json()
         key = joined["token"]
         assert joined["profile"]["id"] == pal["id"] and key.startswith("spf_")
+        assert joined["profile"]["is_friend"]  # invited = a friend's profile
+        assert not other["is_friend"]
         assert c.post("/join", json={"code": code}).status_code == 404
 
         friend = {"Authorization": f"Bearer {key}"}
@@ -53,6 +55,8 @@ def test_invite_gives_a_key_for_one_profile():
         assert c.delete(f"/users/{pal['id']}/access", headers=OWNER).status_code == 200
         assert c.get("/me", headers=friend).status_code == 401
         assert any(u["id"] == pal["id"] for u in c.get("/users", headers=OWNER).json())
+        # Moved back to the home's profiles
+        assert not c.patch(f"/users/{pal['id']}", headers=OWNER, json={"friend": False}).json()["is_friend"]
         for u in (pal, other):
             c.delete(f"/users/{u['id']}", headers=OWNER)
 
