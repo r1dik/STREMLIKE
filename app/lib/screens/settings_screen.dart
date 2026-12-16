@@ -136,6 +136,50 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (mounted) setState(() => _testing = false);
   }
 
+  /// A friend's invite link: signs this app in to the profile made for you.
+  Future<void> _joinWithInvite() async {
+    final c = TextEditingController();
+    final link = await showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Join with an invite'),
+        content: SizedBox(
+          width: 480,
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Paste the invite link your friend sent you. Accept their Tailscale share first '
+                'so this device can reach their server.'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: c,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Invite link',
+                hintText: 'http://100.x.x.x:8090/join/ABCD-EFGH-JKMN',
+                border: OutlineInputBorder(),
+              ),
+              onSubmitted: (v) => Navigator.pop(d, v.trim()),
+            ),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(d, c.text.trim()), child: const Text('Join')),
+        ],
+      ),
+    );
+    if (link == null || link.isEmpty || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final name = await app.joinWithInvite(link);
+      _url.text = app.trackerUrl;
+      _token.text = app.trackerToken;
+      messenger.showSnackBar(SnackBar(content: Text('You\'re in. Watching as $name')));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))));
+    }
+    if (mounted) setState(() {});
+  }
+
   Future<void> _addAddon() async {
     final url = _addon.text.trim();
     if (url.isEmpty) return;
@@ -269,8 +313,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
               label: const Text('Set up a TV'),
               onPressed: () => showSendPairing(context),
             ),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.forward_to_inbox_outlined),
+            label: const Text('Join with an invite'),
+            onPressed: _joinWithInvite,
+          ),
         ]),
-        if (state.tracker != null) ...[
+        if (state.isFriendLogin) ...[
+          const SizedBox(height: 8),
+          Row(children: [
+            Icon(Icons.verified_user_outlined, size: 18, color: theme.colorScheme.primary),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text('Signed in with an invite as ${state.activeProfile?.name ?? 'your profile'}. '
+                  'The server\'s owner manages the server and addons.',
+                  style: theme.textTheme.bodyMedium),
+            ),
+          ]),
+        ],
+        if (state.tracker != null && !state.isFriendLogin) ...[
           const SizedBox(height: 8),
           FutureBuilder<Map<String, dynamic>?>(
             future: _backupStatus(state),
@@ -302,7 +363,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             },
           ),
         ],
-        if (state.tracker != null && state.trackerFeatures.contains('update-now')) const ServerUpdateTile(),
+        if (state.tracker != null && !state.isFriendLogin && state.trackerFeatures.contains('update-now'))
+          const ServerUpdateTile(),
         const SizedBox(height: 12),
         TextField(
           controller: _url,

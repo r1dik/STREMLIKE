@@ -259,6 +259,9 @@ Everything Stream Player can do (Windows app, Android phone / Fire TV app, and t
 - Add, rename and delete profiles in Settings → Profiles
 - Every profile uses the main profile's addons: change them on the main profile and the new list reaches every profile and device within seconds (no restart), and the server finds streams for everyone with it. Only the main profile can add, remove or reorder addons (the server ignores other profiles' changes); other profiles see the list read-only. Every addon has a copy button for its manifest link. Each profile keeps its own languages, options and AniList login. Turn it off with `SHARE_ADDONS=0` in the server's .env
 - New profile: copy this device's options (never your AniList or SkipDB logins), or start fresh
+- Invite a friend (Settings → Profiles): makes their profile and a one-time link (7 days). They paste it in Settings → Server → Join with an invite; their app gets its own key that only opens that profile (no API key to share), can't see other profiles or manage the server, and Remove access signs them out without deleting their profile. Opening the link in a browser shows download links
+- TMDB, OMDb and MDBList keys come from the main profile too (read-only on other profiles)
+- Settings that fit one device (volume, quality cap, hardware decoding, frame rate matching, upscaling, library sort) are kept per profile on each device
 - Intro/outro skip times stay shared between everyone
 
 ## Server (tracker)

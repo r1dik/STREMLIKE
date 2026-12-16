@@ -385,6 +385,26 @@ class TrackerClient {
 
   Future<void> deleteProfile(int id) => _delete('/users/$id');
 
+  /// A new one-time invite code for a profile ({code, expires_at, profile}).
+  Future<Map<String, dynamic>> inviteProfile(int id) async =>
+      Map<String, dynamic>.from(await _post('/users/$id/invite', {}) as Map);
+
+  /// Signs out a friend's devices; their profile stays.
+  Future<void> removeFriendAccess(int id) => _delete('/users/$id/access');
+
+  /// Trades an invite code for a friend key ({token, profile}). No login.
+  static Future<Map<String, dynamic>> join(String baseUrl, String code) async {
+    final r = await _http
+        .post(Uri.parse('$baseUrl/join'),
+            headers: {'Content-Type': 'application/json'}, body: jsonEncode({'code': code}))
+        .timeout(const Duration(seconds: 15));
+    if (r.statusCode == 404 && !r.body.contains('detail')) {
+      throw Exception('That server doesn\'t take invites yet. Ask your friend to update it');
+    }
+    if (r.statusCode != 200) throw Exception(_detail(r));
+    return Map<String, dynamic>.from(jsonDecode(r.body) as Map);
+  }
+
   Future<List<Map<String, dynamic>>> library() async =>
       List<Map<String, dynamic>>.from(await _get('/library') as List? ?? []);
 

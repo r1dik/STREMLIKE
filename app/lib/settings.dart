@@ -218,7 +218,6 @@ class AppState extends ChangeNotifier {
     omdbKey = p.getString('omdbKey') ?? '';
     mdblistKey = p.getString('mdblistKey') ?? '';
     posterRatings = p.getBool('posterRatings') ?? true;
-    librarySort = p.getString('librarySort') ?? 'added';
     trackerUrl = p.getString(_kTrackerUrl) ?? '';
     trackerToken = p.getString(_kTrackerToken) ?? '';
     addonUrls = List<String>.from(
@@ -227,9 +226,6 @@ class AppState extends ChangeNotifier {
     seekBarColor = p.getInt('seekBarColor') ?? seekBarColors.first;
     skipFiller = p.getBool('skipFiller') ?? false;
     stillWatchingAfter = p.getInt('stillWatchingAfter') ?? 2;
-    upscaleWhen = p.getString('upscaleWhen') ?? 'anime';
-    upscaleMode = p.getString('upscaleMode') ?? 'A';
-    matchFrameRate = p.getBool('matchFrameRate') ?? true;
     torboxKey = p.getString('torboxKey') ?? '';
     realdebridKey = p.getString('realdebridKey') ?? '';
     try {
@@ -251,8 +247,6 @@ class AppState extends ChangeNotifier {
     audioLang = p.getString(_kAudioLang) ?? '';
     subtitleLang = p.getString(_kSubLang) ?? '';
     autoPlayBest = p.getBool(_kAutoPlay) ?? true;
-    volume = p.getDouble(_kVolume) ?? 70;
-    hardwareDecoding = p.getBool('hardwareDecoding') ?? true;
     badReleases = (p.getStringList('badReleases') ?? const []).toSet();
     normalizeAudio = p.getBool(_kNormalize) ?? false;
     subsOnlyForeign = p.getBool('subsOnlyForeign') ?? true;
@@ -269,7 +263,7 @@ class AppState extends ChangeNotifier {
       final r = jsonDecode(p.getString(_kReleases) ?? '{}') as Map<String, dynamic>;
       releases = r.map((k, v) => MapEntry(k, ReleaseMemory.fromJson(v as Map<String, dynamic>)));
     } catch (_) {}
-    maxHeight = p.getInt(_kMaxHeight) ?? 0;
+    _loadProfileDeviceSettings(p);
     avoidDvOnly = p.getBool(_kAvoidDv) ?? true;
     skipUncached = p.getBool(_kSkipUncached) ?? true;
   }
@@ -386,10 +380,49 @@ class AppState extends ChangeNotifier {
         subtitleLang: subtitleLang,
       );
 
+  // ---------------- Per-profile settings kept on this device ----------------
+  // These fit one device (a TV and a laptop want different ones), so they
+  // don't sync, but each profile has its own. A profile that never changed
+  // one starts from what this device used before.
+
+  static const _profileDeviceKeys = [
+    _kVolume, _kMaxHeight, 'hardwareDecoding', 'matchFrameRate', 'upscaleMode', 'upscaleWhen', 'librarySort',
+  ];
+
+  String _pk(String key) => '$key@p$profileId';
+
+  Object? _profileValue(SharedPreferences p, String key) => p.get(_pk(key)) ?? p.get(key);
+
+  void _loadProfileDeviceSettings(SharedPreferences p) {
+    T? v<T>(String k) => _profileValue(p, k) is T ? _profileValue(p, k) as T : null;
+    volume = v<double>(_kVolume) ?? 70;
+    maxHeight = v<int>(_kMaxHeight) ?? 0;
+    hardwareDecoding = v<bool>('hardwareDecoding') ?? true;
+    matchFrameRate = v<bool>('matchFrameRate') ?? true;
+    upscaleMode = v<String>('upscaleMode') ?? 'A';
+    upscaleWhen = v<String>('upscaleWhen') ?? 'anime';
+    librarySort = v<String>('librarySort') ?? 'added';
+  }
+
+  Future<void> _saveForProfile(String key, Object value) async {
+    assert(_profileDeviceKeys.contains(key));
+    final p = await SharedPreferences.getInstance();
+    switch (value) {
+      case final bool b:
+        await p.setBool(_pk(key), b);
+      case final int i:
+        await p.setInt(_pk(key), i);
+      case final double d:
+        await p.setDouble(_pk(key), d);
+      default:
+        await p.setString(_pk(key), '$value');
+    }
+  }
+
   Future<void> setStreamPrefs({bool? autoPlay, int? maxH, bool? avoidDv, bool? skipUnc}) async {
     final p = await SharedPreferences.getInstance();
     if (autoPlay != null) await p.setBool(_kAutoPlay, autoPlayBest = autoPlay);
-    if (maxH != null) await p.setInt(_kMaxHeight, maxHeight = maxH);
+    if (maxH != null) await _saveForProfile(_kMaxHeight, maxHeight = maxH);
     if (avoidDv != null) await p.setBool(_kAvoidDv, avoidDvOnly = avoidDv);
     if (skipUnc != null) await p.setBool(_kSkipUncached, skipUncached = skipUnc);
     notifyListeners();
@@ -398,7 +431,7 @@ class AppState extends ChangeNotifier {
   /// Saved quietly (no rebuild) since it changes while dragging the slider.
   Future<void> saveVolume(double v) async {
     volume = v;
-    (await SharedPreferences.getInstance()).setDouble(_kVolume, v);
+    await _saveForProfile(_kVolume, v);
   }
 
   Future<void> setNormalizeAudio(bool v) async {
@@ -633,6 +666,10 @@ class AppState extends ChangeNotifier {
   bool get addonsFromMainProfile =>
       trackerFeatures.contains('shared-addons') && profileId != 1 && tracker != null;
 
+  /// TMDB, OMDb and MDBList keys also come from the main profile.
+  bool get keysFromMainProfile =>
+      trackerFeatures.contains('shared-keys') && profileId != 1 && tracker != null;
+
   /// [replace]: also clear synced settings the other profile doesn't have
   /// (so one person's AniList login or addons never carry over to another).
   Future<void> applyRemoteSettings(Map<String, dynamic> data, [String? remoteAt, bool replace = false]) async {
@@ -855,7 +892,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> setLibrarySort(String v) async {
     librarySort = v;
-    (await SharedPreferences.getInstance()).setString('librarySort', v);
+    await _saveForProfile('librarySort', v);
     super.notifyListeners();
   }
 
@@ -933,7 +970,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> setHardwareDecoding(bool v) async {
     hardwareDecoding = v;
-    (await SharedPreferences.getInstance()).setBool('hardwareDecoding', v);
+    await _saveForProfile('hardwareDecoding', v);
     notifyListeners();
   }
 
@@ -995,14 +1032,13 @@ class AppState extends ChangeNotifier {
   String upscaleMode = 'A';
 
   Future<void> setUpscale({String? when, String? mode}) async {
-    final p = await SharedPreferences.getInstance();
     if (when != null) {
       upscaleWhen = when;
-      p.setString('upscaleWhen', when);
+      await _saveForProfile('upscaleWhen', when);
     }
     if (mode != null) {
       upscaleMode = mode;
-      p.setString('upscaleMode', mode);
+      await _saveForProfile('upscaleMode', mode);
     }
     notifyListeners();
   }
@@ -1014,7 +1050,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> setMatchFrameRate(bool v) async {
     matchFrameRate = v;
-    (await SharedPreferences.getInstance()).setBool('matchFrameRate', v);
+    await _saveForProfile('matchFrameRate', v);
     notifyListeners();
   }
 
@@ -1122,6 +1158,55 @@ class AppState extends ChangeNotifier {
     super.notifyListeners();
   }
 
+  /// This device joined someone else's server with an invite: it only sees
+  /// its own profile and can't manage the server.
+  bool get isFriendLogin => trackerToken.startsWith('spf_');
+
+  /// Joins a friend's server from an invite link (http://host:port/join/CODE),
+  /// or a bare code for the server already entered. Returns the profile name.
+  Future<String> joinWithInvite(String invite) async {
+    var text = invite.trim();
+    String base;
+    String code;
+    final m = RegExp(r'^(?:(https?)://)?([^/\s]+)/join/([A-Za-z0-9-]{6,40})/?$').firstMatch(text);
+    if (m != null) {
+      base = '${m.group(1) ?? 'http'}://${m.group(2)}';
+      code = m.group(3)!;
+    } else if (RegExp(r'^[A-Za-z0-9-]{6,40}$').hasMatch(text) && trackerUrl.isNotEmpty) {
+      base = trackerUrl;
+      code = text;
+    } else {
+      throw Exception('Paste the whole invite link, like http://100.x.x.x:8090/join/ABCD-EFGH-JKMN');
+    }
+    final r = await TrackerClient.join(base, code);
+    final profile = Profile.fromJson(Map<String, dynamic>.from(r['profile'] as Map));
+    final prefs = await SharedPreferences.getInstance();
+    profileId = profile.id;
+    await prefs.setInt('profileId', profileId);
+    _loadProfileDeviceSettings(prefs);
+    await prefs.remove(_kSyncAt);
+    await prefs.remove(_kSyncData);
+    _lastPushed = null;
+    profiles = [profile];
+    await saveTracker(base, '${r['token']}');
+    await reloadAddons();
+    return profile.name;
+  }
+
+  /// A new invite link for [p] to send to a friend, and when it runs out.
+  /// [address] overrides the server address in the link.
+  Future<(String, DateTime?)> inviteLink(Profile p, {String? address}) async {
+    final r = await tracker!.inviteProfile(p.id);
+    await refreshProfiles();
+    final base = (address ?? trackerUrl).trim().replaceFirst(RegExp(r'/+$'), '');
+    return ('$base/join/${r['code']}', DateTime.tryParse('${r['expires_at'] ?? ''}')?.toLocal());
+  }
+
+  Future<void> removeFriendAccess(Profile p) async {
+    await tracker!.removeFriendAccess(p.id);
+    await refreshProfiles();
+  }
+
   Future<Profile> addProfile(String name) async {
     final u = await tracker!.createProfile(name);
     await refreshProfiles();
@@ -1151,6 +1236,7 @@ class AppState extends ChangeNotifier {
     profileId = p.id;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt('profileId', profileId);
+    _loadProfileDeviceSettings(prefs);
     await prefs.remove(_kSyncAt);
     await prefs.remove(_kSyncData);
     _lastPushed = null;

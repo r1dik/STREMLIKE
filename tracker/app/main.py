@@ -49,6 +49,8 @@ _NEW_COLUMNS = [
     ("users", "pin_hash", "VARCHAR(160)"),
     ("users", "kids", "BOOLEAN NOT NULL DEFAULT FALSE"),
     ("users", "kids_level", "VARCHAR(16) NOT NULL DEFAULT 'young'"),
+    ("users", "invite_hash", "VARCHAR(64)"),
+    ("users", "invite_expires", "TIMESTAMP WITH TIME ZONE"),
     ("user_history", "duration", "FLOAT"),
     ("user_library", "status", "VARCHAR(16) NOT NULL DEFAULT 'watching'"),
     ("user_library", "completed_at", "TIMESTAMP WITH TIME ZONE"),
@@ -193,21 +195,42 @@ def profile_key(user: User) -> str:
 _wrong_pins: dict[int, list[float]] = {}
 
 
+FRIEND_PREFIX = "spf_"
+
+
+def _sha(text_: str) -> str:
+    return hashlib.sha256(text_.encode()).hexdigest()
+
+
+def _login(creds: HTTPAuthorizationCredentials | None, db: Session) -> int | None:
+    """Checks the login. None: the server's own key (any profile). A profile
+    id: a friend key, which only ever opens that one profile."""
+    token = creds.credentials if creds else ""
+    if token and secrets.compare_digest(token, API_TOKEN):
+        return None
+    if token.startswith(FRIEND_PREFIX) and len(token) < 200:
+        uid = db.scalars(select(User.id).where(User.token_hash == _sha(token))).first()
+        if uid is not None and uid != OWNER_ID:
+            return uid
+    raise HTTPException(status_code=401, detail="Invalid or missing token")
+
+
 def current_user(
     creds: HTTPAuthorizationCredentials | None = Security(bearer),
     x_profile: Annotated[int | None, Header()] = None,
     x_profile_key: Annotated[str | None, Header()] = None,
     db: Session = Depends(get_db),
 ) -> User:
-    """Which profile is calling. There's one login (API_TOKEN); the
-    X-Profile header picks the profile (the main profile if left out)."""
-    if creds is None or not secrets.compare_digest(creds.credentials, API_TOKEN):
-        raise HTTPException(status_code=401, detail="Invalid or missing token")
-    user = db.get(User, x_profile or OWNER_ID)
+    """Which profile is calling. The server's key can use any profile (the
+    X-Profile header picks it; the main profile if left out). A friend key
+    always gets its own profile."""
+    friend = _login(creds, db)
+    user = db.get(User, friend if friend is not None else (x_profile or OWNER_ID))
     if user is None:
         raise HTTPException(status_code=404, detail="That profile was removed")
     if user.pin_hash and not (x_profile_key and secrets.compare_digest(x_profile_key, profile_key(user))):
         raise HTTPException(status_code=423, detail="This profile is locked with a PIN")
+    user.is_friend = friend is not None  # not stored: who logged in, for this request
     now = utcnow()
     last = user.last_seen
     if last is not None and last.tzinfo is None:
@@ -222,13 +245,29 @@ def current_user(
 
 def login_only(
     creds: HTTPAuthorizationCredentials | None = Security(bearer),
-) -> None:
-    """Just the API key, no profile (for picking a profile / unlocking)."""
-    if creds is None or not secrets.compare_digest(creds.credentials, API_TOKEN):
-        raise HTTPException(status_code=401, detail="Invalid or missing token")
+    db: Session = Depends(get_db),
+) -> int | None:
+    """Just the login, no profile (for picking a profile / unlocking).
+    Returns the friend's profile id for a friend key, else None."""
+    friend = _login(creds, db)
+    db.commit()
+    return friend
 
 
-LoginOnly = Annotated[None, Depends(login_only)]
+def owner_login(friend: Annotated[int | None, Depends(login_only)]) -> None:
+    """Server-wide things (updating the server, problem reports, other
+    profiles) need the server's own key, not a friend key."""
+    if friend is not None:
+        raise HTTPException(status_code=403, detail="Only the server's owner can do that")
+
+
+LoginOnly = Annotated[int | None, Depends(login_only)]
+OwnerLogin = Annotated[None, Depends(owner_login)]
+
+
+def not_friend(user: User) -> None:
+    if getattr(user, "is_friend", False):
+        raise HTTPException(status_code=403, detail="Only the server's owner can do that")
 
 
 CurrentUser = Annotated[User, Depends(current_user)]
@@ -355,9 +394,9 @@ def find_progress(db: Session, uid: int, video_id: str) -> Progress | None:
 
 @app.get("/health")
 def health():
-    features = ["profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings", "update-now", "browse", "server-search", "filler", "debrid", "reports", "because", "trailers", "airing", "settings-merge"]
+    features = ["profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings", "update-now", "browse", "server-search", "filler", "debrid", "reports", "because", "trailers", "airing", "settings-merge", "invites"]
     if SHARE_ADDONS:
-        features.append("shared-addons")
+        features += ["shared-addons", "shared-keys"]
     if GITHUB_TOKEN:
         features.append("updates")
     return {"ok": True, "features": features}
@@ -570,7 +609,7 @@ def send_report(body: ReportIn, user: CurrentUser, db: Session = Depends(get_db)
 
 
 @app.get("/reports")
-def list_reports(_: LoginOnly, db: Session = Depends(get_db)):
+def list_reports(_: OwnerLogin, db: Session = Depends(get_db)):
     rows = db.scalars(select(ProblemReport).order_by(ProblemReport.id.desc())).all()
     return [
         {"id": r.id, "created_at": r.created_at.isoformat(), "device": r.device,
@@ -593,7 +632,7 @@ def _report_text(r: ProblemReport) -> str:
 
 
 @app.get("/reports/{report_id}")
-def get_report(report_id: int, _: LoginOnly, db: Session = Depends(get_db)):
+def get_report(report_id: int, _: OwnerLogin, db: Session = Depends(get_db)):
     r = db.get(ProblemReport, report_id)
     if r is None:
         raise HTTPException(404, "No such report")
@@ -604,7 +643,7 @@ def get_report(report_id: int, _: LoginOnly, db: Session = Depends(get_db)):
 
 
 @app.delete("/reports/{report_id}")
-def delete_report(report_id: int, _: LoginOnly, db: Session = Depends(get_db)):
+def delete_report(report_id: int, _: OwnerLogin, db: Session = Depends(get_db)):
     db.execute(delete(ProblemReport).where(ProblemReport.id == report_id))
     db.commit()
     return {"ok": True}
@@ -876,11 +915,12 @@ def find_settings(db: Session, uid: int, name: str) -> SyncedSettings | None:
     ).first()
 
 
-# Every profile uses the main profile's addon list (SHARE_ADDONS=0 in .env
-# gives each profile its own again). Other per-profile things (AniList,
-# languages, history) stay separate.
+# Every profile uses the main profile's addon list and service keys (TMDB,
+# OMDb, MDBList, skip list); SHARE_ADDONS=0 in .env gives each profile its
+# own again. Other per-profile things (AniList, debrid, languages, history)
+# stay separate.
 SHARE_ADDONS = os.environ.get("SHARE_ADDONS", "1") != "0"
-SHARED_KEYS = ("addonUrls",)
+SHARED_KEYS = ("addonUrls", "tmdbKey", "omdbKey", "mdblistKey", "skipdbKey")
 # A settings row on the main profile that remembers its addon list and when
 # it last changed, so other profiles' devices can tell they need it.
 _SHARED_MARK = "shared-addons"
@@ -1534,13 +1574,13 @@ def _update_state() -> dict:
 
 
 @app.get("/server/update")
-def update_status(_: LoginOnly):
+def update_status(_: OwnerLogin):
     """Where "Update now" is up to, and whether the server can do it."""
     return _update_state()
 
 
 @app.post("/server/update")
-def update_now(_: LoginOnly):
+def update_now(_: OwnerLogin):
     """Ask the server to check GitHub and install a new version now."""
     st = _update_state()
     if not st["helper"]:
@@ -1568,7 +1608,7 @@ def root():
 
 
 @app.get("/server-info")
-def server_info(_: LoginOnly):
+def server_info(_: OwnerLogin):
     """Details devices keep so they can wake this computer when it's asleep."""
     return {
         "mac": os.environ.get("SERVER_MAC", "").strip(),
@@ -1829,6 +1869,8 @@ def user_out(u: User) -> dict:
         "has_pin": bool(u.pin_hash),
         "kids": bool(u.kids),
         "kids_level": u.kids_level or "young",
+        "has_friend_key": bool(u.token_hash),
+        "invite_pending": bool(u.invite_hash and u.invite_expires and _aware(u.invite_expires) > utcnow()),
     }
 
 
@@ -1867,14 +1909,18 @@ def rename_me(body: UserIn, user: CurrentUser, db: Session = Depends(get_db)):
 
 
 @app.get("/users")
-def list_users(_: LoginOnly, db: Session = Depends(get_db)):
-    """All profiles."""
+def list_users(friend: LoginOnly, db: Session = Depends(get_db)):
+    """All profiles (a friend key sees only its own)."""
+    if friend is not None:
+        u = db.get(User, friend)
+        return [{**user_out(u), "is_friend_login": True}] if u else []
     return [user_out(u) for u in db.scalars(select(User).order_by(User.id))]
 
 
 @app.post("/users")
-def create_user(body: UserIn, _: CurrentUser, db: Session = Depends(get_db)):
+def create_user(body: UserIn, me: CurrentUser, db: Session = Depends(get_db)):
     """Add a profile."""
+    not_friend(me)
     u = User(name=body.name.strip())
     db.add(u)
     db.commit()
@@ -1882,8 +1928,9 @@ def create_user(body: UserIn, _: CurrentUser, db: Session = Depends(get_db)):
 
 
 @app.patch("/users/{user_id}")
-def update_user(user_id: int, body: UserPatch, _: CurrentUser, db: Session = Depends(get_db)):
+def update_user(user_id: int, body: UserPatch, me: CurrentUser, db: Session = Depends(get_db)):
     """Rename a profile, or make it a kids profile (or not)."""
+    not_friend(me)
     u = db.get(User, user_id)
     if not u:
         raise HTTPException(404, "No such person")
@@ -1909,9 +1956,11 @@ def _too_many_wrong(user_id: int) -> bool:
 
 
 @app.put("/users/{user_id}/pin")
-def set_pin(user_id: int, body: PinIn, _: LoginOnly, db: Session = Depends(get_db)):
+def set_pin(user_id: int, body: PinIn, friend: LoginOnly, db: Session = Depends(get_db)):
     """Set, change or remove a profile's PIN (changing or removing needs the
     current one)."""
+    if friend is not None and friend != user_id:
+        raise HTTPException(403, "Only the server's owner can do that")
     u = db.get(User, user_id)
     if not u:
         raise HTTPException(404, "No such person")
@@ -1930,8 +1979,10 @@ def set_pin(user_id: int, body: PinIn, _: LoginOnly, db: Session = Depends(get_d
 
 
 @app.post("/users/{user_id}/unlock")
-def unlock(user_id: int, body: UnlockIn, _: LoginOnly, db: Session = Depends(get_db)):
+def unlock(user_id: int, body: UnlockIn, friend: LoginOnly, db: Session = Depends(get_db)):
     """Check a profile's PIN; returns the key this device sends from now on."""
+    if friend is not None and friend != user_id:
+        raise HTTPException(403, "Only the server's owner can do that")
     u = db.get(User, user_id)
     if not u:
         raise HTTPException(404, "No such person")
@@ -1946,9 +1997,102 @@ def unlock(user_id: int, body: UnlockIn, _: LoginOnly, db: Session = Depends(get
     return {"key": profile_key(u)}
 
 
+# ---------- inviting friends ----------
+# The owner makes an invite for a profile; the friend's app trades the code
+# (once, within a week) for a friend key that only opens that profile.
+
+_INVITE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I/L
+INVITE_DAYS = 7
+_bad_joins: list[float] = []
+
+
+def _new_code() -> str:
+    raw = "".join(secrets.choice(_INVITE_ALPHABET) for _ in range(12))
+    return f"{raw[:4]}-{raw[4:8]}-{raw[8:]}"
+
+
+def _code_hash(code: str) -> str:
+    return _sha("invite:" + re.sub(r"[^A-Z0-9]", "", code.upper()))
+
+
+@app.post("/users/{user_id}/invite")
+def make_invite(user_id: int, me: CurrentUser, db: Session = Depends(get_db)):
+    """A new one-time invite code for a profile (replaces an unused one)."""
+    not_friend(me)
+    u = db.get(User, user_id)
+    if not u:
+        raise HTTPException(404, "No such person")
+    if u.id == OWNER_ID:
+        raise HTTPException(400, "Invites are for other profiles")
+    code = _new_code()
+    u.invite_hash, u.invite_expires = _code_hash(code), utcnow() + timedelta(days=INVITE_DAYS)
+    db.commit()
+    return {"code": code, "expires_at": u.invite_expires, "profile": user_out(u)}
+
+
+@app.delete("/users/{user_id}/access")
+def remove_access(user_id: int, me: CurrentUser, db: Session = Depends(get_db)):
+    """Signs out a friend's devices and cancels any unused invite. Their
+    profile, history and settings stay."""
+    not_friend(me)
+    u = db.get(User, user_id)
+    if not u:
+        raise HTTPException(404, "No such person")
+    u.token_hash = u.invite_hash = u.invite_expires = None
+    db.commit()
+    return user_out(u)
+
+
+class JoinIn(BaseModel):
+    code: Annotated[str, StringConstraints(min_length=6, max_length=40)]
+
+
+@app.post("/join")
+def join(body: JoinIn, db: Session = Depends(get_db)):
+    """Trade an invite code for a friend key (no login needed: the code is it)."""
+    now = time.monotonic()
+    _bad_joins[:] = [t for t in _bad_joins if now - t < 600]
+    if len(_bad_joins) >= 20:
+        raise HTTPException(429, "Too many wrong codes. Try again in a few minutes")
+    u = db.scalars(select(User).where(User.invite_hash == _code_hash(body.code))).first()
+    if u is None or u.id == OWNER_ID or not u.invite_expires or _aware(u.invite_expires) <= utcnow():
+        _bad_joins.append(now)
+        raise HTTPException(404, "That invite doesn't work: it was already used, ran out, or was typed wrong. "
+                                 "Ask for a new one")
+    key = FRIEND_PREFIX + secrets.token_urlsafe(32)
+    u.token_hash, u.invite_hash, u.invite_expires = _sha(key), None, None
+    db.commit()
+    return {"token": key, "profile": user_out(u)}
+
+
+_JOIN_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Join Stream Player</title>
+<style>body{margin:0;background:#16131C;color:#F3E9D2;font:17px/1.55 system-ui,sans-serif}
+main{max-width:620px;margin:0 auto;padding:48px 24px}h1{font-size:34px;margin:0 0 8px}
+p{color:#D8CEB8}ol{padding-left:22px}li{margin:10px 0}a{color:#F2B33D}
+code{display:block;margin:18px 0;padding:16px;border:1.5px solid #4A4257;border-radius:12px;
+background:#201B28;font-size:16px;word-break:break-all;user-select:all}</style></head><body><main>
+<h1>You're invited</h1><p>Someone shared their Stream Player server with you.</p><ol>
+<li>Download Stream Player for
+<a href="https://github.com/r1dik/STREMLIKE/releases/download/latest/StreamPlayer-Windows.zip">Windows</a>
+or <a href="https://github.com/r1dik/STREMLIKE/releases/download/latest/StreamPlayer-Android.apk">Android / Fire TV</a>.</li>
+<li>Open it, go to <b>Settings &rsaquo; Server</b> and choose <b>Join with an invite</b>.</li>
+<li>Paste this invite link. It works once, for 7 days.</li></ol>
+<code>__LINK__</code></main></body></html>"""
+
+
+@app.get("/join/{code}", include_in_schema=False, response_class=HTMLResponse)
+def join_page(code: str, request: Request):
+    """What a friend sees if they open the invite link in a browser."""
+    safe = re.sub(r"[^A-Za-z0-9-]", "", code)[:40]
+    link = f"{str(request.base_url).rstrip('/')}/join/{safe}"
+    return HTMLResponse(_JOIN_PAGE.replace("__LINK__", link))
+
+
 @app.delete("/users/{user_id}")
-def delete_user(user_id: int, _: CurrentUser, db: Session = Depends(get_db)):
+def delete_user(user_id: int, me: CurrentUser, db: Session = Depends(get_db)):
     """Remove someone's login and all their history, library and settings."""
+    not_friend(me)
     if user_id == OWNER_ID:
         raise HTTPException(400, "The main profile can't be removed")
     for model in (Progress, LibraryItem, HistoryItem, SyncedSettings):

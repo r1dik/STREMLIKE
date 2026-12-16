@@ -97,12 +97,18 @@ A friend away from your home can use your server with their own profile:
    **Machines** → the server's **⋯** → **Share**, and send them the invite link.
    They install Tailscale, sign in with any account and accept it. They see that
    one machine, nothing else on your network.
-2. **Make them a profile** (Settings → Profiles). Putting a PIN on yours keeps
-   them out of it.
-3. On their device they install the app, enter the same server address and API
-   key, and pick their profile. When it asks, choose **start fresh** (not "Copy
-   this device") and add **their own** AIOStreams link with their own debrid:
-   streaming from one debrid account in two homes can get it banned.
+2. **Send them an invite:** Settings → Profiles → **Invite a friend**. Type their
+   name and copy the link it shows (check it uses the server's Tailscale address,
+   `http://100.x.x.x:8090/...`). It makes them a profile and works once, for 7 days.
+3. On their device they install the app (opening the link in a browser shows the
+   download links), go to Settings → Server → **Join with an invite** and paste
+   the link. Their app is signed in to only their profile: they can't see or open
+   other profiles, change addons or manage the server. No API key to send.
+
+Every profile uses your addons, server settings and TMDB / ratings keys; everything
+else (languages, subtitles, playback options, library, history, AniList, debrid)
+is their own. To cut someone off, use **Remove access** on their profile (their
+history stays) or remove their Tailscale share.
 
 Video goes straight from their debrid to their device; your server only sends
 lists, progress and settings, so it barely uses your internet. Each person's

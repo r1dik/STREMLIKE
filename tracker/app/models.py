@@ -16,8 +16,9 @@ OWNER_ID = 1  # the server owner: the API_TOKEN in .env logs in as this user
 class User(Base):
     """A person with their own login, history, library and settings.
 
-    User 1 is the owner (logs in with API_TOKEN from .env). Everyone else
-    has a token the owner creates for them; only its SHA-256 is stored.
+    User 1 is the owner (logs in with API_TOKEN from .env). Other profiles are
+    used with that same login, or with a friend key (token_hash: its SHA-256)
+    that only ever opens that one profile.
     """
 
     __tablename__ = "users"
@@ -33,6 +34,9 @@ class User(Base):
     # Kids profile: only family-friendly titles. "young" or "older".
     kids: Mapped[bool] = mapped_column(default=False, server_default=false())
     kids_level: Mapped[str] = mapped_column(String(16), default="young", server_default="young")
+    # A friend's invite: SHA-256 of the one-time code, and when it runs out.
+    invite_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    invite_expires: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Progress(Base):

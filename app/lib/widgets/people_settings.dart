@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../party.dart';
@@ -70,6 +71,86 @@ class _PeopleSettingsState extends State<PeopleSettings> {
     }
   }
 
+  /// A friend who isn't in your home: a profile of their own and a link
+  /// that signs their app in to just that profile.
+  Future<void> _inviteFriend() async {
+    final name = await _askName('Invite a friend');
+    if (name == null || name.isEmpty) return;
+    try {
+      final p = await app.addProfile(name);
+      if (mounted) await _showInvite(p);
+    } catch (e) {
+      _snack('Couldn\'t invite: ${'$e'.replaceFirst('Exception: ', '')}');
+    }
+  }
+
+  Future<void> _showInvite(Profile p) async {
+    final address = app.trackerUrl;
+    // A home-only address (192.168..., 10...) won't work for a friend
+    // elsewhere: suggest the server's Tailscale address instead.
+    final local = RegExp(r'://(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.|localhost)').hasMatch(address);
+    String link;
+    DateTime? until;
+    try {
+      (link, until) = await app.inviteLink(p);
+    } catch (e) {
+      _snack('Couldn\'t make an invite: ${'$e'.replaceFirst('Exception: ', '')}');
+      return;
+    }
+    if (!mounted) return;
+    final addr = TextEditingController(text: address);
+    final code = link.substring(link.lastIndexOf('/join/') + 6);
+    await showDialog<void>(
+      context: context,
+      builder: (d) => StatefulBuilder(builder: (d, set) {
+        final shown = '${addr.text.trim().replaceFirst(RegExp(r'/+$'), '')}/join/$code';
+        return AlertDialog(
+          title: Text('Invite for ${p.name}'),
+          content: SizedBox(
+            width: 520,
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Send this link to your friend. In Stream Player they choose Settings › Server › '
+                  'Join with an invite and paste it. It signs their app in to only this profile, works once, '
+                  'and runs out in 7 days.'),
+              const SizedBox(height: 16),
+              SelectableText(shown, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 16),
+              TextField(
+                controller: addr,
+                onChanged: (_) => set(() {}),
+                decoration: InputDecoration(
+                  labelText: 'Server address in the link',
+                  helperText: local
+                      ? 'This is a home-only address. For a friend elsewhere use the server\'s Tailscale '
+                          'address, like http://100.x.x.x:8090'
+                      : 'The address your friend reaches your server on (Tailscale)',
+                  helperMaxLines: 3,
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+              if (until != null) ...[
+                const SizedBox(height: 12),
+                Text('Works until ${until.month}/${until.day}. They also need your Tailscale share '
+                    'to reach the server.', style: Theme.of(d).textTheme.bodySmall),
+              ],
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d), child: const Text('Done')),
+            FilledButton.icon(
+              icon: const Icon(Icons.copy),
+              label: const Text('Copy link'),
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: shown));
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Invite link copied')));
+              },
+            ),
+          ],
+        );
+      }),
+    );
+  }
+
   Future<void> _rename(Profile p) async {
     final n = await _askName('Rename', initial: p.name);
     if (n == null || n.isEmpty) return;
@@ -108,6 +189,25 @@ class _PeopleSettingsState extends State<PeopleSettings> {
           await _rename(p);
         case 'delete':
           await _delete(p);
+        case 'invite':
+          await _showInvite(p);
+        case 'access':
+          final ok = await showDialog<bool>(
+            context: context,
+            builder: (d) => AlertDialog(
+              title: Text('Remove ${p.name}\'s access?'),
+              content: const Text('Their devices are signed out of your server and any unused invite stops '
+                  'working. Their profile, history and settings stay, so you can invite them again later.'),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
+                FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Remove access')),
+              ],
+            ),
+          );
+          if (ok == true) {
+            await app.removeFriendAccess(p);
+            _snack('${p.name} can no longer sign in');
+          }
         case 'pin':
           String? current;
           if (p.hasPin) {
@@ -150,8 +250,15 @@ class _PeopleSettingsState extends State<PeopleSettings> {
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final theme = Theme.of(context);
+    final friend = state.isFriendLogin;
 
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (friend) ...[
+        Text('You joined this server with an invite, so you only see your own profile. '
+            'The server\'s owner sets the addons and server settings.',
+            style: theme.textTheme.bodyMedium),
+        const SizedBox(height: 8),
+      ],
       Text('Everyone gets their own history, Continue Watching, library and settings. '
           'Profiles are saved on your server, so they show up on every device.',
           style: theme.textTheme.bodyMedium),
@@ -181,6 +288,8 @@ class _PeopleSettingsState extends State<PeopleSettings> {
             subtitle: Text([
               if (p.id == state.profileId) 'Watching now',
               if (p.kids) 'Kids (${p.kidsLevel == 'older' ? 'older kids' : 'young kids'})',
+              if (!friend && p.hasFriendKey) 'Signed in with an invite',
+              if (!friend && p.invitePending) 'Invite waiting',
             ].join('  ·  ')),
             trailing: Row(mainAxisSize: MainAxisSize.min, children: [
               if (p.id != state.profileId)
@@ -189,25 +298,39 @@ class _PeopleSettingsState extends State<PeopleSettings> {
                 tooltip: 'More',
                 onSelected: (v) => _menu(p, v),
                 itemBuilder: (_) => [
-                  const PopupMenuItem(value: 'rename', child: Text('Rename')),
+                  if (!friend) const PopupMenuItem(value: 'rename', child: Text('Rename')),
                   PopupMenuItem(value: 'pin', child: Text(p.hasPin ? 'Change PIN' : 'Add a PIN')),
                   if (p.hasPin) const PopupMenuItem(value: 'nopin', child: Text('Remove PIN')),
+                  if (friend) ...const <PopupMenuEntry<String>>[] else ...[
+                  if (!p.isMain && state.trackerFeatures.contains('invites'))
+                    PopupMenuItem(value: 'invite', child: Text(p.hasFriendKey ? 'New invite link' : 'Invite link')),
+                  if (!p.isMain && (p.hasFriendKey || p.invitePending))
+                    const PopupMenuItem(value: 'access', child: Text('Remove access')),
+                  if (!friend)
                   PopupMenuItem(value: 'kids', child: Text(p.kids ? 'Make it a normal profile' : 'Make it a kids profile')),
-                  if (p.kids)
+                  if (!friend && p.kids)
                     PopupMenuItem(
                         value: 'level',
                         child: Text(p.kidsLevel == 'older' ? 'Kids: young kids only' : 'Kids: allow older kids (PG)')),
                   if (!p.isMain && p.id != state.profileId) const PopupMenuItem(value: 'delete', child: Text('Delete')),
+                  ],
                 ],
               ),
             ]),
           ),
         Wrap(spacing: 12, runSpacing: 8, children: [
+          if (!friend)
           OutlinedButton.icon(
             icon: const Icon(Icons.person_add_alt),
             label: const Text('Add profile'),
             onPressed: _add,
           ),
+          if (!friend && state.trackerFeatures.contains('invites'))
+            FilledButton.tonalIcon(
+              icon: const Icon(Icons.forward_to_inbox_outlined),
+              label: const Text('Invite a friend'),
+              onPressed: _inviteFriend,
+            ),
           OutlinedButton.icon(
             icon: const Icon(Icons.groups_outlined),
             label: const Text('Join watch together'),

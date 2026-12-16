@@ -131,8 +131,19 @@ class _RatingsSettingsState extends State<RatingsSettings> {
         value: state.posterRatings,
         onChanged: app.setPosterRatings,
       ),
-      _keyRow('mdblist', _mdb, 'MDBList API key (recommended)'),
-      _keyRow('omdb', _omdb, 'OMDb API key'),
+      if (state.keysFromMainProfile)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+              state.mdblistKey.isEmpty && state.omdbKey.isEmpty
+                  ? 'The main profile adds these keys for everyone. None added yet.'
+                  : 'Using the main profile\'s ${state.mdblistKey.isNotEmpty ? 'MDBList' : 'OMDb'} key.',
+              style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+        )
+      else ...[
+        _keyRow('mdblist', _mdb, 'MDBList API key (recommended)'),
+        _keyRow('omdb', _omdb, 'OMDb API key'),
+      ],
       ValueListenableBuilder<String?>(
         valueListenable: Ratings.instance.problem,
         builder: (_, p, __) => p == null

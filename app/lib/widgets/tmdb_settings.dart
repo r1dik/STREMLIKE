@@ -66,6 +66,13 @@ class _TmdbSettingsState extends State<TmdbSettings> {
         style: theme.textTheme.bodyMedium,
       ),
       const SizedBox(height: 12),
+      if (context.watch<AppState>().keysFromMainProfile)
+        Text(
+            context.watch<AppState>().tmdbKey.isEmpty
+                ? 'The main profile adds this key for everyone. None added yet.'
+                : 'Using the main profile\'s TMDB key.',
+            style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant))
+      else
       Row(children: [
         Expanded(
           child: TextField(

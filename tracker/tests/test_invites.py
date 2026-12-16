@@ -1,0 +1,64 @@
+import json
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+from tests.conftest import TOKEN
+
+OWNER = {"Authorization": f"Bearer {TOKEN}"}
+
+
+def test_invite_gives_a_key_for_one_profile():
+    with TestClient(app) as c:
+        pal = c.post("/users", headers=OWNER, json={"name": "Pal"}).json()
+        other = c.post("/users", headers=OWNER, json={"name": "Other"}).json()
+        inv = c.post(f"/users/{pal['id']}/invite", headers=OWNER).json()
+        code = inv["code"]
+        assert len(code) == 14 and c.get("/users", headers=OWNER).json()[-2]["invite_pending"]
+        assert "Join with an invite" in c.get(f"/join/{code}").text
+
+        # Lower case and without dashes works too; only once
+        joined = c.post("/join", json={"code": code.lower().replace("-", "")}).json()
+        key = joined["token"]
+        assert joined["profile"]["id"] == pal["id"] and key.startswith("spf_")
+        assert c.post("/join", json={"code": code}).status_code == 404
+
+        friend = {"Authorization": f"Bearer {key}"}
+        # Always their own profile, whatever profile is asked for
+        assert c.get("/me", headers=friend).json()["id"] == pal["id"]
+        assert c.get("/me", headers={**friend, "X-Profile": "1"}).json()["id"] == pal["id"]
+        assert c.get("/me", headers={**friend, "X-Profile": str(other["id"])}).json()["id"] == pal["id"]
+        users = c.get("/users", headers=friend).json()
+        assert [u["id"] for u in users] == [pal["id"]] and users[0]["is_friend_login"]
+
+        # Can't manage the server or other profiles
+        for method, path in [("post", "/users"), ("delete", f"/users/{other['id']}"),
+                             ("post", f"/users/{other['id']}/invite"), ("get", "/reports"),
+                             ("post", "/server/update"), ("get", "/server-info")]:
+            r = getattr(c, method)(path, headers=friend, **({"json": {"name": "x"}} if method == "post" else {}))
+            assert r.status_code == 403, (method, path, r.status_code)
+        assert c.put(f"/users/{other['id']}/pin", headers=friend, json={"pin": "1234"}).status_code == 403
+        assert c.post("/users/1/unlock", headers=friend, json={"pin": "1234"}).status_code == 403
+        # App updates still work for friends
+        assert c.get("/updates/latest?platform=windows", headers=friend).status_code != 401
+
+        # Their own settings save; the main profile's service keys are shared
+        c.put("/settings/app", headers=OWNER, json={"data": {"tmdbKey": "owner-tmdb", "audioLang": "eng"}})
+        r = c.put("/settings/app", headers=friend, json={"data": {"tmdbKey": "mine", "audioLang": "jpn"}}).json()
+        assert r["shared"]["tmdbKey"] == "owner-tmdb"
+        got = c.get("/settings/app", headers=friend).json()["data"]
+        assert got["tmdbKey"] == "owner-tmdb" and got["audioLang"] == "jpn"
+
+        # Removing access signs the friend out; the profile stays
+        assert c.delete(f"/users/{pal['id']}/access", headers=OWNER).status_code == 200
+        assert c.get("/me", headers=friend).status_code == 401
+        assert any(u["id"] == pal["id"] for u in c.get("/users", headers=OWNER).json())
+        for u in (pal, other):
+            c.delete(f"/users/{u['id']}", headers=OWNER)
+
+
+def test_no_invites_for_the_main_profile_and_bad_codes():
+    with TestClient(app) as c:
+        assert c.post("/users/1/invite", headers=OWNER).status_code == 400
+        assert c.post("/join", json={"code": "ABCD-EFGH-JKMN"}).status_code == 404
+        assert c.get("/me", headers={"Authorization": "Bearer spf_madeup"}).status_code == 401
