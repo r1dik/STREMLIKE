@@ -234,10 +234,13 @@ def test_watch_together(monkeypatch):
 
         hh = {"X-Party-Token": host["token"]}
         gh = {"X-Party-Token": guest["token"]}
-        # Guest presses play at 100s; host sees it
+        # Only the leader controls playback: a guest's play is ignored
         s = c.post(f"/party/{host['id']}/sync", headers=gh, json={"action": "play", "position": 100}).json()
+        assert not s["playing"] and s["leader"] == host["members"][0]["name"]
+        # The leader plays at 100s; the guest sees it
+        s = c.post(f"/party/{host['id']}/sync", headers=hh, json={"action": "play", "position": 100}).json()
         assert s["playing"] and s["position"] == 100
-        s2 = c.post(f"/party/{host['id']}/sync", headers=hh, json={}).json()
+        s2 = c.post(f"/party/{host['id']}/sync", headers=gh, json={}).json()
         assert s2["version"] == s["version"] and s2["playing"]
         assert {m["name"] for m in s2["members"]} >= {"Sam"}
         # Only the host changes episode / ends it
@@ -253,6 +256,52 @@ def test_watch_together(monkeypatch):
         assert c.post(f"/party/{host['id']}/sync", headers=gh, json={}).json()["ended"] is True
         party.cleanup()
         assert c.post(f"/party/{host['id']}/sync", headers=gh, json={}).status_code == 404
+
+
+def test_watch_together_lobby_and_waiting(monkeypatch):
+    from app import party
+    with TestClient(app) as c:
+        # A lobby: no title yet
+        host = c.post("/party", headers=AUTH, json={}).json()
+        assert host["lobby"] and host["video_id"] == ""
+        guest = c.post("/party/join", json={"code": host["code"], "name": "Sam"}).json()
+        assert guest["lobby"]
+        hh = {"X-Party-Token": host["token"]}
+        gh = {"X-Party-Token": guest["token"]}
+        url = f"/party/{host['id']}"
+        load = {"type": "movie", "meta_id": "tt5", "video_id": "tt5", "title": "Film",
+                "stream": {"name": "[TB+] AIO", "url": "https://tb.example/5"}}
+        assert not c.post(f"{url}/load", headers={**AUTH, **hh}, json=load).json()["lobby"]
+        # The guest's player loads; the leader sees them ready
+        c.post(f"{url}/sync", headers=gh, json={"video_id": "tt5", "ready": True, "buffering": False})
+        s = c.post(f"{url}/sync", headers=hh, json={"video_id": "tt5", "ready": True})
+        assert [m["ready"] for m in s.json()["members"] if m["name"] == "Sam"] == [True]
+        # Start together a moment from now: position doesn't move before then
+        s = c.post(f"{url}/sync", headers=hh, json={"action": "play", "position": 0, "delay_ms": 2000}).json()
+        assert s["playing"] and s["at"] > s["now"]
+        # The guest's video loads for a while: everyone waits for them
+        t = [1000.0]
+        monkeypatch.setattr(party.time, "monotonic", lambda: t[0])
+        c.post(f"{url}/sync", headers=gh, json={"video_id": "tt5", "buffering": True})
+        t[0] += 1.5
+        c.post(f"{url}/sync", headers=hh, json={})  # host checks in (keeps the session alive)
+        s = c.post(f"{url}/sync", headers=gh, json={"video_id": "tt5", "buffering": True}).json()
+        assert s["held"] and s["waiting_for"] == ["Sam"]
+        # Loaded again: carry on
+        s = c.post(f"{url}/sync", headers=gh, json={"video_id": "tt5", "buffering": False}).json()
+        assert not s["held"] and s["playing"]
+        # Stuck too long: stop waiting for them
+        c.post(f"{url}/sync", headers=gh, json={"video_id": "tt5", "buffering": True})
+        t[0] += 20
+        c.post(f"{url}/sync", headers=hh, json={})
+        assert not c.post(f"{url}/sync", headers=gh, json={"video_id": "tt5", "buffering": True}).json()["held"]
+        # The leader's real position re-anchors the shared one
+        p = party._parties[host["id"]]
+        p.at = party.now_ms() - 1000
+        c.post(f"{url}/sync", headers=hh, json={"video_id": "tt5", "position": 42.0})
+        assert abs(p.expected_position() - 42.0) < 0.5
+        c.post(f"{url}/end", headers=hh)
+        party.cleanup()
 
 
 def test_completed_shows_and_new_seasons(monkeypatch):

@@ -395,7 +395,7 @@ def find_progress(db: Session, uid: int, video_id: str) -> Progress | None:
 
 @app.get("/health")
 def health():
-    features = ["profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings", "update-now", "browse", "server-search", "filler", "debrid", "reports", "because", "trailers", "airing", "settings-merge", "invites"]
+    features = ["party-lobby", "profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings", "update-now", "browse", "server-search", "filler", "debrid", "reports", "because", "trailers", "airing", "settings-merge", "invites"]
     if SHARE_ADDONS:
         features += ["shared-addons", "shared-keys"]
     if GITHUB_TOKEN:
@@ -1412,11 +1412,13 @@ async def stats(user: CurrentUser, year: int | None = None):
 # ---------- Watch together ----------
 
 class PartyStart(BaseModel):
-    type: MediaType
-    meta_id: str = Field(max_length=128)
-    video_id: str = Field(max_length=256)
+    # Leave the title out to open a lobby: people join and wait, and the
+    # host's next pick plays for everyone.
+    type: MediaType | None = None
+    meta_id: str = Field(default="", max_length=128)
+    video_id: str = Field(default="", max_length=256)
     title: str = Field(default="", max_length=256)
-    stream: dict  # the host's stream (Stremio stream object)
+    stream: dict | None = None  # the host's stream (Stremio stream object)
     max_height: int = Field(default=1080, ge=240, le=4320)
 
 
@@ -1426,8 +1428,13 @@ class PartyJoin(BaseModel):
 
 
 class PartySync(BaseModel):
-    action: Literal["play", "pause", "seek"] | None = None
+    action: Literal["play", "pause", "seek"] | None = None  # the leader's only
     position: float | None = None
+    delay_ms: int = Field(default=0, ge=0, le=5000)  # start together a moment from now
+    # Everyone: what their player is doing.
+    ready: bool | None = None
+    buffering: bool | None = None
+    video_id: str | None = Field(default=None, max_length=256)
 
 
 class PartyLoad(BaseModel):
@@ -1441,7 +1448,7 @@ class PartyLoad(BaseModel):
 async def _guest_copy(user_id: int, body: PartyStart | PartyLoad, max_height: int = 1080) -> dict | None:
     """A copy of the stream guests can use: the host's own unless it's Real-
     Debrid (one place at a time), then the best non-Real-Debrid alternative."""
-    if not party.looks_real_debrid(body.stream):
+    if not body.stream or not party.looks_real_debrid(body.stream):
         return None
     try:
         settings = await asyncio.to_thread(_profile_settings, user_id)
@@ -1468,7 +1475,7 @@ def _party_member(party_id: str, token: str | None):
 async def party_start(body: PartyStart, user: CurrentUser):
     """Start watching together; returns the 6-digit code to share."""
     guest = await _guest_copy(user.id, body, body.max_height)
-    p, token = party.create(user.id, user.name or "Host", body.type, body.meta_id, body.video_id,
+    p, token = party.create(user.id, user.name or "Host", body.type or "", body.meta_id, body.video_id,
                             body.title, body.stream, guest)
     out = p.view(p.tokens[token])
     out["token"] = token
@@ -1500,8 +1507,12 @@ def party_join(body: PartyJoin, request: Request):
 def party_sync(party_id: str, body: PartySync, x_party_token: Annotated[str | None, Header()] = None):
     """Check in (every second or two): send play/pause/seek, get the shared state."""
     p, mid = _party_member(party_id, x_party_token)
-    if body.action:
-        p.apply(body.action, body.position)
+    host = p.members[mid].host
+    # Only the leader controls playback (and only for what's playing now: a
+    # late pause from the previous episode's player doesn't count).
+    if body.action and host and (body.video_id is None or body.video_id == p.video_id):
+        p.apply(body.action, body.position, body.delay_ms)
+    p.report(mid, body.ready, body.buffering, body.video_id, body.position if not body.action else None)
     return p.view(mid)
 
 
@@ -1515,7 +1526,9 @@ async def party_load(party_id: str, body: PartyLoad, user: CurrentUser,
     guest = await _guest_copy(user.id, body)
     p.type, p.meta_id, p.video_id, p.title = body.type, body.meta_id, body.video_id, body.title
     p.stream, p.guest_stream = body.stream, guest or body.stream
-    p.playing, p.position, p.at = False, 0.0, party.now_ms()
+    p.playing, p.position, p.at, p.held, p.waiting_for = False, 0.0, party.now_ms(), False, []
+    for m in p.members.values():
+        m.ready, m.buffering_since = False, None
     p.version += 1
     return p.view(mid)
 

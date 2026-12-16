@@ -236,6 +236,8 @@ class _ShellState extends State<Shell> {
             switchToProfile(context, v);
           } else if (v == 'party') {
             showJoinParty(context);
+          } else if (v == 'lead') {
+            startPartyLobby(context);
           } else if (v == 'manage') {
             setState(() => _index = 6);
           }
@@ -253,6 +255,7 @@ class _ShellState extends State<Shell> {
               ]),
             ),
           const PopupMenuDivider(),
+          const PopupMenuItem<Object>(value: 'lead', child: Text('Start watch together…')),
           const PopupMenuItem<Object>(value: 'party', child: Text('Join watch together…')),
           const PopupMenuItem<Object>(value: 'manage', child: Text('Manage profiles…')),
         ],
@@ -339,9 +342,15 @@ class _ShellState extends State<Shell> {
       context.read<AppState>().saveLastTab(i);
     }
 
-    final body = IndexedStack(index: _index, children: [
-      // Arrow keys only move between things on the page you can see.
-      for (var i = 0; i < pages.length; i++) ExcludeFocus(excluding: i != _index, child: pages[i]),
+    final body = Column(children: [
+      // Leading a watch-together session: who's here, and ending it.
+      const PartyBanner(),
+      Expanded(
+        child: IndexedStack(index: _index, children: [
+          // Arrow keys only move between things on the page you can see.
+          for (var i = 0; i < pages.length; i++) ExcludeFocus(excluding: i != _index, child: pages[i]),
+        ]),
+      ),
     ]);
 
     if (Device.touch) {

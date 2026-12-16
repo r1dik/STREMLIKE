@@ -27,16 +27,50 @@ class PartyClient {
 
   Map<String, String> get _headers => {'Content-Type': 'application/json', 'X-Party-Token': token};
 
-  /// Check in; [action] is play / pause / seek. Returns the shared state.
-  Future<Map<String, dynamic>> sync({String? action, double? position}) async {
+  /// How far the server's clock is ahead of this device's (ms), from the
+  /// quickest check-in so far (the least network delay = the best guess).
+  int _offset = 0;
+  int _bestRtt = 1 << 30;
+
+  /// The server's time now, as best this device can tell.
+  int serverNow() => DateTime.now().millisecondsSinceEpoch + _offset;
+
+  /// Check in; [action] (leader only) is play / pause / seek. Everyone says
+  /// what their player is doing. Returns the shared state.
+  Future<Map<String, dynamic>> sync({
+    String? action,
+    double? position,
+    int delayMs = 0,
+    bool? ready,
+    bool? buffering,
+    String? videoId,
+  }) async {
+    final t0 = DateTime.now().millisecondsSinceEpoch;
     final r = await _http
         .post(Uri.parse('$baseUrl/party/$id/sync'),
             headers: _headers,
-            body: jsonEncode({if (action != null) 'action': action, if (position != null) 'position': position}))
+            body: jsonEncode({
+              if (action != null) 'action': action,
+              if (position != null) 'position': position,
+              if (delayMs > 0) 'delay_ms': delayMs,
+              if (ready != null) 'ready': ready,
+              if (buffering != null) 'buffering': buffering,
+              if (videoId != null) 'video_id': videoId,
+            }))
         .timeout(const Duration(seconds: 8));
+    final t1 = DateTime.now().millisecondsSinceEpoch;
     if (r.statusCode == 404) return {'ended': true};
     if (r.statusCode != 200) throw Exception('Watch together: ${r.statusCode}');
-    return Map<String, dynamic>.from(jsonDecode(utf8.decode(r.bodyBytes)) as Map);
+    final m = Map<String, dynamic>.from(jsonDecode(utf8.decode(r.bodyBytes)) as Map);
+    final now = (m['now'] as num?)?.toInt();
+    final rtt = t1 - t0;
+    // Slowly forget old samples so a changed clock is picked up too.
+    _bestRtt += 20;
+    if (now != null && rtt <= _bestRtt) {
+      _bestRtt = rtt;
+      _offset = now - (t0 + t1) ~/ 2;
+    }
+    return m;
   }
 
   /// Host only: move everyone to another episode.
@@ -60,10 +94,10 @@ class PartyClient {
     } catch (_) {}
   }
 
-  /// Start a session as the host (uses your login).
+  /// Start a session as the leader (uses your login). Without a title it's a
+  /// lobby: people join and wait for whatever you play next.
   static Future<(PartyClient, Map<String, dynamic>)> start(AppState app,
-      {required String type, required String metaId, required String videoId, required String title,
-      required Map<String, dynamic> stream}) async {
+      {String? type, String? metaId, String? videoId, String? title, Map<String, dynamic>? stream}) async {
     final base = app.trackerUrl.replaceFirst(RegExp(r'/+$'), '');
     final r = await _http
         .post(Uri.parse('$base/party'),
@@ -73,7 +107,9 @@ class PartyClient {
               if (app.profileId != 1) 'X-Profile': '${app.profileId}',
               if (app.profileKeys[app.profileId] != null) 'X-Profile-Key': app.profileKeys[app.profileId]!,
             },
-            body: jsonEncode({'type': type, 'meta_id': metaId, 'video_id': videoId, 'title': title, 'stream': stream}))
+            body: jsonEncode(type == null
+                ? {}
+                : {'type': type, 'meta_id': metaId, 'video_id': videoId, 'title': title, 'stream': stream}))
         .timeout(const Duration(seconds: 45));
     if (r.statusCode != 200) throw Exception(_detail(r));
     final j = Map<String, dynamic>.from(jsonDecode(utf8.decode(r.bodyBytes)) as Map);
@@ -199,7 +235,253 @@ Future<void> showJoinParty(BuildContext context) async {
   );
   if (joined == null || !context.mounted) return;
   final (client, state) = joined;
-  await Navigator.of(context).push(MaterialPageRoute(builder: (_) => partyPlayer(state, client)));
+  PartySession.instance.begin(client, state);
+  await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PartyLobbyScreen()));
+}
+
+/// The watch-together session this app is in, kept while you move around
+/// the app (the leader browses for something to play; guests wait in the
+/// lobby). Players check in themselves; otherwise this does every 2 s.
+class PartySession extends ChangeNotifier {
+  static final instance = PartySession();
+
+  PartyClient? client;
+  Map<String, dynamic>? state;
+  Timer? _poll;
+  int _players = 0;
+
+  bool get active => client != null;
+
+  /// The leader's session, for a player they open to pick it up.
+  PartyClient? get hostClient => client?.isHost == true ? client : null;
+
+  void begin(PartyClient c, Map<String, dynamic> s) {
+    client = c;
+    state = s;
+    _poll?.cancel();
+    _poll = Timer.periodic(const Duration(seconds: 2), (_) => _check());
+    notifyListeners();
+  }
+
+  void playerAttached(bool on) {
+    _players = (_players + (on ? 1 : -1)).clamp(0, 99);
+  }
+
+  void update(Map<String, dynamic> s) {
+    state = s;
+    notifyListeners();
+  }
+
+  Future<void> _check() async {
+    final c = client;
+    if (c == null || _players > 0) return;
+    try {
+      final s = await c.sync();
+      if (client != c) return;
+      if (s['ended'] == true) {
+        clear();
+      } else {
+        update(s);
+      }
+    } catch (_) {}
+  }
+
+  /// Leave (a guest) or end it for everyone (the leader).
+  Future<void> leave() async {
+    final c = client;
+    clear();
+    await c?.end();
+  }
+
+  void clear() {
+    _poll?.cancel();
+    client = null;
+    state = null;
+    _players = 0;
+    notifyListeners();
+  }
+}
+
+/// Start a lobby from anywhere: share the code, then pick something to play.
+Future<void> startPartyLobby(BuildContext context) async {
+  final app = context.read<AppState>();
+  if (app.tracker == null || !app.trackerFeatures.contains('party-lobby')) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Watch together lobbies need your server updated (Settings › Server › Update now)')));
+    return;
+  }
+  if (!PartySession.instance.active) {
+    try {
+      final (c, s) = await PartyClient.start(app);
+      PartySession.instance.begin(c, s);
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Couldn\'t start watch together: ${'$e'.replaceFirst('Exception: ', '')}')));
+      }
+      return;
+    }
+  }
+  if (!context.mounted) return;
+  final c = PartySession.instance.client!;
+  if (!c.isHost) {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PartyLobbyScreen()));
+    return;
+  }
+  await showPartyPanel(context, c, PartySession.instance.state ?? const {}, onEnd: () => PartySession.instance.leave());
+}
+
+/// Where guests wait: who's here, and the leader's pick opens by itself.
+class PartyLobbyScreen extends StatefulWidget {
+  const PartyLobbyScreen({super.key});
+
+  @override
+  State<PartyLobbyScreen> createState() => _PartyLobbyScreenState();
+}
+
+class _PartyLobbyScreenState extends State<PartyLobbyScreen> {
+  final session = PartySession.instance;
+  String _opened = '';
+  bool _inPlayer = false;
+
+  @override
+  void initState() {
+    super.initState();
+    session.addListener(_changed);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _changed());
+  }
+
+  @override
+  void dispose() {
+    session.removeListener(_changed);
+    super.dispose();
+  }
+
+  Future<void> _changed() async {
+    if (!mounted) return;
+    final s = session.state, c = session.client;
+    if (c == null) {
+      Navigator.of(context).maybePop();
+      return;
+    }
+    setState(() {});
+    final vid = '${s?['video_id'] ?? ''}';
+    if (vid.isEmpty || _inPlayer || vid == _opened) return;
+    // The leader picked something: open it here too.
+    _opened = vid;
+    _inPlayer = true;
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => partyPlayer(s!, c)));
+    _inPlayer = false;
+    if (mounted) setState(() {});
+    // The leader may have moved on while the player closed: open that.
+    _changed();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = session.state ?? const {};
+    final members = (s['members'] as List? ?? const []).cast<Map>();
+    final leader = '${s['leader'] ?? ''}';
+    final title = '${s['title'] ?? ''}';
+    final playing = '${s['video_id'] ?? ''}'.isNotEmpty;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Watch together')),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: ListView(shrinkWrap: true, padding: const EdgeInsets.all(24), children: [
+            const Icon(Icons.groups, size: 56),
+            const SizedBox(height: 16),
+            Text(
+              playing
+                  ? '${leader.isEmpty ? 'The leader' : leader} is playing $title'
+                  : 'Waiting for ${leader.isEmpty ? 'the leader' : leader} to pick something',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.headlineSmall,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '${leader.isEmpty ? 'The leader' : leader} controls playback for everyone. It opens here by itself.',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 24),
+            Text('Here now', style: theme.textTheme.titleMedium),
+            for (final m in members)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(m['host'] == true ? Icons.star : Icons.person),
+                title: Text('${m['name']}${m['host'] == true ? ' (leader)' : ''}'),
+              ),
+            const SizedBox(height: 16),
+            if (playing && !_inPlayer)
+              FilledButton.icon(
+                autofocus: true,
+                icon: const Icon(Icons.play_arrow),
+                label: const Text('Rejoin'),
+                onPressed: () {
+                  _opened = '';
+                  _changed();
+                },
+              ),
+            const SizedBox(height: 8),
+            OutlinedButton(
+              onPressed: () async {
+                await session.leave();
+                if (context.mounted) Navigator.of(context).maybePop();
+              },
+              child: const Text('Leave'),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// A strip at the top of the app while you lead a session: who's here,
+/// the code, and ending it.
+class PartyBanner extends StatelessWidget {
+  const PartyBanner({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: PartySession.instance,
+      builder: (context, _) {
+        final session = PartySession.instance;
+        final c = session.hostClient;
+        if (c == null) return const SizedBox.shrink();
+        final s = session.state ?? const {};
+        final others = (s['members'] as List? ?? const []).cast<Map>().where((m) => m['host'] != true).length;
+        final theme = Theme.of(context);
+        return Material(
+          color: theme.colorScheme.primaryContainer,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            child: Row(children: [
+              Icon(Icons.groups, color: theme.colorScheme.onPrimaryContainer),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Watch together  ·  code ${s['code'] ?? ''}  ·  '
+                  '${others == 0 ? 'nobody joined yet' : '$others joined'}  ·  play anything and everyone watches',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: theme.colorScheme.onPrimaryContainer),
+                ),
+              ),
+              TextButton(
+                onPressed: () => showPartyPanel(context, c, s, onEnd: () => session.leave()),
+                child: const Text('Details'),
+              ),
+              TextButton(onPressed: () => session.leave(), child: const Text('End')),
+            ]),
+          ),
+        );
+      },
+    );
+  }
 }
 
 /// The host's "Watch together" panel: the codes and who's here.
@@ -268,7 +550,8 @@ class _PartyPanelState extends State<_PartyPanel> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('On a device using your server: Settings → Join watch together → this code:'),
+      const Text('You lead: what you play plays for everyone, and only you control it. '
+          'Others choose Join watch together (profile menu, or Settings › Profiles) and type this code:'),
       const SizedBox(height: 8),
       Center(
         child: SelectableText(widget.code,

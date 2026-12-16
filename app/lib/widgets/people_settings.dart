@@ -294,6 +294,11 @@ class _PeopleSettingsState extends State<PeopleSettings> {
               onPressed: _inviteFriend,
             ),
           OutlinedButton.icon(
+            icon: const Icon(Icons.groups),
+            label: const Text('Start watch together'),
+            onPressed: () => startPartyLobby(context),
+          ),
+          OutlinedButton.icon(
             icon: const Icon(Icons.groups_outlined),
             label: const Text('Join watch together'),
             onPressed: () => showJoinParty(context),
