@@ -85,7 +85,7 @@ class _PeopleSettingsState extends State<PeopleSettings> {
   }
 
   Future<void> _showInvite(Profile p) async {
-    final address = app.trackerUrl;
+    final address = app.publicUrl.isNotEmpty ? app.publicUrl : app.trackerUrl;
     // A home-only address (192.168..., 10...) won't work for a friend
     // elsewhere: suggest the server's Tailscale address instead.
     final local = RegExp(r'://(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.|localhost)').hasMatch(address);
@@ -121,17 +121,23 @@ class _PeopleSettingsState extends State<PeopleSettings> {
                 decoration: InputDecoration(
                   labelText: 'Server address in the link',
                   helperText: local
-                      ? 'This is a home-only address. For a friend elsewhere use the server\'s Tailscale '
-                          'address, like http://100.x.x.x:8090'
-                      : 'The address your friend reaches your server on (Tailscale)',
+                      ? 'This is a home-only address. For a friend elsewhere use the server\'s public '
+                          'address (Settings › Server › Address for friends) or its Tailscale address'
+                      : app.publicUrl.isNotEmpty
+                          ? 'Your server\'s public address: your friend needs nothing but Stream Player'
+                          : 'The address your friend reaches your server on (Tailscale)',
                   helperMaxLines: 3,
                   border: const OutlineInputBorder(),
                 ),
               ),
               if (until != null) ...[
                 const SizedBox(height: 12),
-                Text('Works until ${until.month}/${until.day}. They also need your Tailscale share '
-                    'to reach the server.', style: Theme.of(d).textTheme.bodySmall),
+                Text(
+                    app.publicUrl.isNotEmpty
+                        ? 'Works until ${until.month}/${until.day}.'
+                        : 'Works until ${until.month}/${until.day}. They also need your Tailscale share '
+                            'to reach the server.',
+                    style: Theme.of(d).textTheme.bodySmall),
               ],
             ]),
           ),

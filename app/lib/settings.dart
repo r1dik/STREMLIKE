@@ -1135,6 +1135,11 @@ class AppState extends ChangeNotifier {
     try {
       trackerFeatures = await t.features();
       if (trackerFeatures.contains('wake')) _rememberWakeInfo(t);
+      if (trackerFeatures.contains('public-url') && !isFriendLogin) {
+        try {
+          publicUrl = '${(await t.serverInfo())?['public_url'] ?? ''}';
+        } catch (_) {}
+      }
       (await SharedPreferences.getInstance()).setStringList('trackerFeatures', trackerFeatures);
     } catch (_) {}
     List<Map<String, dynamic>> list;
@@ -1144,6 +1149,10 @@ class AppState extends ChangeNotifier {
       return;
     }
     if (list.isEmpty) return;
+    if (isFriendLogin) {
+      publicUrl = '${list.first['public_url'] ?? ''}';
+      unawaited(_moveToPublicUrl());
+    }
     profiles = [for (final u in list) Profile.fromJson(u)];
     (await SharedPreferences.getInstance())
         .setString('profileList', jsonEncode(profiles.map((p) => p.toJson()).toList()));
@@ -1193,12 +1202,38 @@ class AppState extends ChangeNotifier {
     return profile.name;
   }
 
+  /// The server's public address (Tailscale Funnel), if the owner set one.
+  /// Invites use it, and friends' apps move to it by themselves so they
+  /// don't need Tailscale.
+  String publicUrl = '';
+  bool _movingUrl = false;
+
+  Future<void> setPublicUrl(String url) async {
+    publicUrl = await tracker!.setPublicUrl(url.trim());
+    notifyListeners();
+  }
+
+  Future<void> _moveToPublicUrl() async {
+    final url = publicUrl, token = trackerToken;
+    if (url.isEmpty || url == trackerUrl || _movingUrl) return;
+    _movingUrl = true;
+    try {
+      // Only once it really answers from here (and keeps this login).
+      await TrackerClient(url, token, profileId: profileId).profiles();
+      await saveTracker(url, token);
+    } catch (_) {
+      // Not reachable from this device: keep the address that works.
+    } finally {
+      _movingUrl = false;
+    }
+  }
+
   /// A new invite link for [p] to send to a friend, and when it runs out.
   /// [address] overrides the server address in the link.
   Future<(String, DateTime?)> inviteLink(Profile p, {String? address}) async {
     final r = await tracker!.inviteProfile(p.id);
     await refreshProfiles();
-    final base = (address ?? trackerUrl).trim().replaceFirst(RegExp(r'/+$'), '');
+    final base = (address ?? (publicUrl.isNotEmpty ? publicUrl : trackerUrl)).trim().replaceFirst(RegExp(r'/+$'), '');
     return ('$base/join/${r['code']}', DateTime.tryParse('${r['expires_at'] ?? ''}')?.toLocal());
   }
 

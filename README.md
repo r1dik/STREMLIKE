@@ -97,6 +97,14 @@ A friend away from your home can use your server with their own profile:
    **Machines** → the server's **⋯** → **Share**, and send them the invite link.
    They install Tailscale, sign in with any account and accept it. They see that
    one machine, nothing else on your network.
+   **No Tailscale for friends (optional):** turn on Tailscale Funnel for the
+   server's port, so it also has a public https address. On the server, in an
+   admin terminal: `tailscale funnel --bg 8090` (first time: allow HTTPS
+   certificates when it asks). Put the https address it prints in Settings →
+   Server → **Address for friends**. Invites then use it, friends' apps that
+   already joined switch to it by themselves, and friends need nothing but
+   Stream Player. Only Stream Player's server goes public (nothing else on the
+   machine or your network); `tailscale funnel --https=443 off` turns it off.
 2. **Send them an invite:** Settings → Profiles → **Invite a friend**. Type their
    name and copy the link it shows (check it uses the server's Tailscale address,
    `http://100.x.x.x:8090/...`). It makes them a profile and works once, for 7 days.

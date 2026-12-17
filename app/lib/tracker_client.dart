@@ -392,6 +392,12 @@ class TrackerClient {
   /// A friend's profile (out of "Who's watching?") or one of the home's.
   Future<void> setFriend(int id, bool friend) => _patch('/users/$id', {'friend': friend});
 
+  /// Saves the public (Tailscale Funnel) address friends use; "" clears it.
+  Future<String> setPublicUrl(String url) async {
+    final r = await _put('/server/public-url', {'url': url});
+    return r is Map ? '${r['public_url'] ?? ''}' : '';
+  }
+
   /// Signs out a friend's devices; their profile stays.
   Future<void> removeFriendAccess(int id) => _delete('/users/$id/access');
 

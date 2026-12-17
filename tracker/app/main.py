@@ -397,7 +397,7 @@ def find_progress(db: Session, uid: int, video_id: str) -> Progress | None:
 
 @app.get("/health")
 def health():
-    features = ["party-lobby", "profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings", "update-now", "browse", "server-search", "filler", "debrid", "reports", "because", "trailers", "airing", "settings-merge", "invites"]
+    features = ["party-lobby", "profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings", "update-now", "browse", "server-search", "filler", "debrid", "reports", "because", "trailers", "airing", "settings-merge", "invites", "public-url"]
     if SHARE_ADDONS:
         features += ["shared-addons", "shared-keys"]
     if GITHUB_TOKEN:
@@ -1623,13 +1623,44 @@ def root():
     return RedirectResponse("/server")
 
 
+# ---------- the address friends use ----------
+# With Tailscale Funnel the server also has a public https address. Invites
+# use it, and friends' apps move to it by themselves (so they don't need
+# Tailscale). Kept in the database so no .env change is needed.
+
+_PUBLIC_URL = "public-url"
+
+
+def public_url(db: Session) -> str:
+    row = find_settings(db, OWNER_ID, _PUBLIC_URL)
+    return (row.data or "").strip() if row else ""
+
+
+class PublicUrlIn(BaseModel):
+    url: str = Field(default="", max_length=200)
+
+
+@app.put("/server/public-url")
+def set_public_url(body: PublicUrlIn, _: OwnerLogin, db: Session = Depends(get_db)):
+    """Save (or clear, with "") the address friends reach this server on."""
+    url = body.url.strip().rstrip("/")
+    if url and not re.fullmatch(r"https://[A-Za-z0-9.-]+(:\d+)?", url):
+        raise HTTPException(400, "Use the https address Tailscale Funnel shows, like https://nucbox.tail1234.ts.net")
+    row = find_settings(db, OWNER_ID, _PUBLIC_URL) or SyncedSettings(user_id=OWNER_ID, name=_PUBLIC_URL)
+    row.data, row.updated_at = url, utcnow()
+    db.add(row)
+    db.commit()
+    return {"public_url": url}
+
+
 @app.get("/server-info")
-def server_info(_: OwnerLogin):
+def server_info(_: OwnerLogin, db: Session = Depends(get_db)):
     """Details devices keep so they can wake this computer when it's asleep."""
     return {
         "mac": os.environ.get("SERVER_MAC", "").strip(),
         "lan_ip": os.environ.get("SERVER_LAN_IP", "").strip(),
         "broadcast": os.environ.get("SERVER_BROADCAST", "").strip(),
+        "public_url": public_url(db),
     }
 
 
@@ -1932,7 +1963,7 @@ def list_users(friend: LoginOnly, db: Session = Depends(get_db)):
     """All profiles (a friend key sees only its own)."""
     if friend is not None:
         u = db.get(User, friend)
-        return [{**user_out(u), "is_friend_login": True}] if u else []
+        return [{**user_out(u), "is_friend_login": True, "public_url": public_url(db)}] if u else []
     return [user_out(u) for u in db.scalars(select(User).order_by(User.id))]
 
 
@@ -2092,7 +2123,7 @@ def join(body: JoinIn, db: Session = Depends(get_db)):
     key = friend_key(u)
     u.token_hash, u.invite_hash, u.invite_expires = _sha(key), None, None
     db.commit()
-    return {"token": key, "profile": user_out(u)}
+    return {"token": key, "profile": user_out(u), "public_url": public_url(db)}
 
 
 _JOIN_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -2112,10 +2143,10 @@ or <a href="https://github.com/r1dik/STREMLIKE/releases/download/latest/StreamPl
 
 
 @app.get("/join/{code}", include_in_schema=False, response_class=HTMLResponse)
-def join_page(code: str, request: Request):
+def join_page(code: str, request: Request, db: Session = Depends(get_db)):
     """What a friend sees if they open the invite link in a browser."""
     safe = re.sub(r"[^A-Za-z0-9-]", "", code)[:40]
-    link = f"{str(request.base_url).rstrip('/')}/join/{safe}"
+    link = f"{public_url(db) or str(request.base_url).rstrip('/')}/join/{safe}"
     return HTMLResponse(_JOIN_PAGE.replace("__LINK__", link))
 
 

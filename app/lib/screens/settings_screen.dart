@@ -365,6 +365,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ],
         if (state.tracker != null && !state.isFriendLogin && state.trackerFeatures.contains('update-now'))
           const ServerUpdateTile(),
+        if (state.tracker != null && !state.isFriendLogin && state.trackerFeatures.contains('public-url'))
+          const PublicUrlTile(),
         const SizedBox(height: 12),
         TextField(
           controller: _url,
@@ -903,6 +905,73 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
         ]),
       ),
+    );
+  }
+}
+
+/// The server's public address (Tailscale Funnel): invites use it, and
+/// friends' apps switch to it, so friends don't need Tailscale.
+class PublicUrlTile extends StatefulWidget {
+  const PublicUrlTile({super.key});
+
+  @override
+  State<PublicUrlTile> createState() => _PublicUrlTileState();
+}
+
+class _PublicUrlTileState extends State<PublicUrlTile> {
+  late final _c = TextEditingController(text: context.read<AppState>().publicUrl);
+  String? _msg;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    setState(() => _busy = true);
+    try {
+      await context.read<AppState>().setPublicUrl(_c.text);
+      _msg = _c.text.trim().isEmpty
+          ? 'Cleared. Friends use your Tailscale address again.'
+          : 'Saved. New invites use it, and friends\' apps switch to it by themselves.';
+    } catch (e) {
+      _msg = '$e'.replaceFirst('Exception: ', '');
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    if (_c.text.isEmpty && app.publicUrl.isNotEmpty && _msg == null) _c.text = app.publicUrl;
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(
+            child: TextField(
+              controller: _c,
+              decoration: const InputDecoration(
+                labelText: 'Address for friends (Tailscale Funnel)',
+                hintText: 'https://nucbox.tail1234.ts.net',
+                helperText: 'With this set, friends only need Stream Player and their invite link',
+                border: OutlineInputBorder(),
+              ),
+              onSubmitted: (_) => _save(),
+            ),
+          ),
+          const SizedBox(width: 12),
+          FilledButton(onPressed: _busy ? null : _save, child: const Text('Save')),
+        ]),
+        if (_msg != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(_msg!, style: theme.textTheme.bodySmall),
+          ),
+      ]),
     );
   }
 }

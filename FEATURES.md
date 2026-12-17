@@ -261,6 +261,7 @@ Everything Stream Player can do (Windows app, Android phone / Fire TV app, and t
 - New profile: copy this device's options (never your AniList or SkipDB logins), or start fresh
 - Invite a friend (Settings → Profiles): makes their profile and a one-time link (7 days). They paste it in Settings → Server → Join with an invite; their app gets its own key that only opens that profile (no API key to share), can't see other profiles or manage the server, and Remove access signs them out without deleting their profile. Opening the link in a browser shows download links
 - Friends' profiles (any profile you invite) stay out of "Who's watching?" and the profile menu, listed under Settings → Profiles → Friends with their invite link, Remove access, Rename, Move to my profiles and Delete. Friends' apps never show or copy your addon links
+- Address for friends (Settings → Server): the server's Tailscale Funnel https address. Invite links and the join page use it, and friends' apps move to it by themselves once they can reach it, so friends don't need Tailscale
 - TMDB, OMDb and MDBList keys come from the main profile too (read-only on other profiles)
 - Settings that fit one device (volume, quality cap, hardware decoding, frame rate matching, upscaling, library sort) are kept per profile on each device
 - Intro/outro skip times stay shared between everyone
