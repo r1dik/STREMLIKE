@@ -136,6 +136,50 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (mounted) setState(() => _testing = false);
   }
 
+  /// A friend adding another of their own devices: a one-time link for
+  /// their own profile.
+  Future<void> _inviteMyDevice() async {
+    final p = app.activeProfile;
+    if (p == null) return;
+    final messenger = ScaffoldMessenger.of(context);
+    String link;
+    try {
+      (link, _) = await app.inviteLink(p);
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('Couldn\'t make a link: ${'$e'.replaceFirst('Exception: ', '')}')));
+      return;
+    }
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Add another device'),
+        content: SizedBox(
+          width: 480,
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('On the other device, install Stream Player, open Settings › Server › Join with an invite '
+                'and paste this link. It signs that device in to your profile, works once, and runs out in 7 days.'),
+            const SizedBox(height: 16),
+            SelectableText(link, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 12),
+            Text('For a TV, Set up a TV above is quicker (no link to type).', style: Theme.of(d).textTheme.bodySmall),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: const Text('Done')),
+          FilledButton.icon(
+            icon: const Icon(Icons.copy),
+            label: const Text('Copy link'),
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: link));
+              messenger.showSnackBar(const SnackBar(content: Text('Link copied')));
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
   /// A friend's invite link: signs this app in to the profile made for you.
   Future<void> _joinWithInvite() async {
     final c = TextEditingController();
@@ -330,6 +374,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   style: theme.textTheme.bodyMedium),
             ),
           ]),
+          if (state.activeProfile != null) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.add_to_queue),
+              label: const Text('Add another device'),
+              onPressed: _inviteMyDevice,
+            ),
+          ],
         ],
         if (state.tracker != null && !state.isFriendLogin) ...[
           const SizedBox(height: 8),

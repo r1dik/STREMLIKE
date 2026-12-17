@@ -2116,8 +2116,10 @@ def _code_hash(code: str) -> str:
 
 @app.post("/users/{user_id}/invite")
 def make_invite(user_id: int, me: CurrentUser, db: Session = Depends(get_db)):
-    """A new one-time invite code for a profile (replaces an unused one)."""
-    not_friend(me)
+    """A new one-time invite code for a profile (replaces an unused one).
+    Friends can make them for their own profile (for their other devices)."""
+    if getattr(me, "is_friend", False) and me.id != user_id:
+        not_friend(me)
     u = db.get(User, user_id)
     if not u:
         raise HTTPException(404, "No such person")

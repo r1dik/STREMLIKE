@@ -262,6 +262,7 @@ Everything Stream Player can do (Windows app, Android phone / Fire TV app, and t
 - Invite a friend (Settings → Profiles): makes their profile and a one-time link (7 days). They paste it in Settings → Server → Join with an invite; their app gets its own key that only opens that profile (no API key to share), can't see other profiles or manage the server, and Remove access signs them out without deleting their profile. Opening the link in a browser shows download links
 - Debrid services the main profile hides (Settings → Playback) are hidden for every profile, friends included
 - Friends' profiles only ever get cached streams (ones that play instantly), so they never make your debrid account download something; the Skip uncached switch is replaced by a note for them
+- Friends can add their own other devices: Settings → Server → Add another device makes a one-time link for their own profile (never anyone else's)
 - Friends' profiles (any profile you invite) stay out of "Who's watching?" and the profile menu, listed under Settings → Profiles → Friends with their invite link, Remove access, Rename, Move to my profiles and Delete. Friends' apps never show or copy your addon links
 - Address for friends (Settings → Server): the server's Tailscale Funnel https address. Invite links and the join page use it, and friends' apps move to it by themselves once they can reach it, so friends don't need Tailscale
 - TMDB, OMDb and MDBList keys come from the main profile too (read-only on other profiles)

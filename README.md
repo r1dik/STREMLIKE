@@ -140,8 +140,9 @@ A friend can use your server from their own home with their own profile:
    **Share**).
 2. **They join:** install the app (opening the link in a browser shows the
    download links), then Settings → Server → **Join with an invite** and paste it.
-   For more devices: **New link** on their profile (one per device), or **Set up a
-   TV** from a device that's already signed in.
+   For more devices they choose **Add another device** in Settings → Server on a
+   device that's already signed in (a one-time link for their own profile), or
+   **Set up a TV**. You can also make one with **New link** on their profile.
 
 What friends get:
 

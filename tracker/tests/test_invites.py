@@ -33,6 +33,11 @@ def test_invite_gives_a_key_for_one_profile():
         users = c.get("/users", headers=friend).json()
         assert [u["id"] for u in users] == [pal["id"]] and users[0]["is_friend_login"]
 
+        # A friend can invite their own other devices (same key), not anyone else
+        own = c.post(f"/users/{pal['id']}/invite", headers=friend)
+        assert own.status_code == 200
+        assert c.post("/join", json={"code": own.json()["code"]}).json()["token"] == key
+
         # Can't manage the server or other profiles
         for method, path in [("post", "/users"), ("delete", f"/users/{other['id']}"),
                              ("post", f"/users/{other['id']}/invite"), ("get", "/reports"),
