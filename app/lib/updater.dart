@@ -30,7 +30,12 @@ class Updater {
 
   /// Builds an updater that goes through your server when it can.
   factory Updater.forApp(AppState app) {
-    final viaServer = app.tracker != null && app.trackerFeatures.contains('updates');
+    // Not over the server's public (Tailscale Funnel) address: that relay is
+    // slow for a 100+ MB download, and the repo is public, so devices there
+    // fetch updates straight from GitHub.
+    final viaServer = app.tracker != null &&
+        app.trackerFeatures.contains('updates') &&
+        !app.trackerUrl.startsWith('https://');
     return Updater(app.githubToken,
         serverUrl: viaServer ? app.trackerUrl.replaceFirst(RegExp(r'/+$'), '') : null,
         serverToken: viaServer ? app.trackerToken : null);
