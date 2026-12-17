@@ -32,21 +32,25 @@ Future<FoundStreams> findStreams(AppState app,
   return FoundStreams(ordered, demoteBadReleases(app.badReleases, ranked), false);
 }
 
-/// Leave out streams from debrid services you hid, or whose account ran out.
+/// Leave out streams from debrid services you hid, or whose account ran
+/// out, and on a friend's profile streams that aren't cached (they'd make
+/// the debrid account download them).
+bool _keep(AppState app, Set<String> hidden, StreamItem s) =>
+    !hidden.contains(streamService(s)) && !(app.cachedOnly && StreamInfo.parse(s).uncached);
+
 List<AddonStreams> _hideServices(AppState app, List<AddonStreams> groups) {
   final hidden = app.streamServicesHidden;
-  if (hidden.isEmpty) return groups;
+  if (hidden.isEmpty && !app.cachedOnly) return groups;
   return [
-    for (final g in groups)
-      AddonStreams(g.addon, g.streams.where((s) => !hidden.contains(streamService(s))).toList(), g.error),
+    for (final g in groups) AddonStreams(g.addon, g.streams.where((s) => _keep(app, hidden, s)).toList(), g.error),
   ];
 }
 
 FoundStreams _withoutHidden(AppState app, FoundStreams f) {
   final hidden = app.streamServicesHidden;
-  if (hidden.isEmpty) return f;
-  return FoundStreams(_hideServices(app, f.byAddon),
-      f.ranked.where((s) => !hidden.contains(streamService(s))).toList(), f.fromServer);
+  if (hidden.isEmpty && !app.cachedOnly) return f;
+  return FoundStreams(
+      _hideServices(app, f.byAddon), f.ranked.where((s) => _keep(app, hidden, s)).toList(), f.fromServer);
 }
 
 /// Results in the order your addons are listed in Settings.

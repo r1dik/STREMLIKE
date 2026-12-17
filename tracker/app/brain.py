@@ -372,7 +372,7 @@ async def _addon_streams(url: str, type_: str, video_id: str) -> dict | None:
 
 async def find_streams(settings: dict, type_: str, video_id: str, meta_id: str | None, max_height: int,
                        prefer: dict | None = None, truehd_ok: bool = False,
-                       auto_hidden: set[str] | None = None) -> dict:
+                       auto_hidden: set[str] | None = None, cached_only: bool = False) -> dict:
     """prefer: {"b", "g", "h"} release to stick to (e.g. the episode playing
     now), instead of the one saved for the show."""
     addons, prefs, memory = profile_setup(settings, meta_id, max_height)
@@ -385,7 +385,9 @@ async def find_streams(settings: dict, type_: str, video_id: str, meta_id: str |
     # has run out, aren't offered at all.
     hidden = {str(x) for x in _decode(settings.get("hiddenDebrid"), []) or []} | (auto_hidden or set())
     hidden_count: dict[str, int] = {}
-    if hidden:
+    # Friends' profiles only get streams that play instantly (cached): an
+    # uncached one makes the debrid account download it.
+    if hidden or cached_only:
         kept_groups = []
         for g in groups:
             kept = []
@@ -393,6 +395,8 @@ async def find_streams(settings: dict, type_: str, video_id: str, meta_id: str |
                 svc = stream_service(st)
                 if svc in hidden:
                     hidden_count[svc] = hidden_count.get(svc, 0) + 1
+                elif cached_only and parse_info(st).uncached:
+                    hidden_count["uncached"] = hidden_count.get("uncached", 0) + 1
                 else:
                     kept.append(st)
             kept_groups.append({**g, "streams": kept})

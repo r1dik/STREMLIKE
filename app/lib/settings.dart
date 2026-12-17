@@ -1250,6 +1250,9 @@ class AppState extends ChangeNotifier {
     return ('$base/join/${r['code']}', DateTime.tryParse('${r['expires_at'] ?? ''}')?.toLocal());
   }
 
+  /// Friends only ever get streams that play instantly (cached).
+  bool get cachedOnly => isFriendLogin || (activeProfile?.isFriend ?? false);
+
   /// The home's profiles: the ones "Who's watching?" and the profile menu
   /// offer. Friends' profiles live under Settings › Profiles › Friends.
   List<Profile> get homeProfiles => isFriendLogin

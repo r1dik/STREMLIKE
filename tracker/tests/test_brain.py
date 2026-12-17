@@ -52,7 +52,8 @@ def test_streams_endpoint_uses_the_profiles_addons(monkeypatch):
                 return httpx.Response(500)
             return httpx.Response(200, json={"id": "a", "name": "Addon A", "types": ["movie"], "resources": ["stream"],
                                              "idPrefixes": ["tt"]})
-        return httpx.Response(200, json={"streams": [s("720p Spanish"), s("1080p English")]})
+        return httpx.Response(200, json={"streams": [s("720p Spanish"), s("1080p English"),
+                                                     s("2160p English [TB download] uncached")]})
 
     monkeypatch.setattr(brain, "_client", httpx.AsyncClient(transport=httpx.MockTransport(handler)))
     brain._manifests.clear()
@@ -76,6 +77,13 @@ def test_streams_endpoint_uses_the_profiles_addons(monkeypatch):
         r2 = c.get("/brain/streams", headers=fp, params={"type": "movie", "id": "tt123"}).json()
         assert "Addon A" in [a["addon"] for a in r2["addons"]] and r2["ranked"]
         assert "a.example" in hosts and "old.example" not in hosts
+        # The main profile sees uncached streams; a friend's profile never does
+        main_names = [st["name"] for a in r["addons"] for st in a["streams"]]
+        assert any("uncached" in n for n in main_names)
+        c.patch(f"/users/{p['id']}", headers=AUTH, json={"friend": True})
+        r3 = c.get("/brain/streams", headers=fp, params={"type": "movie", "id": "tt123"}).json()
+        assert not any("uncached" in st["name"] for a in r3["addons"] for st in a["streams"])
+        assert r3["hidden"].get("uncached")
 
         # With sharing off, each profile has only its own addons again
         import app.main as m

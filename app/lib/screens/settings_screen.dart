@@ -504,12 +504,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
         ),
-        SwitchListTile(
-          title: const Text('Skip uncached streams'),
-          subtitle: const Text('Only auto-pick streams your debrid can play instantly'),
-          value: state.skipUncached,
-          onChanged: (v) => app.setStreamPrefs(skipUnc: v),
-        ),
+        if (state.cachedOnly)
+          const ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text('Only cached streams'),
+            subtitle: Text('This profile only gets streams that play instantly. Set by the server\'s owner'),
+          )
+        else
+          SwitchListTile(
+            title: const Text('Skip uncached streams'),
+            subtitle: const Text('Only auto-pick streams your debrid can play instantly'),
+            value: state.skipUncached,
+            onChanged: (v) => app.setStreamPrefs(skipUnc: v),
+          ),
         SwitchListTile(
           title: const Text('Avoid Dolby Vision-only streams'),
           subtitle: const Text('They show wrong colours on most PC screens; DV + HDR is fine'),

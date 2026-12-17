@@ -293,6 +293,11 @@ LoginOnly = Annotated[int | None, Depends(login_only)]
 OwnerLogin = Annotated[None, Depends(owner_login)]
 
 
+def _friend(user: User) -> bool:
+    """A friend's profile, or anyone signed in with a friend's invite."""
+    return bool(getattr(user, "is_friend", False) or user.friend)
+
+
 def not_friend(user: User) -> None:
     if getattr(user, "is_friend", False):
         raise HTTPException(status_code=403, detail="Only the server's owner can do that")
@@ -1037,7 +1042,8 @@ async def brain_streams(
     if prefer_binge or prefer_group:
         prefer = {"b": prefer_binge, "g": prefer_group, "h": prefer_height}
     return await brain.find_streams(settings, type, id, meta_id, max_height, prefer, truehd_ok=truehd,
-                                    auto_hidden=await _expired_services(user.id, settings))
+                                    auto_hidden=await _expired_services(user.id, settings),
+                                    cached_only=_friend(user))
 
 
 @app.get("/brain/addon")
