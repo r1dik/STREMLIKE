@@ -27,20 +27,22 @@ jobs:
           echo "$(date -u '+%Y-%m-%d %H:%M') UTC ($(git rev-parse --short HEAD))" > tracker/app/VERSION
           (cd tracker && zip -qr ../MediaTracker-Server.zip . -x "tests/*" "*__pycache__*" ".env" "*.db" ".server-version" "update.log" "control/*")
           (cd aiostreams && zip -qr ../AIOStreams-Server.zip . -x ".env" "data/*")
+          (cd aiometadata && zip -qr ../AIOMetadata-Server.zip . -x ".env")
 
       - name: Publish the "server" release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete server --yes --cleanup-tag || true
-          gh release create server MediaTracker-Server.zip AIOStreams-Server.zip \
-            --title "Server packages (tracker + AIOStreams)" \
+          gh release create server MediaTracker-Server.zip AIOStreams-Server.zip AIOMetadata-Server.zip \
+            --title "Server packages (Media Tracker, AIOStreams, AIOMetadata)" \
             --target ${{ github.event.workflow_run.head_sha || github.sha }} --prerelease \
             --notes "$(cat <<'NOTES'
-          Two self-hosted packages for a Windows PC/server with Docker Desktop. Extract one, then double-click **setup.bat**. The tracker then updates itself every few hours; AIOStreams updates when you run its setup.bat again.
+          Self-hosted packages for a Windows PC/server with Docker Desktop. Extract one, then double-click **setup.bat**. The tracker then updates itself every few hours; AIOStreams and AIOMetadata update when you run their setup.bat again. Full guide: https://github.com/r1dik/STREMLIKE#self-hosting-everything
 
           - **MediaTracker-Server.zip**: watch progress, library and settings sync for Stream Player. Updating? Extract over your media-tracker folder (keep your .env).
-          - **AIOStreams-Server.zip**: your own private AIOStreams. Each person should run their own with their own debrid accounts.
+          - **AIOStreams-Server.zip**: your own private AIOStreams (finds streams with your debrid accounts).
+          - **AIOMetadata-Server.zip**: your own AIOMetadata (title pages, episode lists, anime matching).
           NOTES
           )"
           # Make sure it's published (not left as a draft), or servers can't see it.

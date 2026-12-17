@@ -12,118 +12,148 @@ does the heavy lifting.
 | `app/` | The app: Windows, plus one Android APK for phones and Fire TV / Android TV |
 | `tracker/` | The server ("Media Tracker"), runs in Docker. See [tracker/README.md](tracker/README.md) |
 | `aiostreams/` | One-click package for your own private AIOStreams. See [aiostreams/README.md](aiostreams/README.md) |
-| `aiometadata/` | How to run your own AIOMetadata (optional). See [aiometadata/README.md](aiometadata/README.md) |
+| `aiometadata/` | One-click package for your own AIOMetadata. See [aiometadata/README.md](aiometadata/README.md) |
 
-## What you need
+## Downloads
 
-- A Windows PC that stays on (the "server") with
-  [Docker Desktop](https://www.docker.com/products/docker-desktop/).
-- A debrid account (TorBox, Real-Debrid, ...) for AIOStreams.
-- [Tailscale](https://tailscale.com/download) on the server and your devices if
-  you want to watch away from home (no port forwarding or domain needed).
-- Free API keys, added in the app later:
-  - **TMDB** (themoviedb.org → Settings → API): the Browse page's streaming
-    service tabs, movie collections, and AIOMetadata.
-  - **MDBList** and/or **OMDb**: IMDb and Rotten Tomatoes scores on posters
-    (with both, OMDb takes over when MDBList's daily limit runs out).
+These links always get the newest version.
 
-## Install
+| What | Download | What it does |
+|---|---|---|
+| **Stream Player for Windows** | [StreamPlayer-Windows.zip](https://github.com/r1dik/STREMLIKE/releases/download/latest/StreamPlayer-Windows.zip) | The app for PCs |
+| **Stream Player for Android / Fire TV** | [StreamPlayer-Android.apk](https://github.com/r1dik/STREMLIKE/releases/download/latest/StreamPlayer-Android.apk) | One app for phones, tablets, Fire TV and Android TV |
+| **Media Tracker (the server)** | [MediaTracker-Server.zip](https://github.com/r1dik/STREMLIKE/releases/download/server/MediaTracker-Server.zip) | Profiles, watch history, library, settings sync, finding streams, invites, watch together |
+| **AIOStreams** | [AIOStreams-Server.zip](https://github.com/r1dik/STREMLIKE/releases/download/server/AIOStreams-Server.zip) | Your own private AIOStreams: finds streams with your debrid service |
+| **AIOMetadata** | [AIOMetadata-Server.zip](https://github.com/r1dik/STREMLIKE/releases/download/server/AIOMetadata-Server.zip) | Your own AIOMetadata: title pages, episode lists, anime matching |
 
-Everything is on this repo's **Releases** page: the **server** release has the
-server packages, **latest** has the apps.
+All releases: [Releases page](https://github.com/r1dik/STREMLIKE/releases) (**latest** = the apps,
+**server** = the server packages).
 
-### 1. The server (Media Tracker)
+## Self-hosting everything
 
-1. Download **MediaTracker-Server.zip**, extract it somewhere permanent (e.g.
-   `C:\Users\<you>\media-tracker`).
-2. Double-click **setup.bat** and allow the admin prompt.
-3. It shows the **server address** (port 8080, or 8090 if 8080 is taken) and
-   your **API key**, already copied to the clipboard. Keep the key private.
+Everything runs on one Windows PC that stays on (the "server"). Each server
+package is a zip with a **setup.bat**: extract it somewhere permanent, double-click
+setup.bat, allow the admin prompt. Running setup.bat again later updates it and
+keeps your settings.
 
-It keeps itself up to date (every 6 hours), and you can update it right away
-with **Update now**: in the app (Settings → Server) or on the server's own page,
-`http://<server>:<port>/server`. Backups run every 24 hours.
-More in [tracker/README.md](tracker/README.md).
+### What you need
 
-### 2. AIOStreams (your streams)
+- A Windows PC that stays on, with
+  [Docker Desktop](https://www.docker.com/products/docker-desktop/) (start it once
+  and let it finish setting up).
+- [Tailscale](https://tailscale.com/download) on the server (free), so your own
+  devices can reach it away from home. No port forwarding or domain needed.
+- A debrid account (TorBox recommended: several places can stream at once;
+  Real-Debrid allows one place at a time).
+- Free API keys, added later: **TMDB** (themoviedb.org → Settings → API) for
+  AIOMetadata and the Browse page; **MDBList** and/or **OMDb** for ratings on
+  posters; **TVDB** if AIOMetadata uses TVDB for shows.
 
-1. Download **AIOStreams-Server.zip**, extract it, double-click **setup.bat**.
-2. On the configure page that opens, add your debrid service and scrapers,
-   then copy the **manifest link** at the end.
+### 1. Media Tracker (the server)
 
-Details in [aiostreams/README.md](aiostreams/README.md). Using a public
-AIOStreams instance works too; just copy its manifest link instead.
+1. Download [MediaTracker-Server.zip](https://github.com/r1dik/STREMLIKE/releases/download/server/MediaTracker-Server.zip) and
+   extract it to e.g. `C:\Users\<you>\media-tracker`.
+2. Double-click **setup.bat**.
+3. It shows the **server address** (port 8080, or 8090 if 8080 is taken) and your
+   **API key** (already copied to the clipboard). Keep the key private.
+
+It updates itself every 6 hours (or **Update now** in the app, Settings → Server,
+or on `http://<server>:<port>/server`) and makes a backup every 24 hours. More in
+[tracker/README.md](tracker/README.md).
+
+### 2. AIOStreams (finds your streams)
+
+1. Download [AIOStreams-Server.zip](https://github.com/r1dik/STREMLIKE/releases/download/server/AIOStreams-Server.zip), extract it
+   to e.g. `C:\Users\<you>\aiostreams`, double-click **setup.bat**.
+2. The configure page opens: add your debrid service and scrapers, sort and
+   filter how you like, then copy the **manifest link** at the end.
+
+Keep the `.env` file and `data` folder safe (never change `SECRET_KEY`). Details:
+[aiostreams/README.md](aiostreams/README.md).
 
 ### 3. AIOMetadata (title pages and episodes)
 
-Use the public instance (`https://aiometadata.elfhosted.com/configure`) or run
-your own: [aiometadata/README.md](aiometadata/README.md). Either way, save your
-setup and copy its manifest link.
+1. Download [AIOMetadata-Server.zip](https://github.com/r1dik/STREMLIKE/releases/download/server/AIOMetadata-Server.zip), extract
+   it to e.g. `C:\Users\<you>\aiometadata`, double-click **setup.bat**.
+2. The configure page opens: add your TMDB key (and TVDB if you use it), set a
+   password, save, and copy the **manifest link**.
+3. **Export** your setup (Configuration tab) and keep the file: importing it puts
+   everything back if a setup is ever lost.
 
-### 4. The Windows app
+Settings and tips (providers, catalogs, Dockge): [aiometadata/README.md](aiometadata/README.md).
+The public instance (`https://aiometadata.elfhosted.com/configure`) works too.
 
-Download **StreamPlayer-Windows.zip** from **latest**, extract it to a folder
-you can write to (Documents, not Program Files) and run `Stream Player.exe`.
-It updates itself from then on.
+### 4. The apps
 
-### 5. Phones and Fire TV / Android TV
+- **Windows:** download [StreamPlayer-Windows.zip](https://github.com/r1dik/STREMLIKE/releases/download/latest/StreamPlayer-Windows.zip),
+  extract it to a folder you can write to (Documents, not Program Files), run
+  `Stream Player.exe`.
+- **Phone / tablet:** open [StreamPlayer-Android.apk](https://github.com/r1dik/STREMLIKE/releases/download/latest/StreamPlayer-Android.apk)
+  (or `http://<server>:<port>/app.apk`) in the phone's browser and install it
+  (allow installing from your browser when Android asks).
+- **Fire TV / Android TV:** install **Downloader** from the app store, enter
+  `http://<server>:<port>/app.apk`, install. On first start it shows a 4-digit
+  code: on your phone or PC (already set up) open **Settings → Server → Set up a
+  TV**, pick the TV and type the code.
 
-- **Phone:** open `http://<server>:<port>/app.apk` in the phone's browser and
-  install it (allow installing from your browser when Android asks).
-- **Fire TV:** install **Downloader** from the Amazon app store, enter
-  `http://<server>:<port>/app.apk`, install. The app shows a 4-digit code on
-  first start: on your phone or PC (already set up) open **Settings → Set up a
-  TV**, pick the TV and type the code. No typing the key with a remote.
+The apps update themselves.
 
-The APK is also on the **latest** release (`StreamPlayer-Android.apk`).
-It updates itself too (Android asks you to confirm).
+### 5. First run (on your first device)
 
-## First run (on your first device)
+1. **Settings → Server:** the server address and API key, then **Save & test**.
+2. **Settings → Addons:** paste the AIOMetadata link first, then AIOStreams.
+3. **Settings → Connected services:** your TMDB key (and AniList login if you use it).
+4. **Settings → Home & posters:** your MDBList and/or OMDb key for ratings.
+5. **Settings → Profiles:** a profile for everyone in your home (optional).
 
-1. **Settings → Server:** enter the server address and API key, **Save & test**.
-2. **Settings → Profiles:** add a profile for everyone in the house (optional).
-3. **Settings → Addons:** paste the AIOMetadata link first, then AIOStreams.
-4. **Settings → Connected services:** your TMDB key (and AniList login if you use it).
-5. **Settings → Home & posters:** your MDBList and/or OMDb key for ratings.
+Settings live on your server, so other devices only need step 1 (or the TV code).
+Every profile uses the main profile's addons and keys.
 
-Settings are saved on your server, so every other device just needs step 1
-(or the TV code) and gets the rest.
+### 6. Away from home and friends (optional)
+
+- **Your own devices away from home:** install Tailscale on them and sign in with
+  your account; use the server's Tailscale address (`http://100.x.x.x:<port>`).
+- **A public address (so friends need nothing but the app, and your phone works
+  without Tailscale):** on the server, in an admin terminal:
+  `tailscale funnel --bg <port>`. The first time it asks you to allow HTTPS and
+  Funnel. It prints an address like `https://<server>.<tailnet>.ts.net`; put it in
+  **Settings → Server → Address for friends**. Only Stream Player's server becomes
+  public, nothing else on the PC or your network. `tailscale funnel --https=443 off`
+  turns it off.
+- **Invite a friend:** see [Friends on your server](#friends-on-your-server).
+
+### Updating
+
+- **Apps:** update themselves (Settings → Updates to check now).
+- **Media Tracker:** updates itself every 6 hours, or **Update now**.
+- **AIOStreams / AIOMetadata:** run their setup.bat again (or **Update** in Dockge).
 
 ## Friends on your server
 
-A friend away from your home can use your server with their own profile:
+A friend can use your server from their own home with their own profile:
 
-1. **Share only the server through Tailscale:** in the Tailscale admin console →
-   **Machines** → the server's **⋯** → **Share**, and send them the invite link.
-   They install Tailscale, sign in with any account and accept it. They see that
-   one machine, nothing else on your network.
-   **No Tailscale for friends (optional):** turn on Tailscale Funnel for the
-   server's port, so it also has a public https address. On the server, in an
-   admin terminal: `tailscale funnel --bg 8090` (first time: allow HTTPS
-   certificates when it asks). Put the https address it prints in Settings →
-   Server → **Address for friends**. Invites then use it, friends' apps that
-   already joined switch to it by themselves, and friends need nothing but
-   Stream Player. Only Stream Player's server goes public (nothing else on the
-   machine or your network); `tailscale funnel --https=443 off` turns it off.
-2. **Send them an invite:** Settings → Profiles → **Invite a friend**. Type their
-   name and copy the link it shows (check it uses the server's Tailscale address,
-   `http://100.x.x.x:8090/...`). It makes them a profile and works once, for 7 days.
-3. On their device they install the app (opening the link in a browser shows the
-   download links), go to Settings → Server → **Join with an invite** and paste
-   the link. Their app is signed in to only their profile: they can't see or open
-   other profiles, change addons or manage the server. No API key to send.
-   For more devices in their home, make another invite link for the same
-   profile (one per device), or use **Set up a TV** from a device that's
-   already signed in. All their devices stay signed in.
+1. **Invite them:** Settings → Profiles → **Invite a friend**, type their name,
+   **Copy link** and send it. It makes them a profile and works once, for 7 days.
+   With an **Address for friends** set (above), the link uses it and they need
+   nothing but Stream Player. Without it they need Tailscale: share only the
+   server with them (Tailscale admin console → **Machines** → the server's **⋯** →
+   **Share**).
+2. **They join:** install the app (opening the link in a browser shows the
+   download links), then Settings → Server → **Join with an invite** and paste it.
+   For more devices: **New link** on their profile (one per device), or **Set up a
+   TV** from a device that's already signed in.
 
-Every profile uses your addons, server settings and TMDB / ratings keys; everything
-else (languages, subtitles, playback options, library, history, AniList, debrid)
-is their own. To cut someone off, use **Remove access** on their profile (their
-history stays) or remove their Tailscale share.
+What friends get:
 
-Video goes straight from their debrid to their device; your server only sends
-lists, progress and settings, so it barely uses your internet. Each person's
-Play on TV list only shows the TVs and PCs on their own Wi-Fi.
+- Their own profile, history, library, languages, subtitles, playback options,
+  AniList. Your addons, server settings and TMDB / ratings keys.
+- Only cached streams, and never Real-Debrid ones (one place at a time).
+- They can't see or open other profiles, change addons, see addon links, or manage
+  the server. Their profiles are listed under **Settings → Profiles → Friends**,
+  not in "Who's watching?".
+- **Remove access** signs out all their devices (their profile stays).
+- Video goes straight from the debrid service to their device; your server only
+  sends lists, progress and settings.
 
 ## Casting to TVs
 
@@ -131,10 +161,13 @@ Play on TV list only shows the TVs and PCs on their own Wi-Fi.
 
 - TVs and PCs with Stream Player open (Fire TV, Android TV, Windows)
 - **Chromecast / Google TV** and **smart TVs that take DLNA** (Samsung, LG, Sony, ...)
-- **Roku TVs and sticks**, through Roku's built-in "Play on Roku" player. On the
+- **Roku TVs and sticks**, through the free **Media Assistant** app on the Roku
+  (or Roku's own "Play on Roku" player, which some Rokus no longer have). On the
   Roku, set **Settings → System → Advanced system settings → Control by mobile
-  apps → Network access** to **Permissive**. If the Roku is missing Play on Roku,
-  the app opens it in the Roku Channel Store: press Add with the Roku remote.
+  apps → Network access** to **Permissive**. If Media Assistant isn't installed,
+  the app opens it in the Roku Channel Store: press **Add app** with the Roku
+  remote, then cast again. Rokus play some audio formats (DD+, DTS, Atmos) out of
+  sync, so the app prefers other releases when casting to one.
 
 The TV plays the stream itself; your phone or PC is the remote.
 
@@ -149,13 +182,6 @@ The TV plays the stream itself; your phone or PC is the remote.
   server update) and the app plays them with its own player. The Trailer popup on
   Windows needs Microsoft's WebView2; if it's broken, it opens YouTube in your
   browser instead.
-
-## Updating
-
-- **Apps:** update themselves (Settings → Updates to check now).
-- **Server:** updates itself every 6 hours, or press **Update now**.
-- **AIOStreams:** run its `setup.bat` again.
-- **AIOMetadata (self-hosted):** Dockge → the stack → **Update**.
 
 ## For developers
 

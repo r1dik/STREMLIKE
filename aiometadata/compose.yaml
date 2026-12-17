@@ -1,0 +1,45 @@
+# AIOMetadata for Stream Player. setup.bat writes HOST_NAME into .env.
+services:
+  aiometadata:
+    image: ghcr.io/cedya77/aiometadata:latest
+    container_name: aiometadata
+    restart: unless-stopped
+    init: true
+    tty: true
+    ports:
+      - 3232:3232
+    env_file:
+      - .env
+    environment:
+      REDIS_URL: redis://aiometadata_redis:6379
+      DATABASE_URI: sqlite://addon/data/db.sqlite
+    volumes:
+      - aiometadata_data:/app/addon/data
+    depends_on:
+      aiometadata_redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3232/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  aiometadata_redis:
+    image: redis:latest
+    container_name: aiometadata_redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --save 3600 1
+    volumes:
+      - aiometadata_cache:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+# Kept in Docker's own storage, not a Windows folder: AIOMetadata's database
+# (SQLite) can lose saved setups on a folder shared from Windows.
+volumes:
+  aiometadata_data:
+  aiometadata_cache:
