@@ -142,7 +142,7 @@ class _ReceiveDialogState extends State<_ReceiveDialog> {
           if (_error != null)
             Text(_error!, style: TextStyle(color: theme.colorScheme.error))
           else ...[
-            const Text('On your phone or PC (already connected), open Settings → "Set up a TV" '
+            const Text('On a phone or PC that\'s already connected, open Settings › Server › "Set up another device" '
                 'and enter this code:'),
             const SizedBox(height: 16),
             Center(
@@ -266,7 +266,7 @@ class _SendDialogState extends State<_SendDialog> {
       setState(() => _message = text.isEmpty ? 'The TV said no (${res.statusCode})' : text);
     } catch (e) {
       if (mounted) {
-        setState(() => _message = 'Couldn\'t reach the TV at $ip. Is "Set up from my phone" open on it, '
+        setState(() => _message = 'Couldn\'t reach the device at $ip. Is "Set up from another device" open on it, '
             'and are you on the same Wi-Fi?');
       }
     } finally {
@@ -279,12 +279,12 @@ class _SendDialogState extends State<_SendDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return AlertDialog(
-      title: const Text('Set up a TV'),
+      title: const Text('Set up another device'),
       content: SizedBox(
         width: 480,
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('On the TV, open Stream Player → Settings → "Set up from my phone". '
+            const Text('On the new device (TV, phone or PC, on this Wi-Fi), open Stream Player › Settings › Server › "Set up from another device". '
                 'It shows up here, then type the code it shows.'),
             const SizedBox(height: 12),
             if (_found.isEmpty)

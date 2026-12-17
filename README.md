@@ -142,7 +142,7 @@ A friend can use your server from their own home with their own profile:
    download links), then Settings → Server → **Join with an invite** and paste it.
    For more devices they choose **Add another device** in Settings → Server on a
    device that's already signed in (a one-time link for their own profile), or
-   **Set up a TV**. You can also make one with **New link** on their profile.
+   **Set up another device**. You can also make one with **New link** on their profile.
 
 What friends get:
 

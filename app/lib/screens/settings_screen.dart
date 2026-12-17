@@ -162,7 +162,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const SizedBox(height: 16),
             SelectableText(link, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
             const SizedBox(height: 12),
-            Text('For a TV, Set up a TV above is quicker (no link to type).', style: Theme.of(d).textTheme.bodySmall),
+            Text('A device on the same Wi-Fi? Set up another device above is quicker (no link to type).', style: Theme.of(d).textTheme.bodySmall),
           ]),
         ),
         actions: [
@@ -344,7 +344,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             FilledButton.tonalIcon(
               autofocus: Device.isTv && state.tracker == null,
               icon: const Icon(Icons.phonelink_setup),
-              label: const Text('Set up from my phone'),
+              label: const Text('Set up from another device'),
               onPressed: () async {
                 await showReceivePairing(context);
                 _url.text = app.trackerUrl;
@@ -354,7 +354,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           if (state.tracker != null && !Device.isTv)
             OutlinedButton.icon(
               icon: const Icon(Icons.tv),
-              label: const Text('Set up a TV'),
+              label: const Text('Set up another device'),
               onPressed: () => showSendPairing(context),
             ),
           OutlinedButton.icon(
