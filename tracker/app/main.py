@@ -1042,8 +1042,22 @@ async def brain_streams(
     if prefer_binge or prefer_group:
         prefer = {"b": prefer_binge, "g": prefer_group, "h": prefer_height}
     return await brain.find_streams(settings, type, id, meta_id, max_height, prefer, truehd_ok=truehd,
-                                    auto_hidden=await _expired_services(user.id, settings),
+                                    auto_hidden=await _hidden_services(user, settings),
                                     cached_only=_friend(user))
+
+
+async def _hidden_services(user: User, settings: dict) -> set[str]:
+    """Debrid services whose streams this profile never gets: run-out
+    accounts; the services the main profile hid (the shared addons use its
+    accounts); and, for friends, Real-Debrid (one place at a time: a friend
+    streaming from it at the same time as you can get the account banned)."""
+    hidden = await _expired_services(user.id, settings)
+    if user.id != OWNER_ID:
+        own = await asyncio.to_thread(_profile_settings, OWNER_ID)
+        hidden |= {str(x) for x in brain._decode(own.get("hiddenDebrid"), []) or []}
+    if _friend(user):
+        hidden.add("rd")
+    return hidden
 
 
 @app.get("/brain/addon")

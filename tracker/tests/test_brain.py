@@ -53,7 +53,8 @@ def test_streams_endpoint_uses_the_profiles_addons(monkeypatch):
             return httpx.Response(200, json={"id": "a", "name": "Addon A", "types": ["movie"], "resources": ["stream"],
                                              "idPrefixes": ["tt"]})
         return httpx.Response(200, json={"streams": [s("720p Spanish"), s("1080p English"),
-                                                     s("2160p English [TB download] uncached")]})
+                                                     s("2160p English [TB download] uncached"),
+                                                     s("[RD+] 1080p English")]})
 
     monkeypatch.setattr(brain, "_client", httpx.AsyncClient(transport=httpx.MockTransport(handler)))
     brain._manifests.clear()
@@ -84,6 +85,15 @@ def test_streams_endpoint_uses_the_profiles_addons(monkeypatch):
         r3 = c.get("/brain/streams", headers=fp, params={"type": "movie", "id": "tt123"}).json()
         assert not any("uncached" in st["name"] for a in r3["addons"] for st in a["streams"])
         assert r3["hidden"].get("uncached")
+        # ...nor Real-Debrid ones (you still do)
+        assert not any("[RD" in st["name"] for a in r3["addons"] for st in a["streams"])
+        assert any("[RD" in st["name"] for a in r["addons"] for st in a["streams"])
+        # A service the main profile hides is hidden for every profile
+        c.patch(f"/users/{p['id']}", headers=AUTH, json={"friend": False})
+        c.put("/settings/app", headers=AUTH, json={"data": {
+            "addonUrls": json.dumps(["https://a.example/manifest.json"]), "hiddenDebrid": json.dumps(["rd"])}})
+        r4 = c.get("/brain/streams", headers=fp, params={"type": "movie", "id": "tt123"}).json()
+        assert not any("[RD" in st["name"] for a in r4["addons"] for st in a["streams"]) and r4["hidden"]["rd"]
 
         # With sharing off, each profile has only its own addons again
         import app.main as m
