@@ -37,6 +37,10 @@ class AddonClient {
   /// server, which caches them. Falls back to asking the addon directly.
   Future<Map<String, dynamic>?> Function(String url)? viaServer;
 
+  /// This device can't reach the addons itself (not on your home network
+  /// or Tailscale): only ever ask the server, don't wait on the addon.
+  bool Function()? serverOnly;
+
   /// Hides titles from every row, search and list (kids profiles).
   bool Function(MetaPreview item)? itemFilter;
 
@@ -77,6 +81,7 @@ class AddonClient {
       } catch (e) {
         // server down or addon not synced yet: ask the addon directly
         serverSaid = '$e'.replaceFirst('Exception: ', '');
+        if (serverOnly?.call() == true) throw Exception('Server: $serverSaid');
       }
     }
     final http.Response res;

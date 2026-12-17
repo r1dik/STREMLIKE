@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, Security
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, StringConstraints
@@ -153,6 +154,30 @@ async def lifespan(_: FastAPI):
 
 server_log.install()
 app = FastAPI(title="Media Tracker", version="2.1.0", lifespan=lifespan)
+
+
+# App downloads (zip / apk) go out as they are.
+_UNCOMPRESSED = ("/updates/download", "/app.apk", "/apk", "/StreamPlayer-", "/windows", "/app.zip")
+
+
+class _Compress:
+    """Compressed answers (catalogs, lists, settings are mostly text and
+    shrink 5-10x): a big help over slow links such as Tailscale Funnel.
+    App downloads are sent as they are."""
+
+    def __init__(self, app_):
+        self.app = app_
+        self.gzip = GZipMiddleware(app_, minimum_size=1024, compresslevel=5)
+
+    async def __call__(self, scope, receive, send):
+        path = scope.get("path", "") if scope["type"] == "http" else ""
+        if path and not any(path.startswith(p) for p in _UNCOMPRESSED):
+            await self.gzip(scope, receive, send)
+        else:
+            await self.app(scope, receive, send)
+
+
+app.add_middleware(_Compress)
 
 
 @app.middleware("http")

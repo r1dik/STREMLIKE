@@ -262,7 +262,8 @@ class TrackerClient {
     final r = await _http
         .get(_u('/brain/addon', {'url': url}), headers: _headers)
         .timeout(const Duration(seconds: 30));
-    if (r.statusCode != 200) return null;
+    if (r.statusCode == 404 && !r.body.contains('detail')) return null; // older server
+    if (r.statusCode != 200) throw Exception(_detail(r));
     final j = jsonDecode(utf8.decode(r.bodyBytes));
     return j is Map<String, dynamic> ? j : null;
   }

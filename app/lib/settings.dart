@@ -96,8 +96,12 @@ class AppState extends ChangeNotifier {
   List<String> trackerFeatures = const [];
   /// True when stream finding will happen on the server right now.
   bool get usingServerBrain =>
-      serverBrain && syncSettings && tracker != null && trackerFeatures.contains('brain') &&
+      (serverBrain || mustUseServer) && syncSettings && tracker != null && trackerFeatures.contains('brain') &&
       pendingRemoteSettings == null;
+
+  /// This device can't reach the addons itself (a friend's, or one using
+  /// the server's public address): everything goes through the server.
+  bool get mustUseServer => isFriendLogin || trackerUrl.startsWith('https://');
   /// Settings found on your server the first time this device connects;
   /// the app asks whether to use them or keep this device's.
   Map<String, dynamic>? pendingRemoteSettings;
@@ -105,9 +109,12 @@ class AppState extends ChangeNotifier {
 
   late final AddonClient addons = AddonClient()
     ..viaServer = (url) async {
-      if (!usingServerBrain || !trackerFeatures.contains('addon-proxy')) return null;
+      // Through the server whenever it can (it caches, and the addons may
+      // only be reachable from home); straight to the addon otherwise.
+      if (tracker == null || !trackerFeatures.contains('addon-proxy') || pendingRemoteSettings != null) return null;
       return tracker?.addonViaServer(url);
     }
+    ..serverOnly = (() => mustUseServer)
     ..itemFilter = (item) =>
         !kidsMode || KidsFilter.allows(item.genres, item.certification, level: activeProfile?.kidsLevel ?? 'young');
   final DownloadManager downloads = DownloadManager();
@@ -1133,7 +1140,13 @@ class AppState extends ChangeNotifier {
     final t = tracker;
     if (t == null) return;
     try {
+      final before = trackerFeatures.contains('addon-proxy');
       trackerFeatures = await t.features();
+      // First connection on this device: addons tried before the server
+      // said it can fetch them get another go through it.
+      if (!before && trackerFeatures.contains('addon-proxy') && (addonErrors.isNotEmpty || manifests.isEmpty)) {
+        unawaited(reloadAddons());
+      }
       if (trackerFeatures.contains('wake')) _rememberWakeInfo(t);
       if (trackerFeatures.contains('public-url') && !isFriendLogin) {
         try {
