@@ -147,7 +147,8 @@ What friends get:
 
 - Their own profile, history, library, languages, subtitles, playback options,
   AniList. Your addons, server settings and TMDB / ratings keys.
-- Only cached streams, and never Real-Debrid ones (one place at a time).
+- Only cached streams, and none from debrid services you've hidden (Settings →
+  Playback on your main profile).
 - They can't see or open other profiles, change addons, see addon links, or manage
   the server. Their profiles are listed under **Settings → Profiles → Friends**,
   not in "Who's watching?".

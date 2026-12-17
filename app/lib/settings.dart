@@ -1001,9 +1001,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Friends never get Real-Debrid streams (one place at a time: it could
-  /// get your account banned).
-  Set<String> get streamServicesHidden => {...hiddenDebrid, ...expiredDebrid, if (cachedOnly) 'rd'};
+  Set<String> get streamServicesHidden => {...hiddenDebrid, ...expiredDebrid};
 
   // ---------------- Filler ----------------
 

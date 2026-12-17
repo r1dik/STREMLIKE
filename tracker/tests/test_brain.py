@@ -85,9 +85,8 @@ def test_streams_endpoint_uses_the_profiles_addons(monkeypatch):
         r3 = c.get("/brain/streams", headers=fp, params={"type": "movie", "id": "tt123"}).json()
         assert not any("uncached" in st["name"] for a in r3["addons"] for st in a["streams"])
         assert r3["hidden"].get("uncached")
-        # ...nor Real-Debrid ones (you still do)
-        assert not any("[RD" in st["name"] for a in r3["addons"] for st in a["streams"])
-        assert any("[RD" in st["name"] for a in r["addons"] for st in a["streams"])
+        # Real-Debrid isn't hidden from friends unless the main profile hides it
+        assert any("[RD" in st["name"] for a in r3["addons"] for st in a["streams"])
         # A service the main profile hides is hidden for every profile
         c.patch(f"/users/{p['id']}", headers=AUTH, json={"friend": False})
         c.put("/settings/app", headers=AUTH, json={"data": {
