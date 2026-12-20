@@ -193,6 +193,11 @@ Everything Stream Player can do (Windows app, Android phone / Fire TV app, and t
 - **Audio and subtitles**: preferred languages picked automatically when a video
   loads; track picker including subtitles from your addons.
 - **⚙ settings**: speed, subtitle size / height / background, subtitle and audio delay.
+- **Styled subtitles**: ASS/SSA subtitles (most anime releases) and Blu-ray/DVD
+  picture subtitles are drawn by mpv's libass with their own fonts, sign
+  translations placed on screen and karaoke; fonts inside the video load by
+  themselves (Android falls back to the system's Roboto). Your subtitle size /
+  height / background apply to plain subtitles (SRT, WebVTT).
 - **Volume** remembered between videos, plus optional **Even out loud scenes**.
 - **Mini player**: a small always-on-top window you can drag around.
 - **Per-show languages**: change audio or subtitles while watching a show and that
