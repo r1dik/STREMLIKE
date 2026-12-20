@@ -8,6 +8,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:window_manager/window_manager.dart' show DragToMoveArea;
 
 import '../debrid_wait.dart';
@@ -22,6 +23,7 @@ import '../sub_fonts.dart';
 import '../sub_render.dart';
 import '../tracker_client.dart';
 import '../upscale.dart';
+import '../upscale_sizer.dart';
 import '../widgets/episode_panel.dart';
 import '../filler.dart';
 import '../app_log.dart';
@@ -205,6 +207,25 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
 
   /// Anime4K upscaling (Windows) on for this video.
   bool _upscaleOn = false;
+
+  /// Puts the picture at screen size for upscaling, one careful step at a
+  /// time, after the video has opened (see [UpscaleSizer]).
+  late final UpscaleSizer _sizer = UpscaleSizer(
+    setSize: (w, h) => controller.setSize(width: w, height: h),
+    drawnSize: () {
+      final r = controller.rect.value;
+      if (r == null || r.width <= 0 || r.height <= 0) return null;
+      return (w: r.width.round(), h: r.height.round());
+    },
+    isBusy: () => player.state.buffering || !_started,
+    log: AppLog.add,
+    onBigStart: () async => (await SharedPreferences.getInstance()).setBool(_kBigPending, true),
+    onBigDone: () async => (await SharedPreferences.getInstance()).remove(_kBigPending),
+  );
+
+  /// Set while the picture switches to the upscaling size. Still set when the
+  /// app starts again means the app closed during that switch.
+  static const _kBigPending = 'upscaleBigPicturePending';
   bool _aniSynced = false;
   bool _audioPicked = false;
   bool _subsPicked = false;
@@ -298,6 +319,8 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
         if (a.type != 'movie') app.rememberRelease(a.metaId, _current);
         _maybeCatchUp();
         _matchFrameRate();
+        // Upscaling's bigger picture waits for the video to be playing.
+        _sizeForUpscale();
       }
       _onTick();
     }));
@@ -390,7 +413,14 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       lastPicture = picture;
       AppLog.add('Player: picture $picture');
     }));
-    if (Upscale.supported) _subs.add(player.stream.videoParams.listen((_) => _sizeForUpscale()));
+    if (Upscale.supported) {
+      _subs.add(player.stream.videoParams.listen((_) => _sizeForUpscale()));
+      // The picture can only be resized once the video is playing.
+      _subs.add(player.stream.buffering.listen((b) {
+        if (!b) _sizeForUpscale();
+      }));
+      _checkBigPictureCrash();
+    }
 
     _saveTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (_playing) _saveProgress();
@@ -1680,31 +1710,39 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   /// The player normally draws the video at its own size and the app
   /// stretches that; the upscaler needs to draw at screen size to add detail.
   /// So while it's on, draw at the screen's size (same shape as the video).
+  /// [UpscaleSizer] waits for the video to settle first and falls back to
+  /// the normal size if the bigger picture doesn't take.
   Future<void> _sizeForUpscale() async {
     if (!Upscale.supported || !mounted) return;
     try {
       final p = player.state.videoParams;
-      final vw = p.dw ?? p.w, vh = p.dh ?? p.h;
+      final turned = p.rotate == 90 || p.rotate == 270;
+      final dw = p.dw ?? p.w, dh = p.dh ?? p.h;
       final screen = View.of(context).display.size;
-      if (!_upscaleOn || vw == null || vh == null || vw <= 0 || vh <= 0 || screen.isEmpty) {
-        await controller.setSize();
-        return;
-      }
-      var w = screen.width, h = screen.width * vh / vw;
-      if (h > screen.height) {
-        h = screen.height;
-        w = screen.height * vw / vh;
-      }
-      // Already at least screen size (4K on a 4K screen): nothing to add.
-      if (w <= vw * 1.05) {
-        await controller.setSize();
-        return;
-      }
-      AppLog.add('Player: drawing at ${w.round()}x${h.round()} for upscaling');
-      await controller.setSize(width: w.round() & ~1, height: h.round() & ~1);
+      _sizer.request(UpscaleView(
+        on: _upscaleOn,
+        videoW: turned ? dh : dw,
+        videoH: turned ? dw : dh,
+        screenW: screen.width,
+        screenH: screen.height,
+      ));
     } catch (e) {
       AppLog.add('Upscaling size: $e');
     }
+  }
+
+  /// If the app closed while switching to the upscaling size last time,
+  /// keep this video at the normal size (the shaders still run) and say so
+  /// in the log. The next video tries the bigger picture again.
+  Future<void> _checkBigPictureCrash() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(_kBigPending) != true) return;
+      await prefs.remove(_kBigPending);
+      _sizer.failed = true;
+      AppLog.add('Upscaling: the app closed while switching to the bigger picture last time; '
+          'this video stays at its normal size (upscaling still on)');
+    } catch (_) {}
   }
 
   void _toggleUpscale() {
@@ -1714,6 +1752,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       return;
     }
     _upscaleOn = !_upscaleOn;
+    _sizer.reset();
     _applyUpscale();
     if (mounted) setState(() {});
   }
@@ -3314,6 +3353,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
 
   @override
   void dispose() {
+    _sizer.dispose();
     _partyTimer?.cancel();
     _applyClear?.cancel();
     _partyStartTimer?.cancel();

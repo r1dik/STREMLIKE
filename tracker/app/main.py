@@ -688,7 +688,8 @@ def _report_text(r: ProblemReport) -> str:
         f"Server: {_version() or 'unknown'}\n\n"
         f"What happened:\n{r.note or '(no note)'}\n\n"
         f"===== App log =====\n{r.app_log}\n\n"
-        f"===== Server log =====\n{r.server_log}\n"
+        # Reports saved before links were hidden are cleaned when read.
+        f"===== Server log =====\n{server_log.hide_links(r.server_log)}\n"
     )
 
 
