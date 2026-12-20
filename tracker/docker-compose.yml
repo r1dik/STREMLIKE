@@ -13,6 +13,8 @@ services:
       - ./backups:/backups:ro
       # "Update now": the tracker leaves a note here for update-watch.ps1
       - ./control:/control
+      # Problem reports sent from the app, as text files
+      - ./reports:/reports
     depends_on:
       db:
         condition: service_healthy

@@ -624,6 +624,31 @@ class ReportIn(BaseModel):
     log: str = Field("", max_length=400_000)
 
 
+def _report_files(report_id: int) -> list[Path]:
+    folder = Path(os.environ.get("REPORTS_DIR", "/reports"))
+    return list(folder.glob(f"report-{report_id}-*.txt")) if folder.is_dir() else []
+
+
+def _remove_report_files(report_id: int) -> None:
+    for f in _report_files(report_id):
+        try:
+            f.unlink()
+        except OSError as e:
+            server_log.note(f"Couldn't delete {f.name}: {e}")
+
+
+def _save_report_file(r: ProblemReport) -> None:
+    """Also keep the report as a text file in the server's reports folder. The
+    database copy is the one that counts, so a problem here is only logged."""
+    folder = Path(os.environ.get("REPORTS_DIR", "/reports"))
+    if not folder.is_dir():
+        return
+    try:
+        (folder / f"report-{r.id}-{r.created_at:%Y-%m-%d_%H%M%S}-utc.txt").write_text(_report_text(r), encoding="utf-8")
+    except OSError as e:
+        server_log.note(f"Couldn't save report #{r.id} to the reports folder: {e}")
+
+
 @app.post("/reports")
 def send_report(body: ReportIn, user: CurrentUser, db: Session = Depends(get_db)):
     """A problem report from the app: its log, plus the server's recent log."""
@@ -633,11 +658,14 @@ def send_report(body: ReportIn, user: CurrentUser, db: Session = Depends(get_db)
     )
     db.add(r)
     db.commit()
+    _save_report_file(r)
     # Keep the newest 30.
     old = db.scalars(select(ProblemReport.id).order_by(ProblemReport.id.desc()).offset(30)).all()
     if old:
         db.execute(delete(ProblemReport).where(ProblemReport.id.in_(old)))
         db.commit()
+        for old_id in old:
+            _remove_report_files(old_id)
     return {"id": r.id}
 
 
@@ -679,6 +707,7 @@ def get_report(report_id: int, _: OwnerLogin, db: Session = Depends(get_db)):
 def delete_report(report_id: int, _: OwnerLogin, db: Session = Depends(get_db)):
     db.execute(delete(ProblemReport).where(ProblemReport.id == report_id))
     db.commit()
+    _remove_report_files(report_id)
     return {"ok": True}
 
 

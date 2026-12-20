@@ -25,7 +25,7 @@ jobs:
       - name: Zip packages
         run: |
           echo "$(date -u '+%Y-%m-%d %H:%M') UTC ($(git rev-parse --short HEAD))" > tracker/app/VERSION
-          (cd tracker && zip -qr ../MediaTracker-Server.zip . -x "tests/*" "*__pycache__*" ".env" "*.db" ".server-version" "update.log" "control/*")
+          (cd tracker && zip -qr ../MediaTracker-Server.zip . -x "tests/*" "*__pycache__*" ".env" "*.db" ".server-version" "update.log" "control/*" "reports/*")
           (cd aiostreams && zip -qr ../AIOStreams-Server.zip . -x ".env" "data/*")
           (cd aiometadata && zip -qr ../AIOMetadata-Server.zip . -x ".env")
 

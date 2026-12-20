@@ -17,3 +17,4 @@ __pycache__/
 # Server backups
 tracker/backups/*.dump
 tracker/backups/backup.log
+tracker/reports/

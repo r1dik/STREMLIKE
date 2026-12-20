@@ -177,7 +177,8 @@ The TV plays the stream itself; your phone or PC is the remote.
 
 - **Something's wrong:** Settings → This device → **Send a problem report** sends the
   app's log and the server's log to your server (read them at
-  `http://<server>:<port>/server` → Problem reports). If the app crashed, just open it
+  `http://<server>:<port>/server` → Problem reports, or in the `reports`
+  folder inside your media-tracker folder). If the app crashed, just open it
   again and send one: the log from before the crash is included.
 - **Garbled, striped picture on a TV stick:** the player's **Stream info** has
   **Use software decoding** and **Garbled picture: skip this release**.

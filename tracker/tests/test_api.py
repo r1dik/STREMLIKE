@@ -161,8 +161,10 @@ def test_update_now_button(tmp_path, monkeypatch):
         assert (tmp_path / "control" / "update-requested").exists()
 
 
-def test_problem_reports():
+def test_problem_reports(tmp_path, monkeypatch):
     from app import server_log
+
+    monkeypatch.setenv("REPORTS_DIR", str(tmp_path))
 
     with TestClient(app) as c:
         server_log.note("something odd happened on the server")
@@ -177,7 +179,18 @@ def test_problem_reports():
         body = text.text
         assert "no sound" in body and "decoder" in body and "something odd happened" in body
         assert c.get(f"/reports/{rid}").status_code in (401, 403)
+        # Also a text file in the reports folder, removed with the report
+        files = list(tmp_path.glob(f"report-{rid}-*.txt"))
+        assert len(files) == 1
+        saved = files[0].read_text(encoding="utf-8")
+        assert "no sound" in saved and "decoder" in saved and "something odd happened" in saved
         c.delete(f"/reports/{rid}", headers=H)
+        assert list(tmp_path.iterdir()) == []
+        # A folder that can't be used doesn't stop the report
+        monkeypatch.setenv("REPORTS_DIR", str(tmp_path / "missing"))
+        r = c.post("/reports", headers=H, json={"log": "x"})
+        assert r.status_code == 200
+        c.delete(f"/reports/{r.json()['id']}", headers=H)
         assert c.get("/reports", headers=H).json() == []
 
 
