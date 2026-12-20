@@ -1600,8 +1600,7 @@ async def party_load(party_id: str, body: PartyLoad, user: CurrentUser,
     p.type, p.meta_id, p.video_id, p.title = body.type, body.meta_id, body.video_id, body.title
     p.stream, p.guest_stream = body.stream, guest or body.stream
     p.playing, p.position, p.at, p.held, p.waiting_for = False, 0.0, party.now_ms(), False, []
-    for m in p.members.values():
-        m.ready, m.buffering_since = False, None
+    party.new_video(p)
     p.version += 1
     return p.view(mid)
 

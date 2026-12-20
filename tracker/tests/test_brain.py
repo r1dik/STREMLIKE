@@ -309,7 +309,7 @@ def test_watch_together_lobby_and_waiting(monkeypatch):
         assert not s["held"] and s["playing"]
         # Stuck too long: stop waiting for them
         c.post(f"{url}/sync", headers=gh, json={"video_id": "tt5", "buffering": True})
-        t[0] += 20
+        t[0] += party.HOLD_MAX + 1
         c.post(f"{url}/sync", headers=hh, json={})
         assert not c.post(f"{url}/sync", headers=gh, json={"video_id": "tt5", "buffering": True}).json()["held"]
         # The leader's real position re-anchors the shared one
@@ -781,3 +781,59 @@ def test_updates_need_no_profile_pin(monkeypatch):
         r = c.get("/updates/latest", headers=AUTH, params={"platform": "windows"})
         assert r.status_code != 423
         c.put("/users/1/pin", headers=AUTH, json={"pin": None, "current_pin": "1234"})
+
+
+def test_watch_together_waits_for_someone_joining_mid_video(monkeypatch):
+    from app import party
+    with TestClient(app) as c:
+        # Started from inside the player, already playing at 300 s
+        host = c.post("/party", headers=AUTH, json={
+            "type": "movie", "meta_id": "tt7", "video_id": "tt7", "title": "Film",
+            "stream": {"name": "[TB+] AIO", "url": "https://tb.example/7"}}).json()
+        hh = {"X-Party-Token": host["token"]}
+        url = f"/party/{host['id']}"
+        s = c.post(f"{url}/sync", headers=hh, json={"action": "play", "position": 300, "video_id": "tt7"}).json()
+        assert s["playing"] and not s["held"]
+        # A friend joins: everyone waits while their player opens and catches up
+        guest = c.post("/party/join", json={"code": host["code"], "name": "Sam"}).json()
+        gh = {"X-Party-Token": guest["token"]}
+        s = c.post(f"{url}/sync", headers=gh, json={"video_id": "tt7", "ready": False, "buffering": True}).json()
+        assert s["held"] and s["waiting_for"] == ["Sam"]
+        held_at = s["position"]
+        s = c.post(f"{url}/sync", headers=hh, json={"video_id": "tt7", "position": held_at + 3}).json()
+        assert s["held"] and s["position"] == held_at  # the leader's player doesn't move it while waiting
+        # Loaded at the right spot: everyone starts again together, a moment from now
+        s = c.post(f"{url}/sync", headers=gh, json={"video_id": "tt7", "ready": True, "buffering": False}).json()
+        assert not s["held"] and s["playing"] and s["at"] > s["now"] and s["position"] == held_at
+        # The leader pauses: the friend sees it on their next check-in
+        c.post(f"{url}/sync", headers=hh, json={"action": "pause", "position": held_at + 10, "video_id": "tt7"})
+        s = c.post(f"{url}/sync", headers=gh, json={"video_id": "tt7", "ready": True, "buffering": False}).json()
+        assert not s["playing"] and s["position"] == held_at + 10
+        # Playing again; a short stall (under a second) doesn't stop everyone
+        c.post(f"{url}/sync", headers=hh, json={"action": "play", "position": held_at + 10, "video_id": "tt7"})
+        s = c.post(f"{url}/sync", headers=gh, json={"video_id": "tt7", "ready": False, "buffering": True}).json()
+        assert not s["held"]
+        c.post(f"{url}/end", headers=hh)
+        party.cleanup()
+
+
+def test_watch_together_stops_waiting_for_someone_who_never_loads(monkeypatch):
+    from app import party
+    t = [5000.0]
+    monkeypatch.setattr(party.time, "monotonic", lambda: t[0])
+    with TestClient(app) as c:
+        host = c.post("/party", headers=AUTH, json={
+            "type": "movie", "meta_id": "tt8", "video_id": "tt8", "title": "Film",
+            "stream": {"name": "[TB+] AIO", "url": "https://tb.example/8"}}).json()
+        hh = {"X-Party-Token": host["token"]}
+        url = f"/party/{host['id']}"
+        c.post(f"{url}/sync", headers=hh, json={"action": "play", "position": 10, "video_id": "tt8"})
+        guest = c.post("/party/join", json={"code": host["code"], "name": "Sam"}).json()
+        gh = {"X-Party-Token": guest["token"]}
+        # Still in the lobby (no player yet): waited for, but not forever
+        assert c.post(f"{url}/sync", headers=gh, json={}).json()["held"]
+        t[0] += party.LOAD_MAX + 1
+        c.post(f"{url}/sync", headers=hh, json={"video_id": "tt8"})
+        assert not c.post(f"{url}/sync", headers=gh, json={}).json()["held"]
+        c.post(f"{url}/end", headers=hh)
+        party.cleanup()
