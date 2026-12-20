@@ -37,6 +37,9 @@ class User(Base):
     # A friend's profile (made or invited for someone outside the home): kept
     # out of the owner's "Who's watching?" and listed under Friends instead.
     friend: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # A friend's profile the owner lets see uncached streams too (they
+    # download on the owner's debrid first). Off: cached streams only.
+    uncached: Mapped[bool] = mapped_column(default=False, server_default=false())
     # Bumped by Remove access: every device's friend key for this profile
     # stops working, and the next invite makes a new one.
     key_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")

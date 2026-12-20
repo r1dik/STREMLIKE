@@ -17,6 +17,7 @@ class FoundStreams {
 /// every device), and this device's addons when the server can't be reached.
 Future<FoundStreams> findStreams(AppState app,
     {required String type, required String videoId, required String metaId, ReleaseMemory? prefer}) async {
+  await app.refreshFriendProfileIfStale();
   if (app.usingServerBrain) {
     try {
       final f = _withoutHidden(app, await _fromServer(app, type, videoId, metaId, prefer));
@@ -34,7 +35,7 @@ Future<FoundStreams> findStreams(AppState app,
 
 /// Leave out streams from debrid services you hid, or whose account ran
 /// out, and on a friend's profile streams that aren't cached (they'd make
-/// the debrid account download them).
+/// the debrid account download them), unless the main profile allowed them.
 bool _keep(AppState app, Set<String> hidden, StreamItem s) =>
     !hidden.contains(streamService(s)) && !(app.cachedOnly && StreamInfo.parse(s).uncached);
 

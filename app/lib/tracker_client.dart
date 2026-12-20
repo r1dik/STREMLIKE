@@ -393,6 +393,9 @@ class TrackerClient {
   /// A friend's profile (out of "Who's watching?") or one of the home's.
   Future<void> setFriend(int id, bool friend) => _patch('/users/$id', {'friend': friend});
 
+  /// Lets a friend's profile see uncached streams (main profile only).
+  Future<void> setFriendUncached(int id, bool on) => _patch('/users/$id', {'uncached': on});
+
   /// Saves the public (Tailscale Funnel) address friends use; "" clears it.
   Future<String> setPublicUrl(String url) async {
     final r = await _put('/server/public-url', {'url': url});

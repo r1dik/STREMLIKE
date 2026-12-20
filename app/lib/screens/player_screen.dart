@@ -603,7 +603,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   String get _waitService => debridServices[streamService(_current)] ?? 'your debrid service';
 
   /// A link worth asking before (or instead of) playing it. Never on
-  /// friends' profiles: they only get cached streams.
+  /// friends' profiles that only get cached streams.
   bool _canCheckLink(StreamItem s) {
     final url = s.url;
     if (url == null || !url.startsWith('http') || app.cachedOnly) return false;

@@ -97,3 +97,37 @@ def test_no_invites_for_the_main_profile_and_bad_codes():
         assert c.post("/users/1/invite", headers=OWNER).status_code == 400
         assert c.post("/join", json={"code": "ABCD-EFGH-JKMN"}).status_code == 404
         assert c.get("/me", headers={"Authorization": "Bearer spf_madeup"}).status_code == 401
+
+
+def test_owner_can_let_a_friend_see_uncached_streams():
+    from app.main import _cached_only
+    from app.db import SessionLocal
+    from app.models import User
+    with TestClient(app) as c:
+        assert "friend-uncached" in c.get("/health").json()["features"]
+        pal = c.post("/users", headers=OWNER, json={"name": "Uncached Pal"}).json()
+        home = c.post("/users", headers=OWNER, json={"name": "Home"}).json()
+        code = c.post(f"/users/{pal['id']}/invite", headers=OWNER).json()["code"]
+        key = c.post("/join", json={"code": code}).json()["token"]
+        friend = {"Authorization": f"Bearer {key}"}
+        assert c.get("/me", headers=friend).json()["uncached"] is False  # off by default
+
+        # Only the main profile can flip it: not a friend, not another home profile
+        assert c.patch(f"/users/{pal['id']}", headers=friend, json={"uncached": True}).status_code == 403
+        as_home = {**OWNER, "X-Profile": str(home["id"])}
+        assert c.patch(f"/users/{pal['id']}", headers=as_home, json={"uncached": True}).status_code == 403
+        assert c.patch(f"/users/{pal['id']}", headers=OWNER, json={"uncached": True}).json()["uncached"]
+        assert c.get("/users", headers=friend).json()[0]["uncached"] is True
+
+        with SessionLocal() as db:
+            u = db.get(User, pal["id"])
+            u.is_friend = True
+            assert not _cached_only(u)
+            u.uncached = False
+            assert _cached_only(u)
+            h = db.get(User, home["id"])
+            h.is_friend = False
+            assert not _cached_only(h)  # home profiles always see everything
+
+        # Only means something on a friend's profile
+        assert c.patch(f"/users/{home['id']}", headers=OWNER, json={"uncached": True}).json()["uncached"] is False
