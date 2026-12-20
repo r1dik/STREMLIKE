@@ -53,11 +53,123 @@ FLAGS = {
 }
 
 _LATIN = re.compile(r"^[a-z ]+$")
+_CODE_TO_LANG = {c: code for code, codes, _ in LANGUAGES for c in codes if "-" not in c}
 
 
 def _text_parts(s: dict) -> list[str]:
     hints = s.get("behaviorHints") or {}
-    return [str(x) for x in (s.get("name"), s.get("title"), s.get("description"), hints.get("filename")) if x]
+    return [plain_text(str(x)) for x in (s.get("name"), s.get("title"), s.get("description"), hints.get("filename")) if x]
+
+
+# ---------------------------------------------------------------- fancy text
+# Same rules as app/lib/fancy_text.dart.
+
+_SMALL_CAPS = {
+    0x1D00: "A", 0x0299: "B", 0x1D04: "C", 0x1D05: "D", 0x1D07: "E", 0xA730: "F",
+    0x0262: "G", 0x029C: "H", 0x026A: "I", 0x1D0A: "J", 0x1D0B: "K", 0x029F: "L",
+    0x1D0D: "M", 0x0274: "N", 0x1D0F: "O", 0x1D18: "P", 0x01EB: "Q", 0x0280: "R",
+    0xA731: "S", 0x1D1B: "T", 0x1D1C: "U", 0x1D20: "V", 0x1D21: "W", 0x028F: "Y",
+    0x1D22: "Z",
+}
+_SUPERSCRIPTS = {
+    0x1D43: "a", 0x1D47: "b", 0x1D9C: "c", 0x1D48: "d", 0x1D49: "e", 0x1DA0: "f",
+    0x1D4D: "g", 0x02B0: "h", 0x2071: "i", 0x02B2: "j", 0x1D4F: "k", 0x02E1: "l",
+    0x1D50: "m", 0x207F: "n", 0x1D52: "o", 0x1D56: "p", 0x02B3: "r", 0x02E2: "s",
+    0x1D57: "t", 0x1D58: "u", 0x1D5B: "v", 0x02B7: "w", 0x02E3: "x", 0x02B8: "y",
+    0x1DBB: "z",
+    0x2070: "0", 0x00B9: "1", 0x00B2: "2", 0x00B3: "3", 0x2074: "4", 0x2075: "5",
+    0x2076: "6", 0x2077: "7", 0x2078: "8", 0x2079: "9", 0x207B: "-",
+    0x2080: "0", 0x2081: "1", 0x2082: "2", 0x2083: "3", 0x2084: "4", 0x2085: "5",
+    0x2086: "6", 0x2087: "7", 0x2088: "8", 0x2089: "9",
+}
+
+
+def _math(cp: int) -> str | None:
+    if 0x1D400 <= cp <= 0x1D6A3:
+        i = (cp - 0x1D400) % 52
+        return chr(0x41 + i) if i < 26 else chr(0x61 + i - 26)
+    if 0x1D7CE <= cp <= 0x1D7FF:
+        return chr(0x30 + (cp - 0x1D7CE) % 10)
+    return None
+
+
+def plain_text(s: str) -> str:
+    """Small capitals -> upper case words, superscripts -> separate lower-case
+    words, maths letters/digits -> plain ("ᴊᴀ · sᴜʙ (ᴇɴᶠᵒʳᶜᵉᵈ)" -> "JA · SUB (EN forced)")."""
+    out: list[str] = []
+    word: list[str] = []
+    has_small = False
+    in_super = False
+
+    def end_word() -> None:
+        nonlocal has_small
+        if word:
+            w = "".join(word)
+            out.append(w.upper() if has_small else w)
+            word.clear()
+            has_small = False
+
+    for c in s:
+        cp = ord(c)
+        sup = _SUPERSCRIPTS.get(cp)
+        if sup is not None:
+            end_word()
+            if not in_super:
+                out.append(" ")
+            in_super = True
+            out.append(sup)
+            continue
+        in_super = False
+        small = _SMALL_CAPS.get(cp)
+        if small is not None:
+            word.append(small)
+            has_small = True
+            continue
+        ch = _math(cp) or c
+        if ch.isascii() and ch.isalpha():
+            word.append(ch)
+        else:
+            end_word()
+            out.append(ch)
+    end_word()
+    return "".join(out)
+
+
+_LANG_LINE_WORDS = {"SUB", "SUBS", "DUB", "DUBS", "DUAL", "MULTI", "AUDIO"}
+_LANG_LINE_NOTES = {"forced", "dub", "dubs", "sdh", "cc", "signs", "songs", "full"}
+
+
+def language_line(line: str) -> tuple[set[str], set[str]] | None:
+    """ "✓ JA · EN · SUB (EN)" -> ({"jpn", "eng"}, {"eng"}); None for any line
+    that isn't only language codes and these words."""
+    tokens = re.findall(r"[A-Za-z]+", line)
+    if not tokens:
+        return None
+    audio: set[str] = set()
+    subs: set[str] = set()
+    in_subs = False
+    codes = 0
+    for t in tokens:
+        if t == t.lower():
+            if t not in _LANG_LINE_NOTES:
+                return None
+            continue
+        if t != t.upper():
+            return None
+        if t in _LANG_LINE_WORDS:
+            if t in ("SUB", "SUBS"):
+                in_subs = True
+            continue
+        lang = _CODE_TO_LANG.get(t.lower())
+        if lang is None:
+            return None
+        codes += 1
+        (subs if in_subs else audio).add(lang)
+    if codes == 0:
+        return None
+    trimmed = line.strip()
+    marked = len(tokens) > 1 or re.search(r"[·|,/]", line) is not None or not re.match(r"[A-Za-z]", trimmed)
+    return (audio, subs) if marked else None
 
 
 @dataclass
@@ -137,6 +249,13 @@ def parse_languages(s: dict) -> StreamLanguages:
     lower = raw.lower()
     audio: set[str] = set()
     subs: set[str] = set()
+
+    # Language lists from formatters: "✓ JA · EN · SUB (EN)", "✓ EN · DUB".
+    for line in raw.split("\n"):
+        found = language_line(line)
+        if found:
+            audio |= found[0]
+            subs |= found[1]
 
     for code, codes, names in LANGUAGES:
         words = [n for n in names if _LATIN.match(n)] + [c.upper() for c in codes if len(c) == 3]
