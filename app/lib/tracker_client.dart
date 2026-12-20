@@ -492,6 +492,17 @@ class TrackerClient {
     return [for (final r in ((j is Map ? j['rows'] : null) as List? ?? const [])) Map<String, dynamic>.from(r as Map)];
   }
 
+  /// TorBox's progress on downloading an uncached stream (matched by info
+  /// hash, file name, or a guess). Null when the server can't say.
+  Future<Map<String, dynamic>?> debridProgress({String? hash, String? file, String? name}) async {
+    final j = await _get('/debrid/progress', {
+      if (hash != null && hash.isNotEmpty) 'hash': hash,
+      if (file != null && file.isNotEmpty) 'file': file.length > 400 ? file.substring(0, 400) : file,
+      if (name != null && name.isNotEmpty) 'name': name.length > 400 ? name.substring(0, 400) : name,
+    });
+    return j is Map ? Map<String, dynamic>.from(j) : null;
+  }
+
   /// Debrid accounts: [{service, ok, plan, expires, days_left, expired, warn, error}].
   Future<List<Map<String, dynamic>>> debrid() async {
     final j = await _get('/debrid');

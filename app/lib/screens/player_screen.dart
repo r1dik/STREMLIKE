@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart' show DragToMoveArea;
 
+import '../debrid_wait.dart';
 import '../desktop.dart';
 import '../languages.dart';
 import '../models.dart';
@@ -64,7 +65,12 @@ class PlayerArgs {
     this.party,
     this.fullscreen = false,
     this.autoPlayed = false,
+    this.fromStreamList = false,
   });
+
+  /// Opened from this video's stream list (Cancel on the download screen
+  /// goes back to it).
+  final bool fromStreamList;
 
   /// Started by itself after the episode before (auto-play), not by you.
   final bool autoPlayed;
@@ -74,6 +80,24 @@ class PlayerArgs {
 
   /// Watching together with others.
   final PartyClient? party;
+}
+
+/// The "Downloading on TorBox" card while an uncached stream downloads.
+class _WaitView {
+  final bool checking; // asking the link, nothing known yet
+  final String service; // "TorBox"
+  final String release;
+  final double? fraction;
+  final String line;
+  final bool canTryAnother;
+  const _WaitView({
+    required this.checking,
+    required this.service,
+    required this.release,
+    this.fraction,
+    required this.line,
+    required this.canTryAnother,
+  });
 }
 
 /// What the floating buttons over the video should show right now.
@@ -87,7 +111,9 @@ class _Overlay {
   final int? countdown; // Up Next seconds left
   final bool sleeping; // sleep timer paused playback
   final bool stillWatching; // "Still watching?" before the next episode
+  final _WaitView? wait; // uncached stream: waiting for the debrid download
   const _Overlay({
+    this.wait,
     this.skipLabel,
     this.skipTo,
     this.showNext = false,
@@ -138,6 +164,19 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   Timer? _watchdog;
   Timer? _stallTimer;
   String? _failure;
+
+  // Uncached streams: the debrid service downloads them first, and the
+  // addon answers with a "still downloading" clip until it's done.
+  _WaitView? _waitView;
+  DownloadProgress? _waitProgress;
+  DateTime? _waitStarted;
+  Timer? _waitTimer;
+  Timer? _progressTimer;
+  bool _waitProbing = false;
+  int _waitToken = 0; // bumped when a wait ends, so late answers are dropped
+  /// Links already checked (they lead to the video, or couldn't be checked):
+  /// opened straight away from then on.
+  final Set<String> _checkedLinks = {};
   SkipTimes? _skips;
   bool _skipsRequested = false;
 
@@ -265,8 +304,15 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     _subs.add(player.stream.duration.listen((d) {
       _dur = d.inMilliseconds / 1000.0;
       if (!_started && _dur > 0) AppLog.add('Player: file opened, ${_dur.round()} s long');
-      // Debrid services answer broken links with a short "error" clip.
+      if (_waitView != null) return;
+      // Debrid services answer broken links with a short "error" clip, and
+      // links still downloading with a "try again later" one: see which.
       if (!_started && _dur > 0 && _dur < 60) {
+        if (_canCheckLink(_current)) {
+          AppLog.add('Player: got a ${_dur.round()} s clip, checking whether it\'s still downloading');
+          _startWait(afterClip: true);
+          return;
+        }
         _failover('it was an error clip, not the episode');
         return;
       }
@@ -275,6 +321,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     _subs.add(player.stream.buffering.listen((b) {
       _stallTimer?.cancel();
       _reconnectTimer?.cancel();
+      if (_waitView != null) return;
       // Stuck mid-episode: first reopen the same stream where you are (the
       // link usually works again), then fall back to another one.
       if (b && _started && _reconnects < 2) {
@@ -295,7 +342,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       if (_party != null) _partyPlayingChanged(p);
     }));
     _subs.add(player.stream.completed.listen((done) {
-      if (!done) return;
+      if (!done || _waitView != null) return;
       if (_started) {
         _onCompleted();
       } else {
@@ -306,6 +353,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       final msg = '$e'.trim();
       _lastError = msg;
       AppLog.add('Player error: $msg  [${a.metaId} ${a.videoId} · ${a.stream.addonName} ${a.stream.name ?? ''}]');
+      if (_waitView != null) return; // the clip before waiting; nothing is open now
       // An audio format the player can't decode (Dolby TrueHD): the picture
       // plays with no sound. Use another audio track or another stream.
       final dec = RegExp(r"decoder for codec '([\w-]+)'").firstMatch(msg);
@@ -497,6 +545,16 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     _chaptersRead = false;
     _chapterSkips = const {};
     _skips?.chapters = const {};
+    _endWait();
+    // Uncached: ask the link first, and wait for the download if it's going.
+    if (_canCheckLink(_current) && StreamInfo.parse(_current).uncached) {
+      _startWait();
+      return;
+    }
+    _openMedia(_current.url!);
+  }
+
+  void _openMedia(String url) {
     _watchdog?.cancel();
     _watchdog = Timer(const Duration(seconds: 35), () {
       if (!_started) _failover('it took too long to start');
@@ -507,7 +565,233 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
         '${(_current.filename ?? _current.name ?? '').replaceAll('\n', ' ')} '
         '[hardware decoding ${app.hardwareDecoding ? 'on' : 'off'}, '
         'upscaling ${_upscaleOn ? app.upscaleMode : 'off'}]');
-    player.open(Media(_current.url!, httpHeaders: _current.requestHeaders));
+    player.open(Media(url, httpHeaders: _current.requestHeaders));
+  }
+
+  // ---------------- waiting for uncached streams ----------------
+
+  String get _waitService => debridServices[streamService(_current)] ?? 'your debrid service';
+
+  /// A link worth asking before (or instead of) playing it. Never on
+  /// friends' profiles: they only get cached streams.
+  bool _canCheckLink(StreamItem s) {
+    final url = s.url;
+    if (url == null || !url.startsWith('http') || app.cachedOnly) return false;
+    return !_checkedLinks.contains(url);
+  }
+
+  void _setWait({required bool checking}) {
+    final p = _waitProgress;
+    final svc = _waitService;
+    String line;
+    if (checking) {
+      line = 'Checking whether $svc has it...';
+    } else if (p != null) {
+      line = p.summary;
+    } else if (app.tracker == null || !app.trackerFeatures.contains('debrid-progress')) {
+      line = 'It starts playing by itself once $svc has it.';
+    } else {
+      line = 'Waiting for $svc to start the download...';
+    }
+    _waitView = _WaitView(
+      checking: checking,
+      service: svc,
+      release: (_current.filename ?? _current.label).replaceAll('\n', ' '),
+      fraction: checking ? null : (p?.found == true ? p!.fraction : null),
+      line: line,
+      canTryAnother: _queue.isNotEmpty,
+    );
+    _onTick();
+  }
+
+  void _endWait() {
+    _waitToken++;
+    _waitTimer?.cancel();
+    _progressTimer?.cancel();
+    _progressTimer = null;
+    _waitProbing = false;
+    _waitProgress = null;
+    if (_waitView != null) {
+      _waitView = null;
+      _onTick();
+    }
+  }
+
+  /// Ask the link where it leads. [afterClip]: it just played a short clip.
+  Future<void> _startWait({bool afterClip = false}) async {
+    final s = _current;
+    final token = ++_waitToken;
+    _watchdog?.cancel();
+    _stallTimer?.cancel();
+    _errorGrace?.cancel();
+    _errorGrace = null;
+    _waitStarted = DateTime.now();
+    _waitProgress = null;
+    // The card first: it also keeps the clip's ending from counting as a failure.
+    _setWait(checking: true);
+    _waitProbing = true;
+    if (afterClip) await player.stop();
+    if (!mounted || token != _waitToken) return;
+    final r = await probeStream(s.url!, headers: s.requestHeaders);
+    if (!mounted || token != _waitToken) return;
+    _waitProbing = false;
+    _onProbe(r, s, first: true, afterClip: afterClip);
+  }
+
+  void _onProbe(ProbeResult r, StreamItem s, {bool first = false, bool afterClip = false}) {
+    switch (r.kind) {
+      case ProbeKind.downloading:
+        if (first) AppLog.add('Player: $_waitService is still downloading it, waiting');
+        _setWait(checking: false);
+        _scheduleRecheck();
+        if (_progressTimer == null) {
+          _progressTimer = Timer.periodic(progressEvery, (_) => _pollProgress());
+          _pollProgress();
+        }
+      case ProbeKind.ready:
+        AppLog.add(first ? 'Player: the link leads to the video' : 'Player: download finished, playing');
+        _checkedLinks.add(s.url!);
+        final waited = !first;
+        _endWait();
+        if (waited) _showToast('$_waitService has it. Starting...');
+        _openMedia(r.url ?? s.url!);
+      case ProbeKind.failed:
+        AppLog.add('Player: the link leads to an error clip (${r.reason})');
+        _checkedLinks.add(s.url!);
+        _endWait();
+        _failover(r.reason ?? 'the addon answered with an error clip');
+      case ProbeKind.unknown:
+        if (!first) {
+          _scheduleRecheck(); // a hiccup while waiting: ask again later
+          return;
+        }
+        AppLog.add('Player: couldn\'t check the link (${r.reason}), playing it as usual');
+        _checkedLinks.add(s.url!);
+        _endWait();
+        if (afterClip) {
+          _failover('it was an error clip, not the episode');
+        } else {
+          _openMedia(s.url!);
+        }
+    }
+  }
+
+  void _scheduleRecheck() {
+    final waited = DateTime.now().difference(_waitStarted ?? DateTime.now());
+    if (waited >= maxDownloadWait) {
+      _giveUpWaiting();
+      return;
+    }
+    _waitTimer?.cancel();
+    _waitTimer = Timer(nextCheckAfter(waited), _recheck);
+  }
+
+  Future<void> _recheck() async {
+    if (!mounted || _waitView == null || _waitProbing) return;
+    _waitTimer?.cancel();
+    final s = _current;
+    final token = _waitToken;
+    _waitProbing = true;
+    final r = await probeStream(s.url!, headers: s.requestHeaders, timeout: const Duration(seconds: 60));
+    if (!mounted || token != _waitToken) return;
+    _waitProbing = false;
+    _onProbe(r, s);
+  }
+
+  /// TorBox's progress, from your server (it has the TorBox key).
+  Future<void> _pollProgress() async {
+    final t = app.tracker;
+    if (t == null || !app.trackerFeatures.contains('debrid-progress') || _waitView == null) return;
+    final s = _current;
+    final svc = streamService(s);
+    if (svc != null && svc != 'tb') return; // only TorBox can be read
+    final token = _waitToken;
+    try {
+      final j = await t.debridProgress(hash: infoHashOf(s.url, infoHash: s.infoHash), file: s.filename);
+      if (!mounted || token != _waitToken || _waitView == null || j == null) return;
+      final p = DownloadProgress.fromJson(j);
+      _waitProgress = p;
+      _setWait(checking: _waitView!.checking);
+      // Done on TorBox's side: ask the link now instead of at the next check.
+      if (p.found && p.finished && !p.guessed) _recheck();
+    } catch (_) {
+      // No progress this time; the link is still asked on schedule.
+    }
+  }
+
+  void _giveUpWaiting() {
+    final svc = _waitService;
+    AppLog.add('Player: gave up waiting for $svc after ${maxDownloadWait.inMinutes} min');
+    _endWait();
+    _failure = '$svc still hasn\'t finished downloading this after an hour. It keeps going in the '
+        'background, so try it again later, or choose another stream.';
+    _onTick();
+  }
+
+  /// Cancel on the download card: back to this video's stream list.
+  /// The download carries on at the debrid service.
+  void _cancelWait() {
+    AppLog.add('Player: stopped waiting for the download');
+    _endWait();
+    final nav = Navigator.of(context);
+    if (a.fromStreamList) {
+      final self = ModalRoute.of(context);
+      if (self != null) nav.popUntil((r) => r == self);
+      nav.maybePop();
+    } else {
+      _chooseStream();
+    }
+  }
+
+  Widget _waitCard(_WaitView w) {
+    return Card(
+      color: Colors.black87,
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.cloud_download_outlined, color: Colors.white, size: 40),
+            const SizedBox(height: 12),
+            Text(w.checking ? 'Getting it from ${w.service}' : 'Downloading on ${w.service}',
+                style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 6),
+            Text(w.release,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white60, fontSize: 12)),
+            const SizedBox(height: 16),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(value: w.fraction, minHeight: 6),
+            ),
+            const SizedBox(height: 10),
+            Text(w.line, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white)),
+            if (!w.checking) ...[
+              const SizedBox(height: 6),
+              const Text('It starts playing by itself when it\'s ready.',
+                  textAlign: TextAlign.center, style: TextStyle(color: Colors.white60, fontSize: 12)),
+            ],
+            const SizedBox(height: 16),
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              if (w.canTryAnother) ...[
+                TextButton(
+                  onPressed: () => _failover('you chose another stream', manual: true),
+                  child: const Text('Try another stream'),
+                ),
+                const SizedBox(width: 8),
+              ],
+              FilledButton(
+                autofocus: true,
+                onPressed: _cancelWait,
+                child: const Text('Cancel'),
+              ),
+            ]),
+          ]),
+        ),
+      ),
+    );
   }
 
   /// Move on to the next stream in line, keeping your place.
@@ -605,6 +889,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   void _failover(String reason, {bool manual = false}) {
     if (!mounted || _failure != null) return;
     AppLog.add('Trying another stream${manual ? ' (asked)' : ''}: $reason');
+    _endWait();
     _errorGrace?.cancel();
     _errorGrace = null;
     _lastError = null;
@@ -1191,6 +1476,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
         cur.countdown != _countdown ||
         cur.sleeping != _sleeping ||
         cur.stillWatching != _askingStill ||
+        !identical(cur.wait, _waitView) ||
         cur.catchUp != _catchUpCount) {
       _overlay.value = _Overlay(
           skipLabel: label,
@@ -1201,6 +1487,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
           countdown: _countdown,
           sleeping: _sleeping,
           stillWatching: _askingStill,
+          wait: _waitView,
           catchUp: _catchUpCount);
     }
   }
@@ -2445,6 +2732,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
                 ),
               ),
             ),
+          if (o.wait != null && o.failure == null) Center(child: _waitCard(o.wait!)),
           if (o.failure != null)
             Center(
               child: Card(
@@ -3055,6 +3343,8 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     _errorGrace?.cancel();
     _stallTimer?.cancel();
     _reconnectTimer?.cancel();
+    _waitTimer?.cancel();
+    _progressTimer?.cancel();
     _toastTimer?.cancel();
     _clickTimer?.cancel();
     for (final s in _subs) {
