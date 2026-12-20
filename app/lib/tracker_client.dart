@@ -506,6 +506,19 @@ class TrackerClient {
     return j is Map ? Map<String, dynamic>.from(j) : null;
   }
 
+  /// Have the server start TorBox's download of an uncached stream (the next
+  /// episode), so it's ready when you get there. {status: downloading |
+  /// ready | failed | unknown, reason?, already?}.
+  Future<Map<String, dynamic>> readyNext(String url, {Map<String, String> headers = const {}}) async {
+    final r = await _http
+        .post(_u('/debrid/ready-next'),
+            headers: _headers, body: jsonEncode({'url': url, if (headers.isNotEmpty) 'headers': headers}))
+        // The addon may take a while to hand the torrent to TorBox.
+        .timeout(const Duration(seconds: 90));
+    final j = _decode(r);
+    return j is Map ? Map<String, dynamic>.from(j) : const {};
+  }
+
   /// Debrid accounts: [{service, ok, plan, expires, days_left, expired, warn, error}].
   Future<List<Map<String, dynamic>>> debrid() async {
     final j = await _get('/debrid');

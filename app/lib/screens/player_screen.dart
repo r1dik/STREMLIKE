@@ -1483,6 +1483,8 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     if (next != null && _dur > 0) {
       // Find the next episode's stream during the last few minutes.
       if (_prefetch == null && _started && _pos > _dur - 180) _prefetch = _fetchNext(next);
+      // Uncached next episode: have TorBox start on it well before then.
+      _maybeReadyNext(next);
 
       // Up Next: 5-second countdown from the credits (or the last 15 s).
       final zone = outro != null ? outro.contains(_pos, _dur) : (_pos > _dur - 15 && _dur > 300);
@@ -1947,6 +1949,72 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     } catch (_) {
       _prefetch = null; // try again next time
       return [];
+    }
+  }
+
+  // ---------------- next episode ready on TorBox ----------------
+  // Once you've watched a bit of this episode, find the stream the next one
+  // would play. When it isn't cached, your server asks its link, which makes
+  // the addon hand it to TorBox: it downloads while this episode plays, so
+  // the next one opens without the "Downloading on TorBox" wait.
+
+  bool _readyNextDone = false;
+  bool _readyNextBusy = false;
+  int _readyNextTries = 0;
+  DateTime? _readyNextAfter;
+
+  void _maybeReadyNext(Episode next) {
+    if (_readyNextDone || _readyNextBusy || !_started || _dur <= 0) return;
+    // Friends' profiles that only get cached streams never start downloads.
+    if (!app.readyNextOnTorbox || app.cachedOnly) return;
+    final t = app.tracker;
+    if (t == null || !app.trackerFeatures.contains('ready-next')) return;
+    // A little way in, so opening an episode by mistake doesn't start one.
+    if (!readyNextTime(_pos, _dur)) return;
+    final after = _readyNextAfter;
+    if (after != null && DateTime.now().isBefore(after)) return;
+    _readyNextBusy = true;
+    unawaited(_readyNext(t, next));
+  }
+
+  Future<void> _readyNext(TrackerClient t, Episode next) async {
+    void again() {
+      if (++_readyNextTries >= 3) {
+        _readyNextDone = true;
+      } else {
+        _readyNextAfter = DateTime.now().add(const Duration(minutes: 2));
+      }
+    }
+
+    try {
+      // Same pick as moving on to the next episode does.
+      final ranked = (await findStreams(app,
+              type: a.type, videoId: next.id, metaId: a.metaId, prefer: ReleaseMemory.of(_current)))
+          .ranked;
+      final best = ranked.firstOrNull;
+      if (best == null) {
+        again(); // no streams yet (addons slow?): look again in a bit
+        return;
+      }
+      final why = readyNextSkip(best);
+      if (why != null) {
+        _readyNextDone = true;
+        AppLog.add('Next episode: $why, nothing to get ready');
+        return;
+      }
+      final r = await t.readyNext(best.url!, headers: best.requestHeaders);
+      final status = '${r['status'] ?? 'unknown'}';
+      AppLog.add('Next episode on TorBox: $status${r['reason'] != null ? ' (${r['reason']})' : ''}');
+      if (status == 'unknown') {
+        again();
+      } else {
+        _readyNextDone = true;
+      }
+    } catch (e) {
+      AppLog.add('Next episode on TorBox: couldn\'t ask the server ($e)');
+      again();
+    } finally {
+      _readyNextBusy = false;
     }
   }
 

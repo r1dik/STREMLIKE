@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:stream_player/debrid_wait.dart';
+import 'package:stream_player/models.dart';
 
 // Run with: flutter test unit_test   (from app/)
 
@@ -116,5 +117,25 @@ void main() {
       expect((await probeStream('http://127.0.0.1:1/play', timeout: const Duration(seconds: 5))).kind,
           ProbeKind.unknown);
     });
+  });
+
+  test('next episode: starts a little way into this one', () {
+    expect(readyNextTime(30, 1440), isFalse);
+    expect(readyNextTime(119, 1440), isFalse);
+    expect(readyNextTime(120, 1440), isTrue);
+    expect(readyNextTime(60, 300), isFalse); // short: a quarter of the way in
+    expect(readyNextTime(80, 300), isTrue);
+    expect(readyNextTime(500, 0), isFalse);
+  });
+
+  test('next episode: only uncached TorBox (or unlabelled) web links need getting ready', () {
+    StreamItem s(String name, {String? url = 'https://aio.x/api/v1/debrid/playback/a'}) =>
+        StreamItem(addonName: 'AIOStreams', name: name, url: url);
+    expect(readyNextSkip(s('[TB⏳] AIOStreams 1080p')), isNull);
+    expect(readyNextSkip(s('Torrentio uncached 1080p')), isNull);
+    expect(readyNextSkip(s('[TB⚡] AIOStreams 1080p')), 'already cached');
+    expect(readyNextSkip(s('[RD⏳] AIOStreams 1080p')), 'not a TorBox stream');
+    expect(readyNextSkip(s('[TB⏳] AIOStreams', url: null)), 'not a web link');
+    expect(readyNextSkip(s('[TB⏳] AIOStreams', url: 'magnet:?xt=urn:btih:$hash')), 'not a web link');
   });
 }

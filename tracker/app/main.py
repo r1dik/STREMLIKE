@@ -434,7 +434,7 @@ def find_progress(db: Session, uid: int, video_id: str) -> Progress | None:
 
 @app.get("/health")
 def health():
-    features = ["party-lobby", "profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings", "update-now", "browse", "server-search", "filler", "debrid", "reports", "because", "trailers", "airing", "settings-merge", "invites", "public-url", "debrid-progress", "friend-uncached"]
+    features = ["party-lobby", "profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings", "update-now", "browse", "server-search", "filler", "debrid", "reports", "because", "trailers", "airing", "settings-merge", "invites", "public-url", "debrid-progress", "friend-uncached", "ready-next"]
     if SHARE_ADDONS:
         features += ["shared-addons", "shared-keys"]
     if GITHUB_TOKEN:
@@ -775,6 +775,32 @@ async def debrid_progress(
         if out.get("guessed"):
             return {"found": False, "reason": "not_listed"}
         out = {k: v for k, v in out.items() if k != "name"}
+    return out
+
+
+class ReadyNextIn(BaseModel):
+    url: str = Field(min_length=8, max_length=4096)
+    headers: dict[str, str] = Field(default_factory=dict, max_length=20)
+
+
+@app.post("/debrid/ready-next")
+async def debrid_ready_next(body: ReadyNextIn, user: CurrentUser):
+    """Get the next episode ready on TorBox while this one plays: the app
+    sends the uncached stream it would play next, and the server asks its
+    link once, which makes the addon start TorBox's download. Only links on
+    the same site as one of this profile's addons; each link at most every
+    few hours. Not for friends' profiles that only get cached streams (that
+    would download on the main profile's TorBox account)."""
+    if _cached_only(user):
+        raise HTTPException(403, "Not available on this profile")
+    settings = await asyncio.to_thread(_profile_settings, user.id)
+    addons = brain.profile_setup(settings, None, 1080)[0]
+    if not debrid.same_host(body.url, addons):
+        raise HTTPException(403, "That link isn't from one of this profile's addons")
+    out = await debrid.get_ready(body.url, body.headers)
+    if not out.get("already"):
+        server_log.note(f"Next episode for profile {user.id}: {out['status']}"
+                        + (f" ({out['reason']})" if out.get("reason") else ""))
     return out
 
 

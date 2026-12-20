@@ -213,3 +213,146 @@ async def torbox_progress(key: str, hash_: str = "", filename: str = "", name: s
         return {"found": False, "reason": "unreachable", "error": f"Couldn't reach TorBox: {e.__class__.__name__}"}
     t, guessed = match_torrent(items, hash_, filename, name)
     return describe_torrent(t, guessed) if t else {"found": False, "reason": "not_listed"}
+
+
+# ------------------------------------------------------------ next episode
+#
+# While you watch, the app sends the stream it would play for the next
+# episode. When that stream isn't cached, asking its link once is what makes
+# the addon (AIOStreams, Torrentio, ...) hand it to TorBox, so the server does
+# that right away: TorBox downloads it while this episode plays, and the next
+# one opens without the "Downloading on TorBox" wait. Only the redirects are
+# followed; the video itself is never downloaded here.
+
+# Clips addons send while the debrid service is still downloading (same list
+# as app/lib/debrid_wait.dart).
+DOWNLOADING_CLIPS = {
+    "downloading.mp4", "downloading_v2.mp4", "downloading.mkv", "uncached.mp4",
+    "torrent_not_downloaded.mp4", "torrent_downloading.mp4",
+}
+ERROR_CLIPS = {
+    "download_failed": "the download failed",
+    "no_matching_file": "the torrent doesn't have this episode",
+    "store_limit_exceeded": "TorBox has too many downloads going",
+    "payment_required": "TorBox needs a paid plan for this",
+    "unavailable_for_legal_reasons": "TorBox blocked this file",
+    "content_proxy_limit_reached": "too many streams are playing at once",
+    "429": "TorBox is getting too many requests",
+    "403": "TorBox refused it",
+    "401": "TorBox didn't accept the key",
+    "500": "the addon had an error",
+}
+READY_AGAIN_SECONDS = 6 * 3600  # the same link isn't asked again for this long
+READY_TIMEOUT = 75
+_readied: dict[str, tuple[float, dict]] = {}
+
+
+def clip_kind(url: str) -> tuple[str, str | None] | None:
+    """("downloading", None) or ("failed", reason) when the link is one of the
+    addon's clips, else None."""
+    try:
+        path = _url_path(url)
+    except Exception:  # noqa: BLE001
+        return None
+    segs = [s.lower() for s in path.split("/") if s]
+    if not segs:
+        return None
+    last = segs[-1]
+    if last in DOWNLOADING_CLIPS:
+        return ("downloading", None)
+    if "static" in segs or "exceptions" in segs:
+        stem, _, ext = last.rpartition(".")
+        if stem and ext in ("mp4", "mkv", "webm") and stem in ERROR_CLIPS:
+            return ("failed", ERROR_CLIPS[stem])
+    return None
+
+
+def _url_path(url: str) -> str:
+    from urllib.parse import unquote, urlsplit
+
+    return unquote(urlsplit(url).path)
+
+
+def same_host(url: str, addon_urls: list[str]) -> bool:
+    """The link is on the same site as one of this profile's addons (the
+    server only asks links your own addons gave out)."""
+    from urllib.parse import urlsplit
+
+    try:
+        u = urlsplit(url)
+    except ValueError:
+        return False
+    if u.scheme not in ("http", "https") or not u.hostname:
+        return False
+    for a in addon_urls:
+        try:
+            m = urlsplit(brain.normalize_url(a))
+        except ValueError:
+            continue
+        if m.hostname and m.hostname.lower() == u.hostname.lower() and (m.port or 0) == (u.port or 0):
+            return True
+    return False
+
+
+_BAD_HEADERS = {"host", "content-length", "connection", "transfer-encoding", "range", "cookie"}
+
+
+def clean_headers(headers: dict | None) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for k, v in (headers or {}).items():
+        k, v = str(k).strip(), str(v)
+        if not k or k.lower() in _BAD_HEADERS or len(k) > 64 or len(v) > 1000 or "\n" in k + v or "\r" in k + v:
+            continue
+        out[k] = v
+        if len(out) >= 10:
+            break
+    return out
+
+
+async def _follow(url: str, headers: dict[str, str]) -> dict:
+    """Ask the link (redirects by hand, no body) and say where it led."""
+    import httpx
+
+    at = url
+    for _ in range(8):
+        kind = clip_kind(at)
+        if kind:
+            return {"status": kind[0], **({"reason": kind[1]} if kind[1] else {})}
+        req = brain.client().build_request("GET", at, headers=headers)
+        r = await brain.client().send(req, stream=True, follow_redirects=False)
+        try:
+            location = r.headers.get("location")
+            if r.is_redirect and location:
+                at = str(httpx.URL(at).join(location))
+                continue
+            if 200 <= r.status_code < 300:
+                return {"status": "ready"}
+            return {"status": "unknown", "reason": f"HTTP {r.status_code}"}
+        finally:
+            await r.aclose()
+    return {"status": "unknown", "reason": "too many redirects"}
+
+
+async def get_ready(url: str, headers: dict | None = None) -> dict:
+    """Make the addon start the debrid download for this stream link.
+    status: downloading (TorBox has it now), ready (already downloaded),
+    failed (reason says why), unknown (couldn't tell), already (asked lately)."""
+    import asyncio
+
+    now = time.monotonic()
+    hit = _readied.get(url)
+    if hit and now - hit[0] < READY_AGAIN_SECONDS:
+        return {**hit[1], "already": True}
+    try:
+        out = await asyncio.wait_for(_follow(url, clean_headers(headers)), timeout=READY_TIMEOUT)
+    except asyncio.TimeoutError:
+        out = {"status": "unknown", "reason": "timed out"}
+    except Exception as e:  # noqa: BLE001
+        out = {"status": "unknown", "reason": f"Couldn't reach the addon: {e.__class__.__name__}"}
+    if out["status"] in ("downloading", "ready"):
+        if len(_readied) > 200:
+            for k, (at, _) in list(_readied.items()):
+                if now - at >= READY_AGAIN_SECONDS:
+                    _readied.pop(k, None)
+        _readied[url] = (now, out)
+    return out

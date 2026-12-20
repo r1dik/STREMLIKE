@@ -569,6 +569,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
             value: state.skipUncached,
             onChanged: (v) => app.setStreamPrefs(skipUnc: v),
           ),
+        if (!state.cachedOnly && state.trackerFeatures.contains('ready-next'))
+          SwitchListTile(
+            title: const Text('Get the next episode ready on TorBox'),
+            subtitle: const Text('While you watch, if the next episode isn\'t cached, your server has TorBox '
+                'start downloading it, so it plays right away instead of waiting'),
+            value: state.readyNextOnTorbox,
+            onChanged: app.setReadyNextOnTorbox,
+          ),
         SwitchListTile(
           title: const Text('Avoid Dolby Vision-only streams'),
           subtitle: const Text('They show wrong colours on most PC screens; DV + HDR is fine'),
