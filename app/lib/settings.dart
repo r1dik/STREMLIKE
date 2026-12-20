@@ -27,6 +27,7 @@ class AppState extends ChangeNotifier {
   static const _kAutoPlay = 'autoPlayBest';
   static const _kVolume = 'volume';
   static const _kReleases = 'releaseMemory';
+  static const _kStreamFilters = 'streamFilters';
   static const _kSubSize = 'subFontSize';
   static const _kHomeOrder = 'homeOrder';
   static const _kHomeHidden = 'homeHidden';
@@ -77,6 +78,8 @@ class AppState extends ChangeNotifier {
   /// Subtitles only when the audio isn't in your language.
   bool subsOnlyForeign = true;
   Map<String, ReleaseMemory> releases = {};
+  /// Stream list filter chips picked per title, this device only.
+  Map<String, List<String>> streamFilters = {};
   double subFontSize = 32; // at 1080p; scales with the window
   double subBottom = 24; // distance from the bottom edge
   bool subBackground = true;
@@ -270,6 +273,10 @@ class AppState extends ChangeNotifier {
       final r = jsonDecode(p.getString(_kReleases) ?? '{}') as Map<String, dynamic>;
       releases = r.map((k, v) => MapEntry(k, ReleaseMemory.fromJson(v as Map<String, dynamic>)));
     } catch (_) {}
+    try {
+      final f = jsonDecode(p.getString(_kStreamFilters) ?? '{}') as Map<String, dynamic>;
+      streamFilters = f.map((k, v) => MapEntry(k, (v as List).cast<String>()));
+    } catch (_) {}
     _loadProfileDeviceSettings(p);
     avoidDvOnly = p.getBool(_kAvoidDv) ?? true;
     skipUncached = p.getBool(_kSkipUncached) ?? true;
@@ -448,6 +455,19 @@ class AppState extends ChangeNotifier {
   }
 
   ReleaseMemory? releaseFor(String metaId) => releases[metaId];
+
+  List<String> streamFiltersFor(String metaId) => streamFilters[metaId] ?? const [];
+
+  /// Remembers the stream list chips for a title (newest 300 titles kept).
+  Future<void> setStreamFilters(String metaId, Set<String> ids) async {
+    streamFilters.remove(metaId);
+    if (ids.isNotEmpty) streamFilters[metaId] = ids.toList();
+    while (streamFilters.length > 300) {
+      streamFilters.remove(streamFilters.keys.first);
+    }
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_kStreamFilters, jsonEncode(streamFilters));
+  }
 
   /// Called once a stream has actually started playing for a show.
   Future<void> rememberRelease(String metaId, StreamItem s) async {
