@@ -55,11 +55,13 @@ def test_ready_next_endpoint(monkeypatch):
         assert "ready-next" in c.get("/health").json()["features"]
         c.put("/settings/app", headers=AUTH, json={"data": {"addonUrls": [MANIFEST]}})
 
-        def ask(path: str, headers=AUTH, **extra):
-            return c.post("/debrid/ready-next", headers=headers,
-                          json={"url": f"{AIO}/api/v1/debrid/playback/{path}", **extra})
+        def ask(path: str, auth=AUTH, link_headers=None):
+            body = {"url": f"{AIO}/api/v1/debrid/playback/{path}"}
+            if link_headers:
+                body["headers"] = link_headers
+            return c.post("/debrid/ready-next", headers=auth, json=body)
 
-        r = ask("uncached", headers=AUTH, **{"headers": {"User-Agent": "Stremlike"}})
+        r = ask("uncached", link_headers={"User-Agent": "Stremlike"})
         assert r.status_code == 200 and r.json()["status"] == "downloading"
         # The clip itself is never fetched
         assert not any(u.endswith("downloading.mp4") for u in asked)
@@ -85,6 +87,6 @@ def test_ready_next_endpoint(monkeypatch):
         pal = c.post("/users", headers=AUTH, json={"name": "Pal3"}).json()
         code = c.post(f"/users/{pal['id']}/invite", headers=AUTH).json()["code"]
         pal_h = {"Authorization": f"Bearer {c.post('/join', json={'code': code}).json()['token']}"}
-        assert ask("uncached2/uncached", headers=pal_h).status_code == 403
+        assert ask("uncached2/uncached", auth=pal_h).status_code == 403
         c.patch(f"/users/{pal['id']}", headers=AUTH, json={"uncached": True})
-        assert ask("uncached2/uncached", headers=pal_h).json()["status"] == "downloading"
+        assert ask("uncached2/uncached", auth=pal_h).json()["status"] == "downloading"
