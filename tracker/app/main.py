@@ -427,7 +427,7 @@ def find_progress(db: Session, uid: int, video_id: str) -> Progress | None:
 
 @app.get("/health")
 def health():
-    features = ["party-lobby", "profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings", "update-now", "browse", "server-search", "filler", "debrid", "reports", "because", "trailers", "airing", "settings-merge", "invites", "public-url"]
+    features = ["party-lobby", "profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings", "update-now", "browse", "server-search", "filler", "debrid", "reports", "because", "trailers", "airing", "settings-merge", "invites", "public-url", "debrid-progress"]
     if SHARE_ADDONS:
         features += ["shared-addons", "shared-keys"]
     if GITHUB_TOKEN:
@@ -743,6 +743,24 @@ async def debrid_status(user: CurrentUser):
     """Your debrid accounts (keys from this profile's settings, or the main
     profile's): plan, expiry date, days left, and "warn" a week before."""
     return {"accounts": await debrid.status(await _debrid_keys(user.id))}
+
+
+@app.get("/debrid/progress")
+async def debrid_progress(
+    user: CurrentUser,
+    hash: Annotated[str, Query(max_length=64)] = "",
+    file: Annotated[str, Query(max_length=400)] = "",
+    name: Annotated[str, Query(max_length=400)] = "",
+):
+    """How far TorBox is with downloading an uncached stream you picked:
+    progress 0-1, speed (bytes/s), eta (s), state. Matched by info hash, then
+    file name; "guessed" when it's only the newest unfinished download.
+    Not for friends' profiles: they only get cached streams, and this reads
+    the main profile's TorBox list."""
+    if _friend(user):
+        raise HTTPException(403, "Not available on this profile")
+    keys = await _debrid_keys(user.id)
+    return await debrid.torbox_progress(keys.get("torbox", ""), hash, file, name)
 
 
 @app.get("/filler")

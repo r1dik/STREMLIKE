@@ -229,6 +229,7 @@ class _StreamsScreenState extends State<StreamsScreen> {
           fullscreen: widget.fullscreen,
           // Only when it started by itself (no stream picked by hand).
           autoPlayed: widget.autoPlayed && auto,
+          fromStreamList: true,
         ),
       ),
     ));

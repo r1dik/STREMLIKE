@@ -92,3 +92,124 @@ async def status(keys: dict[str, str]) -> list[dict]:
 
     jobs = [_check(s, k) for s, k in keys.items() if k]
     return list(await asyncio.gather(*jobs)) if jobs else []
+
+
+# ------------------------------------------------------------ download progress
+#
+# An uncached stream makes TorBox download it first. The app shows how far
+# along it is: TorBox's list of your torrents, matched to the stream by info
+# hash, else by file name, else the newest unfinished one (a guess). The list
+# is read at most every few seconds per key, however many players ask.
+
+PROGRESS_SECONDS = 8
+GUESS_WINDOW = 20 * 60  # a guess only looks at torrents added in the last 20 min
+_lists: dict[str, tuple[float, list]] = {}
+
+
+def _base(name) -> str:
+    return str(name or "").replace("\\", "/").rsplit("/", 1)[-1].strip().lower()
+
+
+def _fraction(value) -> float | None:
+    try:
+        p = float(value)
+    except (TypeError, ValueError):
+        return None
+    if p > 1.0:  # some answers give a percentage
+        p /= 100.0
+    return max(0.0, min(1.0, p))
+
+
+def _int(value) -> int | None:
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def match_torrent(items: list, hash_: str = "", filename: str = "", name: str = "",
+                  now: datetime | None = None) -> tuple[dict | None, bool]:
+    """(torrent, guessed). guessed = matched only as the newest unfinished one."""
+    items = [t for t in items if isinstance(t, dict)]
+    h = (hash_ or "").strip().lower()
+    if h:
+        for t in items:
+            if str(t.get("hash") or "").lower() == h:
+                return t, False
+    f = _base(filename)
+    if f:
+        for t in items:
+            files = t.get("files") or []
+            if any(_base(x.get("short_name") or x.get("name")) == f for x in files if isinstance(x, dict)):
+                return t, False
+        for t in items:
+            if _base(t.get("name")) == f:
+                return t, False
+    n = (name or "").strip().lower()
+    if len(n) >= 6:
+        for t in items:
+            if n in str(t.get("name") or "").lower():
+                return t, False
+    now = now or datetime.now(timezone.utc)
+    recent = []
+    for t in items:
+        if t.get("download_finished") or t.get("download_present"):
+            continue
+        added = _when(t.get("created_at"))
+        if added and 0 <= (now - added).total_seconds() <= GUESS_WINDOW:
+            recent.append((added, t))
+    if recent:
+        recent.sort(key=lambda x: x[0], reverse=True)
+        return recent[0][1], True
+    return None, False
+
+
+def describe_torrent(t: dict, guessed: bool) -> dict:
+    state = str(t.get("download_state") or "").strip()
+    finished = bool(t.get("download_finished")) or state.lower() in ("completed", "cached", "uploading", "seeding")
+    return {
+        "found": True,
+        "guessed": guessed,
+        "name": t.get("name"),
+        "progress": 1.0 if finished else _fraction(t.get("progress")),
+        "speed": _int(t.get("download_speed")),
+        "eta": None if finished else _int(t.get("eta")),
+        "state": state or None,
+        "finished": finished,
+        "seeds": _int(t.get("seeds")),
+        "size": _int(t.get("size")),
+    }
+
+
+async def _torbox_list(key: str) -> list:
+    hit = _lists.get(key)
+    if hit and time.monotonic() - hit[0] < PROGRESS_SECONDS:
+        return hit[1]
+    r = await brain.client().get(
+        "https://api.torbox.app/v1/api/torrents/mylist",
+        params={"bypass_cache": "true"},
+        headers={"Authorization": f"Bearer {key}"},
+        timeout=10,
+    )
+    if r.status_code in (401, 403):
+        raise PermissionError("TorBox didn't accept the API key")
+    r.raise_for_status()
+    data = r.json().get("data") or []
+    items = data if isinstance(data, list) else [data]
+    if len(_lists) > 50:
+        _lists.clear()
+    _lists[key] = (time.monotonic(), items)
+    return items
+
+
+async def torbox_progress(key: str, hash_: str = "", filename: str = "", name: str = "") -> dict:
+    if not key:
+        return {"found": False, "reason": "no_key"}
+    try:
+        items = await _torbox_list(key)
+    except PermissionError as e:
+        return {"found": False, "reason": "bad_key", "error": str(e)}
+    except Exception as e:  # noqa: BLE001
+        return {"found": False, "reason": "unreachable", "error": f"Couldn't reach TorBox: {e.__class__.__name__}"}
+    t, guessed = match_torrent(items, hash_, filename, name)
+    return describe_torrent(t, guessed) if t else {"found": False, "reason": "not_listed"}
