@@ -157,17 +157,30 @@ ThemeData buildTheme() {
             : BorderSide.none),
       ),
     ),
-    chipTheme: const ChipThemeData(
+    chipTheme: ChipThemeData(
       shape: pill,
-      side: BorderSide(color: Sp.line, width: 1.5),
+      // TV remote focus gets the amber ring like buttons do.
+      side: WidgetStateBorderSide.resolveWith((s) => s.contains(WidgetState.focused)
+          ? const BorderSide(color: Sp.amber, width: 3)
+          : s.contains(WidgetState.selected)
+              ? const BorderSide(color: Sp.cream, width: 1.5)
+              : const BorderSide(color: Sp.line, width: 1.5)),
       backgroundColor: Colors.transparent,
       selectedColor: Sp.cream,
       secondarySelectedColor: Sp.cream,
       checkmarkColor: Sp.ink,
       showCheckmark: false,
-      labelStyle: TextStyle(fontFamily: Sp.body, color: Sp.cream, fontSize: 15),
-      secondaryLabelStyle: TextStyle(fontFamily: Sp.body, color: Sp.ink, fontSize: 15, fontWeight: FontWeight.w700),
-      padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      // Dark text on the cream fill of a picked chip, cream text otherwise.
+      labelStyle: TextStyle(
+          fontFamily: Sp.body,
+          fontSize: 15,
+          color: WidgetStateColor.resolveWith((s) => s.contains(WidgetState.selected)
+              ? Sp.ink
+              : s.contains(WidgetState.disabled)
+                  ? Sp.muted
+                  : Sp.cream)),
+      secondaryLabelStyle: const TextStyle(fontFamily: Sp.body, color: Sp.ink, fontSize: 15, fontWeight: FontWeight.w700),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
     ),
     navigationRailTheme: NavigationRailThemeData(
       backgroundColor: Sp.ink,

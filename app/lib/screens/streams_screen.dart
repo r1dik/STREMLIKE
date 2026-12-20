@@ -9,6 +9,7 @@ import '../settings.dart';
 import '../stream_filters.dart';
 import '../stream_finder.dart';
 import '../stream_picker.dart';
+import '../theme.dart';
 import '../widgets/poster.dart';
 import 'player_screen.dart';
 
@@ -168,15 +169,18 @@ class _StreamsScreenState extends State<StreamsScreen> {
     if (chips.isEmpty) return const SizedBox.shrink();
     Widget chip(String label, int? count, bool selected, ValueChanged<bool>? onSelected) => FilterChip(
           showCheckmark: false,
-          label: Text.rich(TextSpan(children: [
+          // Colour set here too, so a picked chip never shows light text on
+          // its cream fill.
+          label: Text.rich(TextSpan(
+              style: TextStyle(
+                  color: selected ? Sp.ink : (onSelected == null ? Sp.muted : Sp.cream),
+                  fontWeight: selected ? FontWeight.w700 : null),
+              children: [
             TextSpan(text: label),
             if (count != null)
               TextSpan(
                 text: '  $count',
-                style: TextStyle(
-                    color: selected
-                        ? theme.colorScheme.onSecondaryContainer.withValues(alpha: 0.75)
-                        : theme.colorScheme.onSurfaceVariant),
+                style: TextStyle(color: selected ? Sp.ink.withValues(alpha: 0.7) : Sp.muted),
               ),
           ])),
           selected: selected,
