@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../addon_client.dart';
 import '../models.dart';
 import '../settings.dart';
+import '../stream_filters.dart';
 import '../stream_finder.dart';
 import '../stream_picker.dart';
 import '../widgets/poster.dart';
@@ -49,6 +50,10 @@ class _StreamsScreenState extends State<StreamsScreen> {
   int? _countdown; // seconds left before auto-play, null when not counting
   Timer? _timer;
   bool _autoHandled = false; // auto-play only once per visit
+
+  /// Filter chips: built once every addon has answered.
+  StreamFilterState? _filters;
+  Set<String> _picked = {};
 
   @override
   void initState() {
@@ -103,7 +108,8 @@ class _StreamsScreenState extends State<StreamsScreen> {
     if (_pending > 0 || !_metaDone) return;
     _ranked ??= rankStreams(_ordered.expand((r) => r.streams).toList(), app.pickPrefsFor(widget.metaId),
         prefer: app.releaseFor(widget.metaId));
-    _best = _ranked!.firstOrNull;
+    _buildFilters();
+    _best = _bestMatch();
     if (_autoHandled || _best == null || !app.autoPlayBest || !widget.allowAutoPlay) {
       setState(() {});
       return;
@@ -122,9 +128,85 @@ class _StreamsScreenState extends State<StreamsScreen> {
     });
   }
 
+  void _buildFilters() {
+    if (_filters != null) return;
+    final prefs = app.pickPrefsFor(widget.metaId);
+    final f = StreamFilterState(_ordered.expand((r) => r.streams).toList(),
+        allStreamFilters(audioLang: prefs.audioLang, subLang: prefs.subtitleLang));
+    _filters = f;
+    // Last picks for this title, if they still leave something to choose.
+    _picked = f.usable(app.streamFiltersFor(widget.metaId));
+  }
+
+  /// Best ranked stream that fits the picked chips (best overall if none do).
+  StreamItem? _bestMatch() {
+    final ranked = _ranked;
+    if (ranked == null || ranked.isEmpty) return null;
+    final f = _filters;
+    if (f == null || _picked.isEmpty) return ranked.first;
+    return ranked.where((s) => f.matches(s, _picked)).firstOrNull ?? ranked.first;
+  }
+
+  void _toggleFilter(String id, bool on) {
+    _cancelCountdown();
+    setState(() {
+      if (id.isEmpty) {
+        _picked = {};
+      } else if (on) {
+        _picked = {..._picked, id};
+      } else {
+        _picked = {..._picked}..remove(id);
+      }
+      _best = _bestMatch();
+    });
+    app.setStreamFilters(widget.metaId, _picked);
+  }
+
+  Widget _filterRow(ThemeData theme) {
+    final f = _filters!;
+    final chips = f.chips(_picked);
+    if (chips.isEmpty) return const SizedBox.shrink();
+    Widget chip(String label, int? count, bool selected, ValueChanged<bool>? onSelected) => FilterChip(
+          showCheckmark: false,
+          label: Text.rich(TextSpan(children: [
+            TextSpan(text: label),
+            if (count != null)
+              TextSpan(
+                text: '  $count',
+                style: TextStyle(
+                    color: selected
+                        ? theme.colorScheme.onSecondaryContainer.withValues(alpha: 0.75)
+                        : theme.colorScheme.onSurfaceVariant),
+              ),
+          ])),
+          selected: selected,
+          onSelected: onSelected,
+        );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
+      // One focus group so a TV remote moves along the chips with left/right
+      // and drops into the list with down.
+      child: FocusTraversalGroup(
+        child: Wrap(spacing: 8, runSpacing: 8, children: [
+          chip('All', null, _picked.isEmpty, (_) => _toggleFilter('', false)),
+          for (final c in chips)
+            chip(c.filter.label, c.count, c.selected,
+                c.count == 0 && !c.selected ? null : (v) => _toggleFilter(c.filter.id, v)),
+        ]),
+      ),
+    );
+  }
+
   void _cancelCountdown() {
     _timer?.cancel();
     setState(() => _countdown = null);
+  }
+
+  /// One addon's streams with the picked chips applied.
+  List<StreamItem> _shown(AddonStreams r) {
+    final f = _filters;
+    if (f == null || _picked.isEmpty) return r.streams;
+    return r.streams.where((s) => f.matches(s, _picked)).toList();
   }
 
   Episode? get _video => _meta?.videos.where((v) => v.id == widget.videoId).firstOrNull;
@@ -225,18 +307,30 @@ class _StreamsScreenState extends State<StreamsScreen> {
                 ]),
               ),
             ),
-          for (final r in _ordered) ...[
+          if (_filters != null) _filterRow(theme),
+          if (_filters != null && _picked.isNotEmpty && _filters!.apply(_picked).isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(24),
+              child: Row(children: [
+                const Expanded(child: Text('No streams match these filters.')),
+                TextButton(onPressed: () => _toggleFilter('', false), child: const Text('Show all')),
+              ]),
+            ),
+          for (final r in _ordered)
+            if (_shown(r) case final shown when r.error != null || shown.isNotEmpty || _picked.isEmpty) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(8, 16, 8, 8),
               child: Text(
                 r.error != null
                     ? '${r.addon.name} - failed: ${r.error}'
-                    : '${r.addon.name} (${r.streams.length})',
+                    : shown.length == r.streams.length
+                        ? '${r.addon.name} (${r.streams.length})'
+                        : '${r.addon.name} (${shown.length} of ${r.streams.length})',
                 style: theme.textTheme.titleMedium?.copyWith(
                     color: r.error != null ? theme.colorScheme.error : null),
               ),
             ),
-            for (final s in r.streams)
+            for (final s in shown)
               Card(
                 shape: identical(s, best)
                     ? RoundedRectangleBorder(

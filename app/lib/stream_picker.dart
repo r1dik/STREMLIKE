@@ -51,8 +51,16 @@ class StreamInfo {
   /// unless the file has another audio track.
   final bool trueHd;
   final double? sizeGb;
+  /// Where the file came from: untouched disc copy, disc encode, web.
+  final bool remux, bluray, webDl, webRip;
+  final bool atmos;
   StreamInfo({
     this.trueHd = false,
+    this.remux = false,
+    this.bluray = false,
+    this.webDl = false,
+    this.webRip = false,
+    this.atmos = false,
     this.height,
     this.hevc = false,
     this.av1 = false,
@@ -100,6 +108,11 @@ class StreamInfo {
       hdr: has(r'hdr'),
       dolbyVision: has(r'\bdv\b|dolby ?vision|\bdovi\b'),
       trueHd: has(r'true ?-?hd'),
+      remux: has(r'remux'),
+      bluray: has(r'blu-?ray|bdrip|brrip|\bbd(?:25|50|66|100)?\b'),
+      webRip: has(r'web-?rip'),
+      webDl: has(r'web-?dl|\bweb\b(?![ ._-]?rip)'),
+      atmos: has(r'atmos'),
       // AIOStreams/StremThru mark uncached results with ⏳ or the word.
       uncached: t.contains('⏳') || has(r'uncached|not cached|\[download\]'),
       sizeGb: size,

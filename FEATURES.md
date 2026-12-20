@@ -150,6 +150,11 @@ Everything Stream Player can do (Windows app, Android phone / Fire TV app, and t
 
 - Streams grouped by addon, with the best match auto-played after a 4-second
   countdown. **Choose myself** stops it.
+- **Filter chips** above the list (All, 4K, 1080p, 720p, SD, Remux, BluRay, WEB-DL,
+  WEBRip, Dolby Vision, HDR, Atmos, your-language audio and subs, Instant), each
+  with a count. Only chips that split the list show. Chips in the same group add
+  (4K or 1080p), different groups narrow (4K and Atmos). Picks are remembered per
+  title on this device, and the best-match pick follows them.
 - "Best" = your preferred audio language first (then subtitle language), then
   your addon's ranking, skipping streams above your screen's resolution, Dolby
   Vision without HDR, and uncached streams (all adjustable in Settings).
