@@ -25,6 +25,7 @@ import '../app_log.dart';
 import '../watch_sync.dart';
 import '../device.dart';
 import '../party.dart';
+import '../party_logic.dart';
 import '../remote.dart';
 import '../widgets/seek_preview.dart';
 import '../widgets/stream_info_panel.dart';
@@ -158,6 +159,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   static int _untouchedRun = 0;
   /// Any key, click, touch, scroll or remote press while this player is open.
   bool _touched = false;
+  DateTime? _lastInputAt; // the viewer's last key, click, touch or remote press
   bool _askingStill = false;
 
   /// Anime4K upscaling (Windows) on for this video.
@@ -288,13 +290,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       _playing = p;
       // Leaving the app while playing shrinks it to a small window (phones).
       if (Device.touch) Device.setPipReady(p);
-      if (_party != null && _started && !_applyingParty && !_partyWaitingStart) {
-        if (_partyGuest) {
-          _partyGuestTouched();
-        } else {
-          _partySend(p ? 'play' : 'pause');
-        }
-      }
+      if (_party != null) _partyPlayingChanged(p);
     }));
     _subs.add(player.stream.completed.listen((done) {
       if (!done) return;
@@ -1217,6 +1213,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   }
 
   void _noteInput() {
+    _lastInputAt = DateTime.now();
     _touched = true;
     _untouchedRun = 0;
   }
@@ -1722,6 +1719,15 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   // The leader holds this episode until everyone has loaded it.
   bool _partyWaitingStart = false;
   bool _heldPaused = false;
+  // Started from the player for someone to join: wait until someone has.
+  bool _partyNeedSomeone = false;
+  // A play/pause this app made for watching together, until the player shows it.
+  bool? _partyExpectPlaying;
+  DateTime? _partyExpectAt;
+  // Since when the video has been open and not loading (for "ready").
+  DateTime? _partySteadySince;
+  // Check-ins in a row where the server's state didn't match the leader's player.
+  int _partyMismatch = 0;
   DateTime? _partyNudgedAt;
   final _partyUi = ValueNotifier<Map<String, dynamic>?>(null);
 
@@ -1738,10 +1744,13 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     _partyBusy = true;
     try {
       final buffering = player.state.buffering;
+      final ready = _partyReadyNow();
       final s = await c.sync(
         videoId: a.videoId,
-        ready: _dur > 0 && !buffering,
-        buffering: buffering && _dur > 0,
+        ready: ready,
+        buffering: c.isHost
+            ? (_dur <= 0 || buffering)
+            : PartyLogic.reportBuffering(playing: player.state.playing, dur: _dur, buffering: buffering, ready: ready),
         position: c.isHost && _dur > 0 && !_partyWaitingStart ? _pos : null,
       );
       if (!mounted || _party == null) return;
@@ -1804,43 +1813,131 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     final c = _party!;
     final (expected, shouldPlay, startIn) = _partyTarget(s);
     final v = (s['version'] as num?)?.toInt() ?? 0;
+    final held = s['held'] == true;
+    // Paused (or waiting for someone) since a start was lined up: don't start.
+    if (startIn <= 0 && !shouldPlay && _partyStartTimer?.isActive == true) _partyStartTimer?.cancel();
     // Starting together a moment from now: line up, then go on the dot.
     if (startIn > 0 && _partyStartFor != v) {
       _partyStartFor = v;
       _partyWaitingStart = false;
-      _partyApply(() {
-        if (player.state.playing) player.pause();
-        if (_dur > 0 && (expected - _pos).abs() > 0.4) _seekTo(expected);
-      });
+      _heldPaused = false;
+      _partySetPlaying(false);
+      if (_dur > 0 && (expected - _pos).abs() > 0.4) _partyApply(() => _seekTo(expected));
       _partyStartTimer?.cancel();
       _partyStartTimer = Timer(Duration(milliseconds: startIn), () {
         if (!mounted) return;
-        _partyApply(() => player.play());
+        _partySetPlaying(true);
         _setPartyUi();
       });
     }
     if (c.isHost) {
       // The leader's own player decides; it only waits while someone loads.
-      final held = s['held'] == true;
-      if (held && player.state.playing) {
-        _heldPaused = true;
-        _partyApply(() => player.pause());
-      } else if (!held && _heldPaused) {
+      if (held) {
+        if (player.state.playing) {
+          _heldPaused = true;
+          _partySetPlaying(false);
+        }
+      } else if (_heldPaused) {
         _heldPaused = false;
-        _partyApply(() => player.play());
+        if (shouldPlay) _partySetPlaying(true);
       }
       if (_partyWaitingStart) {
-        if (player.state.playing) _partyApply(() => player.pause());
+        if (player.state.playing) _partySetPlaying(false);
+        // Tell the server where the leader is, so whoever joins loads that spot.
+        if (_dur > 0 && (expected - _pos).abs() > PartyLogic.spotSlack) _partySend('seek');
         _maybeStartTogether(s);
+      } else if (!held && startIn <= 0 && _partyStartTimer?.isActive != true) {
+        _partyLeaderCheck(s, expected);
       }
     } else if (_partyStartTimer?.isActive != true) {
       if (shouldPlay != player.state.playing && !(shouldPlay && player.state.buffering)) {
-        _partyApply(() => shouldPlay ? player.play() : player.pause());
+        _partySetPlaying(shouldPlay);
       }
       _partyCorrect(expected, shouldPlay);
     }
     _partyVersion = v;
     _setPartyUi();
+  }
+
+  /// Loaded and ready to play (a guest waiting to start: at the right spot).
+  bool _partyReadyNow() {
+    final now = DateTime.now();
+    if (_dur > 0 && !player.state.buffering) {
+      _partySteadySince ??= now;
+    } else {
+      _partySteadySince = null;
+    }
+    double? spot;
+    final s = _partyState;
+    if (_partyGuest && s == null) return false; // not sure yet where everyone is
+    if (_partyGuest && s != null && '${s['video_id']}' == a.videoId) {
+      final (expected, shouldPlay, startIn) = _partyTarget(s);
+      if (!shouldPlay || startIn > 0) spot = expected;
+    }
+    return PartyLogic.ready(
+      dur: _dur,
+      buffering: player.state.buffering,
+      pos: _pos,
+      bufferedTo: player.state.buffer.inMilliseconds / 1000.0,
+      steadyFor: _partySteadySince == null ? Duration.zero : now.difference(_partySteadySince!),
+      spot: spot,
+    );
+  }
+
+  /// Play or pause for watching together, without it counting as the viewer's own.
+  void _partySetPlaying(bool on) {
+    if (player.state.playing == on) return;
+    _partyExpectPlaying = on;
+    _partyExpectAt = DateTime.now();
+    on ? player.play() : player.pause();
+  }
+
+  /// The player started or stopped: this app's own doing, or the viewer's.
+  void _partyPlayingChanged(bool p) {
+    final now = DateTime.now();
+    final expect = _partyExpectPlaying;
+    _partyExpectPlaying = null;
+    if (expect == p && _partyExpectAt != null && now.difference(_partyExpectAt!) < const Duration(seconds: 4)) return;
+    if (_partyGuest) {
+      if (_started) _partyGuestTouched();
+      return;
+    }
+    // The leader's own press: it goes to everyone (even right after this app
+    // paused or played for watching together).
+    _heldPaused = false;
+    if (_partyWaitingStart) {
+      if (!p) return;
+      if (PartyLogic.byViewer(_lastInputAt, now)) {
+        _partyStartNow(); // pressed play while waiting: start everyone now
+      } else {
+        _partySetPlaying(false); // the video started by itself on opening
+      }
+      return;
+    }
+    if (_started) {
+      _partyMismatch = 0;
+      _partySend(p ? 'play' : 'pause');
+    }
+  }
+
+  /// The leader's player is the one that counts: if the shared state doesn't
+  /// match it two check-ins in a row (a press got lost), send it again.
+  void _partyLeaderCheck(Map<String, dynamic> s, double expected) {
+    if (!_started || _partyExpectPlaying != null || _heldPaused) {
+      _partyMismatch = 0;
+      return;
+    }
+    final fix = PartyLogic.leaderFix(
+        serverPlaying: s['playing'] == true, playing: player.state.playing, serverPos: expected, pos: _pos);
+    if (fix == null) {
+      _partyMismatch = 0;
+      return;
+    }
+    if (++_partyMismatch >= 2) {
+      _partyMismatch = 0;
+      AppLog.add('Watch together: sent $fix again (the server had missed it)');
+      _partySend(fix);
+    }
   }
 
   /// A guest's player drifting from the leader's.
@@ -1926,7 +2023,8 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
         profileKey: app.profileKeys[app.profileId],
       );
       _partyWaitingStart = true;
-      _partyApply(() => player.pause());
+      _partyNeedSomeone = false;
+      _partySetPlaying(false);
       _setPartyUi();
     } catch (e) {
       _showToast('Couldn\'t bring the others along: $e');
@@ -1934,16 +2032,15 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   }
 
   void _maybeStartTogether(Map<String, dynamic> s) {
-    if (_dur <= 0) return; // the leader's own video first
     final members = (s['members'] as List? ?? const []).cast<Map>();
-    final everyone = members.every((m) => m['host'] == true || m['ready'] == true);
-    if (everyone) _partyStartNow();
+    if (PartyLogic.canStart(members, leaderReady: _partyReadyNow(), needSomeone: _partyNeedSomeone)) _partyStartNow();
   }
 
   /// Everyone starts in a moment, at the same instant.
   void _partyStartNow() {
     if (!_partyWaitingStart) return;
     _partyWaitingStart = false;
+    _partyNeedSomeone = false;
     _partySend('play', delayMs: 1500);
     _setPartyUi();
   }
@@ -1991,10 +2088,12 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
         _party = c;
         _partyVersion = (s['version'] as num?)?.toInt() ?? 0;
         _partyState = s;
-        // Started mid-video: wait for whoever joins to load, then go on together.
+        // Started mid-video: wait for someone to join and load, then go on
+        // together (Start now, or pressing play, goes without them).
         _partyWaitingStart = true;
+        _partyNeedSomeone = true;
       });
-      _partyApply(() => player.pause());
+      _partySetPlaying(false);
       _partyStartPolling();
       if (ctx.mounted) {
         await showPartyPanel(ctx, c, s, onEnd: () async {

@@ -18,7 +18,11 @@ SESSION_IDLE = 120  # seconds without the host checking in
 SESSION_MAX = 8 * 3600
 MEMBER_IDLE = 30
 HOLD_AFTER = 1.0  # seconds someone has been loading before everyone waits
-HOLD_MAX = 15.0  # stop waiting for someone stuck loading this long
+HOLD_MAX = 25.0  # stop waiting for someone stuck loading this long
+# Someone who just joined (or the leader just changed episode) and hasn't
+# loaded the video yet: everyone waits for them, for up to this long.
+LOAD_MAX = 45.0
+RESUME_DELAY_MS = 1200  # after waiting for someone, everyone starts again together
 HOST_DRIFT = 0.5  # the leader's real position re-anchors the shared one past this
 
 _RD = re.compile(r"\bRD\b|real[- ]?debrid|\[RD", re.IGNORECASE)
@@ -48,10 +52,19 @@ class Member:
     ready: bool = False
     buffering_since: float | None = None
     video_id: str = ""
+    # When they joined or the leader last changed what's playing, and the
+    # video they've had loaded and ready since then.
+    load_since: float = field(default_factory=lambda: time.monotonic())
+    loaded_for: str = ""
 
     def waiting_on(self, t: float, video_id: str) -> bool:
-        """Everyone should wait for this person (their video is loading)."""
-        if t - self.seen >= MEMBER_IDLE or self.buffering_since is None or self.video_id != video_id:
+        """Everyone should wait for this person: they haven't loaded what's
+        playing yet (just joined, or the episode changed), or it's loading."""
+        if t - self.seen >= MEMBER_IDLE or not video_id:
+            return False
+        if not self.host and self.loaded_for != video_id and t - self.load_since < LOAD_MAX:
+            return True
+        if self.buffering_since is None or self.video_id != video_id:
             return False
         stuck = t - self.buffering_since
         return HOLD_AFTER <= stuck < HOLD_MAX
@@ -115,7 +128,8 @@ class Party:
             self.position, self.at, self.held = self.expected_position(), now_ms(), True
             self.version += 1
         elif not hold and self.held:
-            self.at, self.held = now_ms(), False
+            # Everyone's players start again at the same moment, a beat from now.
+            self.at, self.held = now_ms() + (RESUME_DELAY_MS if self.playing else 0), False
             self.version += 1
         self.waiting_for = waiting if self.held else []
 
@@ -128,6 +142,8 @@ class Party:
             m.video_id = video_id
         if ready is not None:
             m.ready = ready
+            if ready and m.video_id and m.video_id == self.video_id:
+                m.loaded_for = m.video_id
         if buffering is not None:
             if buffering and m.buffering_since is None:
                 m.buffering_since = time.monotonic()
@@ -204,6 +220,7 @@ def create(owner_profile: int, host_name: str, type_: str = "", meta_id: str = "
         guest_stream=guest_stream or stream or {},
     )
     token = add_member(p, host_name, host=True)
+    p.members[p.tokens[token]].loaded_for = video_id  # the leader already has it open
     _parties[p.id] = p
     _by_code[p.code] = p.id
     return p, token
@@ -231,6 +248,13 @@ def join(code: str, name: str, client: str) -> tuple[Party, str] | None:
         tries.append(t)
         return None
     return p, add_member(p, name)
+
+
+def new_video(p: Party) -> None:
+    """The leader changed what's playing: everyone has to load it again."""
+    t = time.monotonic()
+    for m in p.members.values():
+        m.ready, m.buffering_since, m.load_since = False, None, t
 
 
 def by_token(party_id: str, token: str | None) -> tuple[Party, str] | None:
