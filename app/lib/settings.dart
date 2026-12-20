@@ -58,7 +58,7 @@ class AppState extends ChangeNotifier {
     _kAniToken, _kAniClient, _kAniSync, _kNotifyNew, _kNormalize, _kAvoidDv,
     _kSkipUncached, 'skipdbShare', 'skipdbKey', 'tmdbKey', 'bgTrailers', 'showLangs', 'hiddenTitles', 'catchupDeclined',
     'recentSearches', 'subsOnlyForeign', 'omdbKey', 'mdblistKey', 'posterRatings', 'seekBarColor', 'skipFiller', 'torboxKey', 'realdebridKey', 'hiddenDebrid', 'newEpsCleared',
-    'stillWatchingAfter',
+    'stillWatchingAfter', 'readyNextOnTorbox',
   ];
 
   String trackerUrl = '';
@@ -236,6 +236,7 @@ class AppState extends ChangeNotifier {
     seekBarColor = p.getInt('seekBarColor') ?? seekBarColors.first;
     skipFiller = p.getBool('skipFiller') ?? false;
     stillWatchingAfter = p.getInt('stillWatchingAfter') ?? 2;
+    readyNextOnTorbox = p.getBool('readyNextOnTorbox') ?? true;
     torboxKey = p.getString('torboxKey') ?? '';
     realdebridKey = p.getString('realdebridKey') ?? '';
     try {
@@ -1045,6 +1046,18 @@ class AppState extends ChangeNotifier {
   Future<void> setStillWatchingAfter(int v) async {
     stillWatchingAfter = v;
     (await SharedPreferences.getInstance()).setInt('stillWatchingAfter', v);
+    notifyListeners();
+  }
+
+  // ---------------- Next episode ready on TorBox ----------------
+
+  /// While you watch, if the next episode's stream isn't cached, your server
+  /// has TorBox start downloading it so it plays right away.
+  bool readyNextOnTorbox = true;
+
+  Future<void> setReadyNextOnTorbox(bool v) async {
+    readyNextOnTorbox = v;
+    (await SharedPreferences.getInstance()).setBool('readyNextOnTorbox', v);
     notifyListeners();
   }
 

@@ -169,6 +169,10 @@ Everything Stream Player can do (Windows app, Android phone / Fire TV app, and t
   card (progress, speed and time left from your server's TorBox key) instead of the addon's
   "try again" clip, and the video starts by itself once it's ready. Cancel goes back to the
   stream list (the download keeps going on TorBox); gives up after an hour.
+- **Next episode ready on TorBox** (Settings → Playback, on by default): two minutes into an
+  episode, if the stream the next one would play isn't cached, your server has TorBox start
+  downloading it, so it usually plays right away instead of showing the wait card. Not on
+  friends' profiles that only get cached streams.
 
 - Your server does the addon work (Settings → Let my server do the work): finds and picks streams with each profile's settings, and serves Home rows, search, title pages and subtitles from its cache (Home rows refreshed in the background every 15 minutes); the app falls back to asking addons itself if the server can't be reached
 

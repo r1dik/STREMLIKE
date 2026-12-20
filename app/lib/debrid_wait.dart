@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'models.dart';
+import 'stream_picker.dart';
+
 /// Waiting for an uncached stream: when you pick one, your debrid service
 /// (TorBox) has to download it first, and the addon answers with a short
 /// "downloading, try again later" clip instead of the video. The player asks
@@ -261,4 +264,26 @@ String formatEta(int seconds) {
   if (m < 60) return 'about $m min left';
   final h = m ~/ 60, rest = m % 60;
   return rest == 0 ? 'about $h h left' : 'about $h h $rest min left';
+}
+
+// ---------------------------------------------------------------- next episode
+// Getting the next episode ready on TorBox while this one plays.
+
+/// Far enough into this episode to start on the next one: 2 minutes in, or a
+/// quarter of the way through something under 8 minutes.
+bool readyNextTime(double pos, double dur) {
+  if (dur <= 0) return false;
+  return dur < 480 ? pos >= dur * 0.25 : pos >= 120;
+}
+
+/// Why the next episode's stream needs nothing done (null = have TorBox
+/// download it): it has no web link, it's already cached, or it comes
+/// through a debrid service other than TorBox.
+String? readyNextSkip(StreamItem s) {
+  final url = s.url;
+  if (url == null || !(url.startsWith('http://') || url.startsWith('https://'))) return 'not a web link';
+  if (!StreamInfo.parse(s).uncached) return 'already cached';
+  final svc = streamService(s);
+  if (svc != null && svc != 'tb') return 'not a TorBox stream';
+  return null;
 }
