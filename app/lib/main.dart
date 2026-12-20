@@ -51,6 +51,7 @@ Future<void> main(List<String> args) async {
       );
   MediaKit.ensureInitialized();
   await Device.init();
+  AppLog.openFile(Device.supportDir);
   await Desktop.instance.init(args);
   final state = AppState();
   await state.load();

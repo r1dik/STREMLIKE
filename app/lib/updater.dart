@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+import 'app_log.dart';
 import 'device.dart';
 import 'settings.dart' show AppState;
 
@@ -147,6 +148,7 @@ class Updater {
       // helper commands don't flash windows, and it outlives this app.
       await Process.start('cmd.exe', ['/c', 'start', '/min', 'cmd', '/c', script.path],
           mode: ProcessStartMode.detached);
+      AppLog.closing();
       exit(0);
     } finally {
       client.close();

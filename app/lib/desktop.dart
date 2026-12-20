@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tray_manager/legacy.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'app_log.dart';
 import 'window_place.dart';
 
 /// Window and tray behaviour on Windows: close to tray, start with Windows.
@@ -102,6 +103,7 @@ class Desktop with WindowListener, TrayListener {
   Future<void> quit() async {
     await windowManager.setPreventClose(false);
     await trayManager.destroy();
+    AppLog.closing();
     await windowManager.destroy();
     exit(0);
   }

@@ -248,6 +248,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       _lastPosAt = now;
       if (!_started && _pos > 1 && _dur >= 60) {
         _started = true;
+        AppLog.add('Player: playing');
         _watchdog?.cancel();
         _errorGrace?.cancel();
         // This stream works: prefer the same release for this show's next episodes.
@@ -259,6 +260,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     }));
     _subs.add(player.stream.duration.listen((d) {
       _dur = d.inMilliseconds / 1000.0;
+      if (!_started && _dur > 0) AppLog.add('Player: file opened, ${_dur.round()} s long');
       // Debrid services answer broken links with a short "error" clip.
       if (!_started && _dur > 0 && _dur < 60) {
         _failover('it was an error clip, not the episode');
@@ -332,6 +334,13 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       });
     }));
     _subs.add(player.stream.tracks.listen(_applyLanguagePrefs));
+    String? lastPicture;
+    _subs.add(player.stream.videoParams.listen((p) {
+      final picture = '${p.w}x${p.h} ${p.pixelformat} ${p.hwPixelformat ?? ''} ${p.gamma ?? ''}';
+      if (p.w == null || picture == lastPicture) return;
+      lastPicture = picture;
+      AppLog.add('Player: picture $picture');
+    }));
     if (Upscale.supported) _subs.add(player.stream.videoParams.listen((_) => _sizeForUpscale()));
 
     _saveTimer = Timer.periodic(const Duration(seconds: 15), (_) {
@@ -439,6 +448,12 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     _watchdog = Timer(const Duration(seconds: 35), () {
       if (!_started) _failover('it took too long to start');
     });
+    // Steps are logged as they happen: after a crash, the last line in the
+    // log file shows how far it got.
+    AppLog.add('Player: opening ${a.metaId} ${a.videoId} · ${_current.addonName} · '
+        '${(_current.filename ?? _current.name ?? '').replaceAll('\n', ' ')} '
+        '[hardware decoding ${app.hardwareDecoding ? 'on' : 'off'}, '
+        'upscaling ${_upscaleOn ? app.upscaleMode : 'off'}]');
     player.open(Media(_current.url!, httpHeaders: _current.requestHeaders));
   }
 
@@ -1312,6 +1327,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       if (!quiet) _showToast('Upscaling files are missing; update the app');
       return;
     }
+    AppLog.add('Player: loading upscaling shaders (${app.upscaleMode})');
     await _setMpv('glsl-shaders', list);
     await _sizeForUpscale();
     if (!quiet) _showToast('Upscaling on (Anime4K ${app.upscaleMode})');
@@ -1340,6 +1356,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
         await controller.setSize();
         return;
       }
+      AppLog.add('Player: drawing at ${w.round()}x${h.round()} for upscaling');
       await controller.setSize(width: w.round() & ~1, height: h.round() & ~1);
     } catch (e) {
       AppLog.add('Upscaling size: $e');
@@ -2885,6 +2902,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       s.cancel();
     }
     _overlay.dispose();
+    AppLog.add('Player: closing');
     player.dispose();
     super.dispose();
   }

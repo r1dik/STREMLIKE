@@ -22,8 +22,8 @@ class ProblemReportTile extends StatelessWidget {
       leading: const Icon(Icons.bug_report_outlined),
       title: const Text('Send a problem report'),
       subtitle: Text(ok
-          ? 'Something went wrong? Sends the last few minutes of this app\'s log to your server, '
-              'with what you were doing. Download it from your server\'s page to share it.'
+          ? 'Something went wrong? Sends this app\'s recent log to your server, '
+              'including from before a crash. Download it from your server\'s page to share it.'
           : 'Connect and update your server to send reports.'),
       trailing: FilledButton.tonal(onPressed: ok ? () => _send(context, app) : null, child: const Text('Send')),
     );

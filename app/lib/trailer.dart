@@ -441,6 +441,7 @@ class BackgroundTrailerState extends State<BackgroundTrailer> {
     _timeout = Timer(const Duration(seconds: 25), () {
       if (mounted && !_visible) _finish();
     });
+    AppLog.add('Trailers: opening ${widget.ytId} behind the page');
     await p.setVolume(0);
     await p.open(Media(url, httpHeaders: headers));
     if (mounted) setState(() {});

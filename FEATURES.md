@@ -246,7 +246,8 @@ Everything Stream Player can do (Windows app, Android phone / Fire TV app, and t
   offered (Real-Debrid, TorBox, AllDebrid, Premiumize, ...). A service whose account has
   run out is hidden automatically.
 - **Send a problem report** (Settings → This device): saves the app's recent log, what you
-  were doing and the server's log on your server; download it from the server's page.
+  were doing and the server's log on your server, including the log from before a crash
+  (links are shortened to the site's name, so no keys are in it); download it from the server's page.
 - **AniList**: finished episodes move your progress forward automatically (only
   when the show matches clearly).
 - **New-episode alerts**: Windows notifications for shows you follow, while the app
