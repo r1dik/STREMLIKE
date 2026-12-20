@@ -1,6 +1,7 @@
 import 'dart:io' show Platform;
 import 'dart:ui' show PlatformDispatcher;
 
+import 'fancy_text.dart';
 import 'languages.dart';
 import 'models.dart';
 
@@ -75,9 +76,9 @@ class StreamInfo {
   bool get dolbyVisionOnly => dolbyVision && !hdr;
 
   factory StreamInfo.parse(StreamItem s) {
-    final t = [s.name, s.title, s.description, s.filename]
-        .whereType<String>()
-        .join(' ')
+    final t = plainText([s.name, s.title, s.description, s.filename]
+            .whereType<String>()
+            .join(' '))
         .toLowerCase();
     bool has(String pattern) => RegExp(pattern).hasMatch(t);
 
@@ -141,10 +142,18 @@ class StreamLanguages {
   StreamLanguages(this.audio, this.multiAudio, this.subs, this.multiSubs);
 
   factory StreamLanguages.parse(StreamItem s) {
-    final raw = [s.name, s.title, s.description, s.filename].whereType<String>().join(' \n ');
+    final raw = plainText([s.name, s.title, s.description, s.filename].whereType<String>().join(' \n '));
     final lower = raw.toLowerCase();
     final audio = <String>{};
     final subs = <String>{};
+
+    // Language lists from formatters: "✓ JA · EN · SUB (EN)", "✓ EN · DUB".
+    for (final line in raw.split('\n')) {
+      final l = languageLine(line);
+      if (l == null) continue;
+      audio.addAll(l.audio);
+      subs.addAll(l.subs);
+    }
 
     for (final l in languages) {
       final words = [

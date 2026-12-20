@@ -837,3 +837,24 @@ def test_watch_together_stops_waiting_for_someone_who_never_loads(monkeypatch):
         assert not c.post(f"{url}/sync", headers=gh, json={}).json()["held"]
         c.post(f"{url}/end", headers=hh)
         party.cleanup()
+
+
+def sd(name, description):
+    return {"name": name, "description": description, "url": "https://x/v.mkv"}
+
+
+def test_small_capital_language_lines():
+    # Zoids S01E01 as an AIOStreams SEL template shows it (Dec 20).
+    assert brain.plain_text("✓ ᴊᴀ · ᴇɴ · sᴜʙ (ᴇɴ · ᴇɴᶠᵒʳᶜᵉᵈ)") == "✓ JA · EN · SUB (EN · EN forced)"
+    both = brain.parse_languages(sd("1080ᴘ", "🛡 [TB] Library · Deka-Z\n✓ ᴊᴀ · ᴇɴ · sᴜʙ (ᴇɴ)"))
+    assert both.audio == {"jpn", "eng"} and both.subs == {"eng"}
+    dub = brain.parse_languages(sd("360ᴘ", "🛡 [TB] CometTorz · ass\n✓ ᴇɴ · ᴅᴜʙ\n» ᴅᴜʙs ᴏɴʟʏ"))
+    assert dub.audio == {"eng"}
+    raw = brain.parse_languages(sd("720ᴘ", "✓ ᴊᴀ\n» ᴀɴɪᴍᴇ ʀᴀᴡs ⁻¹⁰⁰⁰⁰"))
+    assert raw.audio == {"jpn"}
+    assert brain.language_line("IT") is None
+    assert brain.parse_info(sd("2160ᴘ", "🎥 ʙʟᴜʀᴀʏ ʀᴇᴍᴜx\n📺 ᴅᴠ · ʜᴅʀ10")).height == 2160
+    # English audio is ranked first for an English profile
+    order = brain.rank([sd("720ᴘ", "✓ ᴊᴀ"), sd("480ᴘ", "✓ ᴇɴ · ᴅᴜʙ")],
+                       brain.Prefs(audio="eng"))
+    assert order[0] == 1
