@@ -4,10 +4,33 @@ problem reports. Also records request errors and slow requests."""
 from __future__ import annotations
 
 import logging
+import re
 from collections import deque
 from datetime import datetime
 
 _lines: deque[str] = deque(maxlen=800)
+
+# Addon and debrid links hold keys and private config (AIOStreams and
+# AIOMetadata manifest links, TorBox links): keep only the site's name, the
+# same way the app's own log does. Also links passed URL-encoded in a query
+# (/brain/addon?url=https%3A%2F%2F...) and key-like query values.
+_LINK = re.compile(r"""\b(https?|stremio)://(?:[^/\s@?#]*@)?([^/\s?#"'<>]+)[^\s"'<>]*""", re.IGNORECASE)
+_ENCODED_LINK = re.compile(
+    r"""\b(https?|stremio)%(?:25)?3A%(?:25)?2F%(?:25)?2F([^%/\s&"'<>]+)[^\s&"'<>]*""", re.IGNORECASE
+)
+_SECRET_PARAM = re.compile(
+    r"""([?&;](?:token|key|apikey|api_key|access_token|password|pass|secret|auth|manifest)=)[^&\s"'<>]+""",
+    re.IGNORECASE,
+)
+
+
+def hide_links(text: str) -> str:
+    """Links keep only the site's name; key-like query values are hidden."""
+    if not text:
+        return text
+    text = _LINK.sub(lambda m: f"{m[1]}://{m[2]}/...", text)
+    text = _ENCODED_LINK.sub(lambda m: f"{m[1]}://{m[2]}/...", text)
+    return _SECRET_PARAM.sub(lambda m: f"{m[1]}...", text)
 
 
 class _Buffer(logging.Handler):
@@ -16,6 +39,7 @@ class _Buffer(logging.Handler):
             msg = record.getMessage()
             if record.exc_info:
                 msg += "\n" + logging.Formatter().formatException(record.exc_info)
+            msg = hide_links(msg)
             when = datetime.fromtimestamp(record.created).strftime("%m-%d %H:%M:%S")
             for line in msg.splitlines() or [""]:
                 _lines.append(f"{when}  {record.levelname:<7} {record.name}: {line}")
@@ -44,4 +68,4 @@ def note(message: str) -> None:
 
 
 def text() -> str:
-    return "\n".join(_lines)
+    return hide_links("\n".join(_lines))

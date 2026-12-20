@@ -168,6 +168,7 @@ def test_problem_reports(tmp_path, monkeypatch):
 
     with TestClient(app) as c:
         server_log.note("something odd happened on the server")
+        server_log.note("slow addon https://aio.example.net/stremio/SECRETCONFIG/manifest.json")
         r = c.post("/reports", headers=H, json={
             "device": "windows · bryan-pc", "app_version": "build 99", "note": "no sound",
             "log": "12:00:00  Player error: Failed to initialize a decoder"})
@@ -178,6 +179,7 @@ def test_problem_reports(tmp_path, monkeypatch):
         assert "attachment" in text.headers["content-disposition"]
         body = text.text
         assert "no sound" in body and "decoder" in body and "something odd happened" in body
+        assert "SECRETCONFIG" not in body and "https://aio.example.net/..." in body
         assert c.get(f"/reports/{rid}").status_code in (401, 403)
         # Also a text file in the reports folder, removed with the report
         files = list(tmp_path.glob(f"report-{rid}-*.txt"))
