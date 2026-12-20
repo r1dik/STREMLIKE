@@ -82,6 +82,16 @@ def test_progress_endpoint(monkeypatch):
         code = c.post(f"/users/{pal['id']}/invite", headers=AUTH).json()["code"]
         key = c.post("/join", json={"code": code}).json()["token"]
         assert c.get("/debrid/progress", headers={"Authorization": f"Bearer {key}"}).status_code == 403
+        # ...unless the owner lets them see uncached streams: exact matches
+        # only, without the torrent's name
+        c.patch(f"/users/{pal['id']}", headers=AUTH, json={"uncached": True})
+        pal_h = {"Authorization": f"Bearer {key}"}
+        r = c.get(f"/debrid/progress?hash={HASH}", headers=pal_h).json()
+        assert r["found"] and r["progress"] == 0.42 and "name" not in r
+        r = c.get(f"/debrid/progress?hash={'d' * 40}&file=nope.mkv", headers=pal_h).json()
+        assert not r.get("guessed") and "name" not in r
+        c.patch(f"/users/{pal['id']}", headers=AUTH, json={"uncached": False})
+        assert c.get("/debrid/progress", headers=pal_h).status_code == 403
 
         debrid._lists.clear()
         c.put("/settings/app", headers=AUTH, json={"data": {"torboxKey": "badkey"}})

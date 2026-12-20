@@ -53,6 +53,7 @@ _NEW_COLUMNS = [
     ("users", "kids_level", "VARCHAR(16) NOT NULL DEFAULT 'young'"),
     ("users", "invite_hash", "VARCHAR(64)"),
     ("users", "friend", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("users", "uncached", "BOOLEAN NOT NULL DEFAULT FALSE"),
     ("users", "key_version", "INTEGER NOT NULL DEFAULT 0"),
     ("users", "invite_expires", "TIMESTAMP WITH TIME ZONE"),
     ("user_history", "duration", "FLOAT"),
@@ -298,6 +299,12 @@ def _friend(user: User) -> bool:
     return bool(getattr(user, "is_friend", False) or user.friend)
 
 
+def _cached_only(user: User) -> bool:
+    """Only streams that play instantly: friends' profiles, unless the owner
+    turned on "Can see uncached streams" for that profile."""
+    return _friend(user) and not (user.friend and user.uncached)
+
+
 def not_friend(user: User) -> None:
     if getattr(user, "is_friend", False):
         raise HTTPException(status_code=403, detail="Only the server's owner can do that")
@@ -427,7 +434,7 @@ def find_progress(db: Session, uid: int, video_id: str) -> Progress | None:
 
 @app.get("/health")
 def health():
-    features = ["party-lobby", "profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings", "update-now", "browse", "server-search", "filler", "debrid", "reports", "because", "trailers", "airing", "settings-merge", "invites", "public-url", "debrid-progress"]
+    features = ["party-lobby", "profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings", "update-now", "browse", "server-search", "filler", "debrid", "reports", "because", "trailers", "airing", "settings-merge", "invites", "public-url", "debrid-progress", "friend-uncached"]
     if SHARE_ADDONS:
         features += ["shared-addons", "shared-keys"]
     if GITHUB_TOKEN:
@@ -756,12 +763,19 @@ async def debrid_progress(
     """How far TorBox is with downloading an uncached stream you picked:
     progress 0-1, speed (bytes/s), eta (s), state. Matched by info hash, then
     file name; "guessed" when it's only the newest unfinished download.
-    Not for friends' profiles: they only get cached streams, and this reads
-    the main profile's TorBox list."""
-    if _friend(user):
+    Not for friends' profiles that only get cached streams. A friend allowed
+    uncached streams gets exact matches only (no guessing at the newest
+    download) and no torrent name, since this reads the main profile's
+    TorBox list."""
+    if _cached_only(user):
         raise HTTPException(403, "Not available on this profile")
     keys = await _debrid_keys(user.id)
-    return await debrid.torbox_progress(keys.get("torbox", ""), hash, file, name)
+    out = await debrid.torbox_progress(keys.get("torbox", ""), hash, file, name)
+    if _friend(user) and out.get("found"):
+        if out.get("guessed"):
+            return {"found": False, "reason": "not_listed"}
+        out = {k: v for k, v in out.items() if k != "name"}
+    return out
 
 
 @app.get("/filler")
@@ -1091,7 +1105,7 @@ async def brain_streams(
         prefer = {"b": prefer_binge, "g": prefer_group, "h": prefer_height}
     return await brain.find_streams(settings, type, id, meta_id, max_height, prefer, truehd_ok=truehd,
                                     auto_hidden=await _hidden_services(user, settings),
-                                    cached_only=_friend(user))
+                                    cached_only=_cached_only(user))
 
 
 async def _hidden_services(user: User, settings: dict) -> set[str]:
@@ -2007,6 +2021,7 @@ def user_out(u: User) -> dict:
         "kids_level": u.kids_level or "young",
         "has_friend_key": bool(u.token_hash),
         "is_friend": bool(u.friend),
+        "uncached": bool(u.friend and u.uncached),
         "invite_pending": bool(u.invite_hash and u.invite_expires and _aware(u.invite_expires) > utcnow()),
     }
 
@@ -2020,6 +2035,8 @@ class UserPatch(BaseModel):
     kids_level: Literal["young", "older"] | None = None
     # A friend's profile (out of "Who's watching?") or one of the home's.
     friend: bool | None = None
+    # A friend's profile may see uncached streams (main profile only).
+    uncached: bool | None = None
     # Making a kids profile a normal one again needs the main profile's PIN
     # (when it has one), so kids can't do it themselves.
     main_pin: str | None = Field(default=None, max_length=8)
@@ -2085,6 +2102,11 @@ def update_user(user_id: int, body: UserPatch, me: CurrentUser, db: Session = De
         u.kids_level = body.kids_level
     if body.friend is not None and u.id != OWNER_ID:
         u.friend = body.friend
+    if body.uncached is not None:
+        if me.id != OWNER_ID:
+            raise HTTPException(403, "Only the main profile can change that")
+        if u.id != OWNER_ID:
+            u.uncached = body.uncached
     db.commit()
     return user_out(u)
 

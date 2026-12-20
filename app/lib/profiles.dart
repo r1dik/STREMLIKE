@@ -27,6 +27,10 @@ class Profile {
   /// listed under Friends in Settings › Profiles.
   final bool isFriend;
 
+  /// A friend's profile the main profile lets see uncached streams too
+  /// (they download on the main profile's debrid account first).
+  final bool seesUncached;
+
   const Profile({
     required this.id,
     required this.name,
@@ -37,6 +41,7 @@ class Profile {
     this.hasFriendKey = false,
     this.invitePending = false,
     this.isFriend = false,
+    this.seesUncached = false,
   });
 
   /// The first profile; it holds everything from before profiles existed.
@@ -45,6 +50,7 @@ class Profile {
   Map<String, dynamic> toJson() => {
         'id': id, 'n': name, 'pin': hasPin, 'kids': kids, 'kl': kidsLevel,
         'fl': friendLogin, 'fk': hasFriendKey, 'ip': invitePending, 'fr': isFriend,
+        'uc': seesUncached,
       };
   factory Profile.fromJson(Map<String, dynamic> j) => Profile(
         id: (j['id'] as num?)?.toInt() ?? 1,
@@ -56,6 +62,7 @@ class Profile {
         hasFriendKey: (j['fk'] ?? j['has_friend_key']) == true,
         invitePending: (j['ip'] ?? j['invite_pending']) == true,
         isFriend: (j['fr'] ?? j['is_friend']) == true,
+        seesUncached: (j['uc'] ?? j['uncached']) == true,
       );
 
   String get initial => name.trim().isEmpty ? '?' : name.trim()[0].toUpperCase();

@@ -1270,8 +1270,10 @@ class AppState extends ChangeNotifier {
     return ('$base/join/${r['code']}', DateTime.tryParse('${r['expires_at'] ?? ''}')?.toLocal());
   }
 
-  /// Friends only ever get streams that play instantly (cached).
-  bool get cachedOnly => isFriendLogin || (activeProfile?.isFriend ?? false);
+  /// Friends only get streams that play instantly (cached), unless the main
+  /// profile turned on "Can see uncached streams" for them.
+  bool get cachedOnly =>
+      (isFriendLogin || (activeProfile?.isFriend ?? false)) && !(activeProfile?.seesUncached ?? false);
 
   /// The home's profiles: the ones "Who's watching?" and the profile menu
   /// offer. Friends' profiles live under Settings › Profiles › Friends.
@@ -1284,6 +1286,29 @@ class AppState extends ChangeNotifier {
   Future<void> setFriendProfile(Profile p, bool friend) async {
     await tracker!.setFriend(p.id, friend);
     await refreshProfiles();
+  }
+
+  DateTime? _friendProfileCheckedAt;
+
+  /// On a friend's profile: picks up a change to "Can see uncached streams"
+  /// before looking for streams (at most once a minute, never slow).
+  Future<void> refreshFriendProfileIfStale() async {
+    if (tracker == null || !(isFriendLogin || (activeProfile?.isFriend ?? false))) return;
+    final now = DateTime.now();
+    final last = _friendProfileCheckedAt;
+    if (last != null && now.difference(last) < const Duration(minutes: 1)) return;
+    _friendProfileCheckedAt = now;
+    try {
+      await refreshProfiles().timeout(const Duration(seconds: 4));
+    } catch (_) {}
+  }
+
+  /// Lets a friend's profile see uncached streams (or not). Main profile only;
+  /// false if the server is too old to keep it.
+  Future<bool> setFriendUncached(Profile p, bool on) async {
+    await tracker!.setFriendUncached(p.id, on);
+    await refreshProfiles();
+    return profiles.where((x) => x.id == p.id).firstOrNull?.seesUncached == on;
   }
 
   Future<void> removeFriendAccess(Profile p) async {

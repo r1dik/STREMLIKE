@@ -374,8 +374,41 @@ class _PeopleSettingsState extends State<PeopleSettings> {
         ]),
       );
 
-  /// A friend's profile: no switching to it here, just their invite and access.
-  Widget _friendTile(AppState state, Profile p) => ListTile(
+  Future<void> _setUncached(Profile p, bool on) async {
+    try {
+      final kept = await app.setFriendUncached(p, on);
+      if (!kept) {
+        _snack('Update your server (Settings › Server › Update now) to use this');
+      } else {
+        _snack(on
+            ? '${p.name} can now see uncached streams. They download on your debrid account first.'
+            : '${p.name} only sees cached streams again');
+      }
+    } catch (e) {
+      _snack('$e'.replaceFirst('Exception: ', ''));
+    }
+  }
+
+  /// A friend's profile: their invite and access, and whether they see
+  /// uncached streams (only the main profile can change that).
+  Widget _friendTile(AppState state, Profile p) => Column(mainAxisSize: MainAxisSize.min, children: [
+        _friendRow(state, p),
+        if (state.trackerFeatures.contains('friend-uncached'))
+          SwitchListTile(
+            contentPadding: const EdgeInsets.only(left: 56),
+            dense: true,
+            title: const Text('Can see uncached streams'),
+            subtitle: Text(state.profileId == 1
+                ? (p.seesUncached
+                    ? 'Uncached ones download on your debrid account before they play'
+                    : 'Off: only streams that play instantly')
+                : 'Only the main profile can change this'),
+            value: p.seesUncached,
+            onChanged: state.profileId == 1 ? (v) => _setUncached(p, v) : null,
+          ),
+      ]);
+
+  Widget _friendRow(AppState state, Profile p) => ListTile(
         contentPadding: EdgeInsets.zero,
         leading: CircleAvatar(child: Text(p.initial)),
         title: Text(p.name, overflow: TextOverflow.ellipsis),
