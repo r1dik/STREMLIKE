@@ -17,6 +17,8 @@ import '../settings.dart';
 import '../skip_service.dart';
 import '../stream_finder.dart';
 import '../stream_picker.dart';
+import '../sub_fonts.dart';
+import '../sub_render.dart';
 import '../tracker_client.dart';
 import '../upscale.dart';
 import '../widgets/episode_panel.dart';
@@ -330,6 +332,9 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       });
     }));
     _subs.add(player.stream.tracks.listen(_applyLanguagePrefs));
+    // Styled/picture subtitles are drawn by mpv (libass), plain ones by the app.
+    _subs.add(player.stream.track.listen((_) => _syncSubRenderer()));
+    _subs.add(player.stream.tracks.listen((_) => _syncSubRenderer()));
     String? lastPicture;
     _subs.add(player.stream.videoParams.listen((p) {
       final picture = '${p.w}x${p.h} ${p.pixelformat} ${p.hwPixelformat ?? ''} ${p.gamma ?? ''}';
@@ -346,6 +351,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     _loadResume();
     _setupNetwork()
         .then((_) => _setupAudio())
+        .then((_) => _setupSubtitles())
         .then((_) => _setLanguageDefaults())
         .then((_) => _applyUpscale(quiet: true))
         .whenComplete(_openCurrent);
@@ -378,6 +384,57 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       debounce?.cancel();
       debounce = Timer(const Duration(milliseconds: 400), () => app.saveVolume(v));
     }));
+  }
+
+  /// mpv draws styled (ASS/SSA) and picture (PGS/DVD) subtitles itself with
+  /// libass, keeping their fonts, sign placement and karaoke. Fonts inside
+  /// the video load by themselves; Android gets a fallback font folder
+  /// because libass can't see the system fonts there. Subtitles stay hidden
+  /// in mpv until [_syncSubRenderer] sees a track that needs it.
+  Future<void> _setupSubtitles() async {
+    await _setMpv('sub-ass', 'yes');
+    await _setMpv('embeddedfonts', 'yes');
+    // Draw subtitles after the upscaling shaders, at screen size, so
+    // Anime4K never blurs or sharpens them.
+    await _setMpv('blend-subtitles', 'no');
+    if (Device.android) {
+      final f = await SubFonts.android();
+      if (f != null) {
+        await _setMpv('sub-fonts-dir', f.dir);
+        await _setMpv('sub-font', f.family);
+      }
+    }
+  }
+
+  /// True while mpv draws the current subtitles (the app's own subtitle
+  /// text is hidden then, so nothing shows twice).
+  bool _mpvSubs = false;
+  int _subRenderRun = 0;
+
+  Future<void> _syncSubRenderer() async {
+    final run = ++_subRenderRun;
+    // Let mpv finish switching tracks before asking what's playing.
+    await Future.delayed(const Duration(milliseconds: 120));
+    if (!mounted || run != _subRenderRun) return;
+    String codec = '';
+    try {
+      final native = player.platform;
+      if (native is NativePlayer) {
+        final sid = await native.getProperty('sid');
+        if (sid.isNotEmpty && sid != 'no' && sid != 'false') {
+          codec = await native.getProperty('current-tracks/sub/codec');
+        }
+      }
+    } catch (_) {}
+    if (!mounted || run != _subRenderRun) return;
+    final want = mpvDrawsSubs(codec);
+    if (want == _mpvSubs) return;
+    _mpvSubs = want;
+    await _setMpv('sub-visibility', want ? 'yes' : 'no');
+    AppLog.add('Subtitles: ${want ? 'drawn by mpv' : 'drawn by the app'} (${codec.isEmpty ? 'off' : codec})');
+    if (!mounted) return;
+    setState(() {});
+    _applySubStyle();
   }
 
   String get _audioPref => app.audioLangFor(a.metaId);
@@ -591,7 +648,10 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   double _subDelay = 0, _audioDelay = 0;
   static const _speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
 
+  // Your look settings are for plain subtitles; styled and picture ones are
+  // drawn by mpv with their own look (see _syncSubRenderer).
   SubtitleViewConfiguration _subConfig() => SubtitleViewConfiguration(
+        visible: !_mpvSubs,
         style: TextStyle(
           height: 1.4,
           fontSize: app.subFontSize,
