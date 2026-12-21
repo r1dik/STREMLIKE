@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, func, inspect, select, text
 from sqlalchemy.orm import Session
 
-from . import brain, browse, debrid, filler, party, ratings, seasons, server_log, trailer
+from . import brain, browse, debrid, filler, party, ratings, seasons, server_log
 from .db import Base, SessionLocal, engine, get_db
 from .models import (OWNER_ID, HistoryItem, LibraryItem, ProblemReport, Progress, SkipSegment, SyncedSettings,
                      User, utcnow)
@@ -434,7 +434,7 @@ def find_progress(db: Session, uid: int, video_id: str) -> Progress | None:
 
 @app.get("/health")
 def health():
-    features = ["party-lobby", "profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings", "update-now", "browse", "server-search", "filler", "debrid", "reports", "because", "trailers", "airing", "settings-merge", "invites", "public-url", "debrid-progress", "friend-uncached", "ready-next"]
+    features = ["party-lobby", "profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings", "update-now", "browse", "server-search", "filler", "debrid", "reports", "because", "airing", "settings-merge", "invites", "public-url", "debrid-progress", "friend-uncached", "ready-next"]
     if SHARE_ADDONS:
         features += ["shared-addons", "shared-keys"]
     if GITHUB_TOKEN:
@@ -844,16 +844,6 @@ async def because_you_watched(user: CurrentUser, rows: int = Query(3, ge=1, le=6
     """"Because you watched" rows: recommendations for your latest titles."""
     seeds, seen = await asyncio.to_thread(_because_seeds, user.id)
     return {"rows": await browse.because(await _tmdb_key(user), seeds, seen, rows)}
-
-
-@app.get("/trailer/{yt_id}")
-async def trailer_link(yt_id: str, _: CurrentUser):
-    """A direct link to a YouTube trailer (video only, 720p at most) for the
-    app's own player."""
-    try:
-        return await trailer.link(yt_id)
-    except trailer.TrailerError as e:
-        raise HTTPException(status_code=502, detail=f"Trailer: {e}") from e
 
 
 @app.get("/browse")

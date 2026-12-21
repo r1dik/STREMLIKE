@@ -655,7 +655,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _subheading('Title pages'),
         SwitchListTile(
           title: const Text('Background trailers on title pages'),
-          subtitle: const Text('Netflix-style: a muted trailer plays behind the artwork (uses more data)'),
+          subtitle: const Text('Netflix-style: a muted trailer plays behind the artwork (uses more data). On TVs, the artwork slowly zooms instead'),
           value: state.bgTrailers,
           onChanged: app.setBgTrailers,
         ),

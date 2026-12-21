@@ -108,9 +108,9 @@ Everything Stream Player can do (Windows app, Android phone / Fire TV app, and t
 - **Trailer** button: plays in a popup player inside the app (Esc to close; "Open on YouTube"
   if a trailer can't be embedded).
 - Optional **background trailers** (Settings → Playback): a muted trailer plays behind the artwork,
-  Netflix-style. Your server fetches the trailer's video link and the app plays it with its own
-  player (lighter than a web page, picture only, 720p at most); the YouTube web player, with a
-  sound toggle, is the fallback. It pauses when you leave the page.
+  Netflix-style, in YouTube's own player with a sound toggle. It starts after 3 seconds and pauses
+  when you leave the page. On Fire TV, and for titles without a trailer, the artwork slowly zooms
+  instead.
 - Tabs that load only when opened: **Episodes**, **More like this** (from AIOMetadata, AniList
   for anime, or TMDB) and **Cast** (photos and characters; click an actor to see their page with
   bio and filmography).

@@ -7,6 +7,7 @@ import '../extras.dart';
 import '../watch_sync.dart';
 import '../models.dart';
 import '../widgets/poster.dart';
+import '../widgets/slow_zoom.dart';
 import 'person_screen.dart';
 import 'collection_screen.dart';
 import '../nav.dart';
@@ -491,11 +492,14 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
   Widget _content(MetaDetail meta) {
     final theme = Theme.of(context);
     final isSeries = meta.videos.isNotEmpty && meta.type != 'movie';
-    final bgTrailer = app.bgTrailers && meta.trailers.isNotEmpty;
-    // A taller header when a trailer plays behind it, so there's more to see.
+    // Fire TV sticks are too slow for YouTube's player behind the page: they
+    // get the slowly zooming artwork, like titles without a trailer.
+    final bgTrailer = app.bgTrailers && meta.trailers.isNotEmpty && !Device.isTv;
+    // A taller header for the banner, so there's more to see.
+    final banner = bgTrailer || (app.bgTrailers && meta.background != null);
     // Phones: smaller artwork and padding so everything fits.
     final narrow = MediaQuery.sizeOf(context).width < 600;
-    final headerH = bgTrailer ? (narrow ? 420.0 : 600.0) : (narrow ? 300.0 : 420.0);
+    final headerH = banner ? (narrow ? 420.0 : 600.0) : (narrow ? 300.0 : 420.0);
     final tabs = [
       if (isSeries) 'Episodes',
       'More like this',
@@ -524,16 +528,26 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
                 SizedBox(
                   height: headerH,
                   width: double.infinity,
-                  child: Image.network(meta.background!,
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stack) => const SizedBox()),
+                  child: SlowZoom(
+                    // Still while the trailer covers it.
+                    moving: banner && _bgTrailer.currentState?.active != true,
+                    child: Image.network(meta.background!,
+                        width: double.infinity,
+                        height: headerH,
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stack) => const SizedBox()),
+                  ),
                 ),
               if (bgTrailer)
                 SizedBox(
                   height: headerH,
                   width: double.infinity,
                   child: BackgroundTrailer(
-                      key: _bgTrailer, ytId: meta.trailers.first, onChanged: () => setState(() {})),
+                      key: _bgTrailer,
+                      ytId: meta.trailers.first,
+                      onChanged: () {
+                        if (mounted) setState(() {});
+                      }),
                 ),
               Container(
                 height: headerH,
@@ -541,18 +555,18 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    // Lighter at the top when a trailer can show through.
-                    stops: bgTrailer ? const [0.0, 0.55, 1.0] : const [0.0, 0.0, 1.0],
+                    // Lighter at the top so the banner shows through.
+                    stops: banner ? const [0.0, 0.55, 1.0] : const [0.0, 0.0, 1.0],
                     colors: [
-                      theme.scaffoldBackgroundColor.withValues(alpha: bgTrailer ? 0.0 : 0.2),
-                      theme.scaffoldBackgroundColor.withValues(alpha: bgTrailer ? 0.35 : 0.2),
+                      theme.scaffoldBackgroundColor.withValues(alpha: banner ? 0.0 : 0.2),
+                      theme.scaffoldBackgroundColor.withValues(alpha: banner ? 0.35 : 0.2),
                       theme.scaffoldBackgroundColor,
                     ],
                   ),
                 ),
               ),
-              // The app's own trailer player shows the picture only: no sound button.
-              if (bgTrailer && _bgTrailer.currentState?.canUnmute != false)
+              // Only while there's a trailer to hear.
+              if (bgTrailer && _bgTrailer.currentState?.active == true)
                 Positioned(
                   top: 72,
                   right: 24,
@@ -572,7 +586,7 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
                 ),
               Padding(
                 padding: EdgeInsets.fromLTRB(narrow ? 16 : 32,
-                    bgTrailer ? (narrow ? 200 : 300) : (narrow ? 90 : 120), narrow ? 16 : 32, 0),
+                    banner ? (narrow ? 200 : 300) : (narrow ? 90 : 120), narrow ? 16 : 32, 0),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [

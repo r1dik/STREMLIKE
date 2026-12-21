@@ -752,25 +752,12 @@ def test_because_you_watched(monkeypatch):
         assert [i["id"] for i in rows[0]["items"]] == ["tt910", "tt913", "tt914", "tt915"]
 
 
-def test_trailer_links(monkeypatch):
-    from app import trailer
-
-    trailer._cache.clear()
-    calls = []
-
-    def fake(yt_id):
-        calls.append(yt_id)
-        return {"url": f"https://video.example/{yt_id}", "height": 720, "headers": {}}
-
-    monkeypatch.setattr(trailer, "_extract", fake)
+def test_server_leaves_trailers_to_the_app():
+    # Older apps only ask the server for trailers when it lists the feature;
+    # without it they use YouTube's own player.
     with TestClient(app) as c:
-        assert "trailers" in c.get("/health").json()["features"]
-        r = c.get("/trailer/dQw4w9WgXcQ", headers=AUTH)
-        assert r.status_code == 200 and r.json()["url"].endswith("dQw4w9WgXcQ")
-        c.get("/trailer/dQw4w9WgXcQ", headers=AUTH)
-        assert calls == ["dQw4w9WgXcQ"]  # cached
-        assert c.get("/trailer/bad id", headers=AUTH).status_code == 502
-        assert c.get("/trailer/dQw4w9WgXcQ").status_code == 401
+        assert "trailers" not in c.get("/health").json()["features"]
+        assert c.get("/trailer/dQw4w9WgXcQ", headers=AUTH).status_code == 404
 
 
 def test_updates_need_no_profile_pin(monkeypatch):

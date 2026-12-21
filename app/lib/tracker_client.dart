@@ -247,16 +247,6 @@ class TrackerClient {
     return [for (final e in (j is List ? j : const [])) Map<String, dynamic>.from(e as Map)];
   }
 
-  /// A direct link to a YouTube trailer (picture only, 720p at most).
-  Future<Map<String, dynamic>> trailerLink(String ytId) async {
-    final r = await _http
-        .get(_u('/trailer/${Uri.encodeComponent(ytId)}'), headers: _headers)
-        .timeout(const Duration(seconds: 70));
-    final j = jsonDecode(utf8.decode(r.bodyBytes));
-    if (r.statusCode != 200) throw Exception(j is Map ? j['detail'] : 'HTTP ${r.statusCode}');
-    return Map<String, dynamic>.from(j as Map);
-  }
-
   /// An addon URL fetched (and cached) by the server.
   Future<Map<String, dynamic>?> addonViaServer(String url) async {
     final r = await _http

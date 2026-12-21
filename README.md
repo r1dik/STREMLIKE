@@ -182,9 +182,9 @@ The TV plays the stream itself; your phone or PC is the remote.
   again and send one: the log from before the crash is included.
 - **Garbled, striped picture on a TV stick:** the player's **Stream info** has
   **Use software decoding** and **Garbled picture: skip this release**.
-- **Background trailers:** your server fetches them (yt-dlp, updated with every
-  server update) and the app plays them with its own player. The Trailer popup on
-  Windows needs Microsoft's WebView2; if it's broken, it opens YouTube in your
+- **Background trailers:** they play in YouTube's own player. One that won't play is
+  left alone for 6 hours, and the artwork shows instead. On Windows, trailers need
+  Microsoft's WebView2; if it's broken, the Trailer button opens YouTube in your
   browser instead.
 
 ## For developers

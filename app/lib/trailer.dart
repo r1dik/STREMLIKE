@@ -4,9 +4,6 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:media_kit/media_kit.dart';
-import 'package:media_kit_video/media_kit_video.dart';
-import 'package:provider/provider.dart';
 import 'package:webview_flutter/webview_flutter.dart' as wf;
 import 'package:webview_flutter_android/webview_flutter_android.dart' as wfa;
 import 'package:webview_windows/webview_windows.dart';
@@ -14,7 +11,6 @@ import 'package:window_manager/window_manager.dart';
 
 import 'anilist.dart' show AniList;
 import 'app_log.dart';
-import 'settings.dart';
 
 /// A trailer player that's ready to show.
 abstract class TrailerHandle {
@@ -347,11 +343,29 @@ class _TrailerDialogState extends State<_TrailerDialog> {
   }
 }
 
-/// Netflix-style muted trailer behind a title page's header. Fades in once
-/// it's actually playing and fades back to the artwork when it ends.
+/// Trailers that wouldn't play lately, so opening the same title again
+/// doesn't keep asking YouTube for them.
+class TrailerFailures {
+  static const retryAfter = Duration(hours: 6);
+  static final _failed = <String, DateTime>{};
+
+  static void add(String ytId, {DateTime? now}) => _failed[ytId] = now ?? DateTime.now();
+
+  static bool recent(String ytId, {DateTime? now}) {
+    final at = _failed[ytId];
+    if (at == null) return false;
+    if ((now ?? DateTime.now()).difference(at) < retryAfter) return true;
+    _failed.remove(ytId);
+    return false;
+  }
+}
+
+/// Netflix-style muted trailer behind a title page's header, in YouTube's own
+/// player. Fades in once it's actually playing and fades back to the artwork
+/// when it ends.
 class BackgroundTrailer extends StatefulWidget {
   final String ytId;
-  /// Called when what the trailer can do changes (e.g. no sound to unmute).
+  /// Called when the trailer starts or stops showing.
   final VoidCallback? onChanged;
   const BackgroundTrailer({super.key, required this.ytId, this.onChanged});
 
@@ -360,129 +374,108 @@ class BackgroundTrailer extends StatefulWidget {
 }
 
 class BackgroundTrailerState extends State<BackgroundTrailer> {
-  TrailerHandle? _c;
-  // Or played by the app's own video player, from a link the server gets.
-  Player? _p;
-  VideoController? _vc;
-  final _subs = <StreamSubscription>[];
+  /// How long a title page stays open before its trailer is loaded.
+  static const startDelay = Duration(seconds: 3);
 
-  /// The app's own player plays the picture only (no sound to unmute).
-  bool get canUnmute => _p == null;
+  TrailerHandle? _c;
   StreamSubscription? _msgs;
-  Timer? _start, _timeout;
+  Timer? _start, _timeout, _free;
   bool _visible = false;
   bool muted = true;
   bool _ended = false;
+  bool _paused = false;
+  bool _loading = false;
 
   bool get active => _visible && !_ended;
 
   @override
   void initState() {
     super.initState();
-    // Wait a moment so flicking through pages doesn't start lots of videos.
-    _start = Timer(const Duration(milliseconds: 1500), _load);
+    _schedule();
+  }
+
+  // Wait a moment so flicking through pages doesn't start lots of videos.
+  void _schedule() {
+    if (TrailerFailures.recent(widget.ytId)) return;
+    _start?.cancel();
+    _start = Timer(startDelay, _load);
   }
 
   Future<void> _load() async {
-    if (await _loadNative()) return;
+    if (_loading || _ended || _c != null) return;
+    _loading = true;
     final c = await TrailerWeb.create(widget.ytId, background: true);
+    _loading = false;
     if (!mounted) {
       c?.dispose();
       return;
     }
     if (c == null) return;
     _msgs = c.messages.listen((s) {
-      if (!mounted) return;
-      if (s == 'playing') setState(() => _visible = true);
-      if (s.startsWith('error')) AppLog.add('Trailers: YouTube error ${s.substring(6)} for ${widget.ytId}');
+      if (!mounted || _ended) return;
+      if (s == 'playing') {
+        // Another page was opened while it was loading.
+        if (_paused) c.send('pause');
+        if (!_visible) {
+          setState(() => _visible = true);
+          widget.onChanged?.call();
+        }
+      }
+      if (s.startsWith('error')) {
+        AppLog.add('Trailers: YouTube error ${s.substring(6)} for ${widget.ytId}');
+        TrailerFailures.add(widget.ytId);
+      }
       if (s == 'ended' || s.startsWith('error')) _finish();
     });
     // Slow connections: give YouTube a while before giving up.
     _timeout = Timer(const Duration(seconds: 25), () {
-      if (mounted && !_visible) _finish();
+      if (!mounted || _visible || _ended) return;
+      // Covered by another page: it may simply not have had the chance.
+      if (!_paused) {
+        AppLog.add('Trailers: ${widget.ytId} didn\'t start in time');
+        TrailerFailures.add(widget.ytId);
+      }
+      _finish();
     });
     setState(() => _c = c);
   }
 
-  /// The lighter way: the server turns the YouTube id into a direct video
-  /// link and the app's own player shows it (muted, 720p at most). False when
-  /// the server can't, so the YouTube web player is used instead.
-  Future<bool> _loadNative() async {
-    final app = context.read<AppState>();
-    final t = app.tracker;
-    if (t == null || !app.trackerFeatures.contains('trailers')) return false;
-    Map<String, dynamic> link;
-    try {
-      link = await t.trailerLink(widget.ytId);
-    } catch (e) {
-      AppLog.add('Trailers: server couldn\'t get ${widget.ytId}: $e');
-      return false;
-    }
-    if (!mounted) return true;
-    final url = link['url'] as String?;
-    if (url == null) return false;
-    final headers = {
-      for (final e in ((link['headers'] as Map?) ?? const {}).entries) '${e.key}': '${e.value}',
-    };
-    final p = Player(configuration: const PlayerConfiguration(muted: true, title: 'Trailer'));
-    final vc = VideoController(p, configuration: const VideoControllerConfiguration(width: 1280, height: 720));
-    _p = p;
-    _vc = vc;
-    _subs.add(p.stream.completed.listen((done) {
-      if (done && mounted) _finish();
-    }));
-    _subs.add(p.stream.error.listen((e) {
-      AppLog.add('Trailers: player error for ${widget.ytId}: $e');
-      if (mounted && !_visible) _finish();
-    }));
-    vc.waitUntilFirstFrameRendered.then((_) {
-      if (mounted && !_ended) setState(() => _visible = true);
-    });
-    _timeout = Timer(const Duration(seconds: 25), () {
-      if (mounted && !_visible) _finish();
-    });
-    AppLog.add('Trailers: opening ${widget.ytId} behind the page');
-    await p.setVolume(0);
-    await p.open(Media(url, httpHeaders: headers));
-    if (mounted) setState(() {});
-    widget.onChanged?.call();
-    return true;
-  }
-
   void _finish() {
+    if (_ended) return;
+    _timeout?.cancel();
     setState(() {
       _visible = false;
       _ended = true;
     });
+    widget.onChanged?.call();
     // Free it once the fade-out is done.
-    Timer(const Duration(milliseconds: 800), () {
-      _c?.dispose();
-      _p?.dispose();
-      if (mounted) {
-        setState(() {
-          _c = null;
-          _p = null;
-          _vc = null;
-        });
-      }
+    _free = Timer(const Duration(milliseconds: 800), () {
+      final c = _c;
+      if (mounted) setState(() => _c = null);
+      c?.dispose();
     });
   }
 
   void pause() {
-    _p?.pause();
-    if (_c != null) TrailerWeb.send(_c!, 'pause');
+    _paused = true;
+    _start?.cancel();
+    _c?.send('pause');
   }
 
   void resume() {
+    _paused = false;
     if (_ended) return;
-    _p?.play();
-    if (_c != null) TrailerWeb.send(_c!, 'play');
+    if (_c == null) {
+      if (!_loading) _schedule();
+    } else {
+      _c!.send('play');
+    }
   }
 
   void toggleMute() {
     if (_c == null) return;
     muted = !muted;
-    TrailerWeb.send(_c!, muted ? 'mute' : 'unmute');
+    _c!.send(muted ? 'mute' : 'unmute');
     setState(() {});
   }
 
@@ -490,26 +483,21 @@ class BackgroundTrailerState extends State<BackgroundTrailer> {
   void dispose() {
     _start?.cancel();
     _timeout?.cancel();
+    _free?.cancel();
     _msgs?.cancel();
-    for (final s in _subs) {
-      s.cancel();
-    }
     _c?.dispose();
-    _p?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final c = _c, vc = _vc;
-    if (c == null && vc == null) return const SizedBox.shrink();
+    final c = _c;
+    if (c == null) return const SizedBox.shrink();
     return IgnorePointer(
       child: AnimatedOpacity(
         opacity: _visible ? 1 : 0,
         duration: const Duration(milliseconds: 700),
-        child: vc != null
-            ? Video(controller: vc, controls: NoVideoControls, fit: BoxFit.cover, fill: Colors.transparent)
-            : c!.view(),
+        child: c.view(),
       ),
     );
   }

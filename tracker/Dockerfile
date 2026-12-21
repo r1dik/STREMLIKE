@@ -8,11 +8,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
 
-# Trailer links (yt-dlp, with Deno for YouTube's player code). Installed after
-# the app so every server update also brings the newest yt-dlp: YouTube
-# changes often.
-RUN pip install --no-cache-dir -U "yt-dlp[default,deno]"
-
 RUN useradd --create-home tracker
 USER tracker
 
