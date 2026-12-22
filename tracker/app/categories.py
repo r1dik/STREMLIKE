@@ -466,9 +466,11 @@ async def _anime(cat: Category) -> list[dict] | None:
     if cat.years:
         base["from"], base["to"] = cat.years[0] * 10000, (cat.years[1] + 1) * 10000
     asks = []
-    for tag in by_tag or [None]:
+    options = (by_tag or [None])[:3]
+    for tag in options:
         v = {**base, **({"tag": [tag], "rank": MIN_TAG_RANK} if tag else {})}
-        asks += [{**v, "sort": ["POPULARITY_DESC"], "page": 1}, {**v, "sort": ["POPULARITY_DESC"], "page": 2}]
+        # One question per tag and page; AniList allows few a minute.
+        asks += [{**v, "sort": ["POPULARITY_DESC"], "page": p} for p in ((1, 2) if len(options) == 1 else (1,))]
         if not cat.years:
             recent = today - timedelta(days=540)
             asks.append({**v, "sort": ["START_DATE_DESC"], "page": 1, "popularity": 1000,
