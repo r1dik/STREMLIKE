@@ -8,6 +8,7 @@ import 'addon_client.dart';
 import 'downloads.dart';
 import 'models.dart';
 import 'kids.dart';
+import 'lists.dart';
 import 'profiles.dart';
 import 'settings_sync.dart';
 import 'stream_finder.dart';
@@ -178,6 +179,7 @@ class AppState extends ChangeNotifier {
     historyVersion++;
     notifyListeners();
     refreshBadges();
+    refreshLists();
   }
 
   Future<void> load() async {
@@ -187,6 +189,7 @@ class AppState extends ChangeNotifier {
     await reloadAddons();
     pullSettings();
     refreshBadges();
+    refreshLists();
     refreshProfiles();
   }
 
@@ -908,6 +911,23 @@ class AppState extends ChangeNotifier {
 
   int badgeVersion = 0;
 
+  // ---------------- your own lists ----------------
+
+  /// This profile's lists (names and counts; titles load when shown).
+  List<UserList> lists = const [];
+  bool get hasLists => tracker != null && trackerFeatures.contains('lists');
+
+  Future<void> refreshLists() async {
+    if (!hasLists) return;
+    final who = profileId;
+    try {
+      final got = await tracker!.lists();
+      if (who != profileId) return; // switched meanwhile
+      lists = [for (final l in got) UserList.fromJson(l)];
+      super.notifyListeners();
+    } catch (_) {} // keep the ones we know
+  }
+
   // ---------------- remembered UI state ----------------
 
   int lastTab = 0;
@@ -1174,7 +1194,9 @@ class AppState extends ChangeNotifier {
     if (t == null) return;
     try {
       final before = trackerFeatures.contains('addon-proxy');
+      final hadLists = hasLists;
       trackerFeatures = await t.features();
+      if (!hadLists && hasLists) unawaited(refreshLists());
       // First connection on this device: addons tried before the server
       // said it can fetch them get another go through it.
       if (!before && trackerFeatures.contains('addon-proxy') && (addonErrors.isNotEmpty || manifests.isEmpty)) {
@@ -1369,6 +1391,7 @@ class AppState extends ChangeNotifier {
     progressByTitle = {};
     watchedTitles = {};
     lastWatched = {};
+    lists = const [];
     await pullSettings(forSwitch: true);
     bumpHistory();
     // Rows load again (kids profiles see fewer titles).

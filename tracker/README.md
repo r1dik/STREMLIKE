@@ -152,6 +152,11 @@ explicitly alongside `video_id`.
 | `PUT` | `/library/{meta_id}` | Add to library. Body: `{"type", "title", "poster"}`. |
 | `DELETE` | `/library/{meta_id}` | Remove from library. |
 | `PATCH` | `/library/{meta_id}` | Mark completed / watching. |
+| `GET` | `/categories?q=` | Titles for a typed category ("time travel anime"): movies and shows from TMDB genres and keywords, anime from AniList genres and tags. Says which words it couldn't use. |
+| `GET` / `POST` | `/lists` | Your own lists; make one: `{"name", "query", "kind", "auto", "pinned", "items", "skip"}`. `?has=<title id>` says which lists a title is on. |
+| `GET` / `PATCH` / `DELETE` | `/lists/{id}` | One list with its titles; change `{"name", "auto", "pinned"}`; delete it. |
+| `POST` / `DELETE` | `/lists/{id}/items`, `/lists/{id}/items/{meta_id}` | Add titles `{"items": [...]}`; take one off (it stays off). |
+| `POST` | `/lists/{id}/check` | Look for new matches now. Lists with `auto` are checked once a day. |
 | `GET` | `/browse` | Browse tabs: Anime (AniList) and streaming services (TMDB, needs the profile's TMDB key). |
 | `GET` | `/browse/{tab}/{row}?page=N` | One Browse row: `{"items", "more"}`. TMDB titles come back with IMDb ids. |
 | `GET` | `/ratings?ids=a,b` | Poster scores `{id: {"imdb", "rt", "anilist"}}` (MDBList, then OMDb, from the profile's settings; AniList needs no key). Saved a week. |

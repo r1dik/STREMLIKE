@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../downloads.dart';
+import '../widgets/list_dialogs.dart';
 import '../widgets/media_menu.dart';
 import '../extras.dart';
 import '../watch_sync.dart';
@@ -661,6 +662,17 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
                               label: Text(_inLibrary ? 'In library' : 'Add to library'),
                               onPressed: () => _toggleLibrary(meta),
                             ),
+                            if (app.hasLists)
+                              OutlinedButton.icon(
+                                icon: const Icon(Icons.playlist_add),
+                                label: const Text('Add to list'),
+                                onPressed: () => showAddToList(context,
+                                    id: meta.id,
+                                    type: meta.type,
+                                    name: meta.name,
+                                    poster: meta.poster,
+                                    genres: meta.genres),
+                              ),
                             if (!isSeries)
                               OutlinedButton.icon(
                                 icon: Icon(_watched.contains(meta.id)

@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../nav.dart';
 import '../settings.dart';
 import '../wake.dart';
+import 'lists_screen.dart';
 import 'stats_screen.dart';
 import '../widgets/media_menu.dart';
 import '../widgets/poster.dart';
@@ -111,6 +112,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
           children: [
             Text('Library', style: theme.textTheme.headlineMedium),
             const SizedBox(width: 12),
+            if (app.hasLists)
+              OutlinedButton.icon(
+                icon: const Icon(Icons.playlist_play, size: 18),
+                label: const Text('My lists'),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ListsScreen())),
+              ),
             OutlinedButton.icon(
               icon: const Icon(Icons.insights_outlined, size: 18),
               label: const Text('Stats'),

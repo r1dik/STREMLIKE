@@ -79,7 +79,11 @@ class _CustomizeHomeScreenState extends State<CustomizeHomeScreen> {
                   ),
                   title: Text(r.label,
                       style: on ? null : TextStyle(color: theme.disabledColor)),
-                  subtitle: r.addon == null ? null : Text(r.addon!.name),
+                  subtitle: r.addon != null
+                      ? Text(r.addon!.name)
+                      : r.list != null
+                          ? const Text('Your list')
+                          : null,
                   trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                     IconButton(
                       tooltip: 'Move to top',

@@ -47,6 +47,19 @@ Everything Stream Player can do (Windows app, Android phone / Fire TV app, and t
 - Casting: the same Play on TV list (and the cast button in the player) also finds Chromecasts / Google TVs, Roku TVs and sticks (through Roku's built-in Play on Roku player), and smart TVs that take DLNA (Samsung, LG, Sony, ...) on your Wi-Fi. On a Roku, back-a-few-seconds works but jumping ahead is done with the Roku remote. The TV plays the stream link itself and your phone is the remote (play/pause, seek, Other stream, stop); streams a TV can likely play go first (no TrueHD, no Dolby Vision only), progress and watched status are saved as usual. From the player it carries on from where you are
 - Updates itself from GitHub (Android asks you to confirm), new-episode and download notifications (tap to open the episode), trailers, offline downloads saved in the app's storage
 
+## Your own lists
+
+- **Library → My lists → New list**: type a category ("time travel anime", "heist shows",
+  "80s action movies", "korean dramas") and get matching movies, shows and anime. Tap the ones
+  that don't belong, then save. Themes, genres, decades and languages can be mixed; words no
+  title is tagged with are named instead of guessed at. Movies and shows need your TMDB key,
+  anime doesn't.
+- A list can **add new matches by itself** (your server looks once a day; titles you took off
+  stay off) or stay as it is. You can also start an empty list.
+- **Add to list** in every poster's menu and on title pages.
+- **Show on Home**: a pinned list is a row under Next Up; move or hide it in Customize Home.
+- Each profile has its own lists. Kids profiles only see titles that suit them.
+
 ## Browse
 
 - Your own catalogs, served and cached by your server (no catalog addon needed):

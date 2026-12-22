@@ -93,6 +93,45 @@ class LibraryItem(Base):
     note: Mapped[str | None] = mapped_column(String(256), nullable=True)
 
 
+class CustomList(Base):
+    """A person's own list of titles, by hand or from a typed category."""
+
+    __tablename__ = "custom_lists"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    # The category it came from ("heist shows"); "" for a list made by hand.
+    query: Mapped[str] = mapped_column(String(100), default="", server_default="")
+    kind: Mapped[str] = mapped_column(String(16), default="all", server_default="all")  # all / movies / shows / anime
+    # Takes in new matches by itself, once a day.
+    auto: Mapped[bool] = mapped_column(default=False, server_default=false())
+    pinned: Mapped[bool] = mapped_column(default=False, server_default=false())  # a row on Home
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class CustomListItem(Base):
+    """One title on a list. Taken-off titles stay as "removed", so a list
+    that fills itself doesn't bring them back."""
+
+    __tablename__ = "custom_list_items"
+    __table_args__ = (UniqueConstraint("list_id", "meta_id", name="uq_custom_list_items_meta"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    list_id: Mapped[int] = mapped_column(ForeignKey("custom_lists.id", ondelete="CASCADE"), index=True)
+    meta_id: Mapped[str] = mapped_column(String(64))
+    type: Mapped[str] = mapped_column(String(16))
+    data: Mapped[str] = mapped_column(Text, default="{}")  # name, poster, year, genres, other ids (JSON)
+    pos: Mapped[int] = mapped_column(Integer, default=0)
+    # Added from a kids profile of this level ("young" / "older"), which only
+    # sees titles that are fine for it.
+    kids_ok: Mapped[str] = mapped_column(String(16), default="", server_default="")
+    removed: Mapped[bool] = mapped_column(default=False, server_default=false())
+    added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class SkipSegment(Base):
     """Intro/outro times marked in the player. Shared by everyone.
 

@@ -17,6 +17,7 @@ import '../widgets/poster.dart';
 import 'browse_screen.dart' show BrowseItem, browsePoster, visibleBrowseItems;
 import 'catalog_screen.dart';
 import 'customize_home_screen.dart';
+import 'lists_screen.dart' show UserListRow;
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -184,7 +185,9 @@ class _HomeScreenState extends State<HomeScreen> {
           if (_because != null) rows.addAll(_becauseRows(app));
         default:
           final extra = extraHomeRow(context, def.key);
-          if (extra != null) {
+          if (def.list != null) {
+            rows.add(UserListRow(key: ValueKey(def.key), list: def.list!));
+          } else if (extra != null) {
             rows.add(extra);
           } else if (def.isCatalog) {
             final w = _catalogRow(app, def);
@@ -257,7 +260,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 imageUrl: item.poster,
                 onTap: () => openDetails(context, item.type, item.id),
                 onMenu: (pos) => showMediaMenu(context, pos,
-                    MediaRef(type: item.type, metaId: item.id, name: item.name, poster: item.poster)),
+                    MediaRef(type: item.type, metaId: item.id, name: item.name, poster: item.poster, genres: item.genres)),
               ),
           ],
         );
