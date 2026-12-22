@@ -475,6 +475,59 @@ class TrackerClient {
   Future<Map<String, dynamic>> search(String query) async =>
       Map<String, dynamic>.from(await _get('/search', {'q': query}) as Map? ?? {});
 
+  // ---------------- your own lists ----------------
+
+  /// Titles for a typed category ("time travel anime"): {"movies", "shows",
+  /// "anime": [browse items], "matched", "missed": [words], "problem"}.
+  Future<Map<String, dynamic>> findCategory(String text) async {
+    final j = _decode(await _http
+        .get(_u('/categories', {'q': text}), headers: _headers)
+        // New titles have their ids looked up one by one the first time.
+        .timeout(const Duration(seconds: 60)));
+    if (j is! Map) throw Exception('Update your server to make lists');
+    return Map<String, dynamic>.from(j);
+  }
+
+  /// This profile's lists. With [has], each says whether that title is on it.
+  Future<List<Map<String, dynamic>>> lists({String? has}) async {
+    final j = await _get('/lists', {if (has != null) 'has': has});
+    return [for (final e in (j as List? ?? const [])) Map<String, dynamic>.from(e as Map)];
+  }
+
+  /// One list with its titles ("items"); null if it was deleted.
+  Future<Map<String, dynamic>?> list(int id) async {
+    final j = await _get('/lists/$id');
+    return j is Map ? Map<String, dynamic>.from(j) : null;
+  }
+
+  Future<Map<String, dynamic>> createList(Map<String, dynamic> body) async {
+    final j = await _post('/lists', body);
+    if (j is! Map) throw Exception('Update your server to make lists');
+    return Map<String, dynamic>.from(j);
+  }
+
+  Future<void> updateList(int id, {String? name, bool? auto, bool? pinned}) => _patch('/lists/$id', {
+        if (name != null) 'name': name,
+        if (auto != null) 'auto': auto,
+        if (pinned != null) 'pinned': pinned,
+      });
+
+  Future<void> deleteList(int id) => _delete('/lists/$id');
+
+  Future<void> addToList(int id, Map<String, dynamic> item) async {
+    if (await _post('/lists/$id/items', {'items': [item]}) == null) throw Exception('That list was deleted');
+  }
+
+  Future<void> removeFromList(int id, String metaId) => _delete('/lists/$id/items/${Uri.encodeComponent(metaId)}');
+
+  /// Look for new matches now; how many were added.
+  Future<int> checkList(int id) async {
+    final j = _decode(await _http
+        .post(_u('/lists/$id/check'), headers: _headers, body: '{}')
+        .timeout(const Duration(seconds: 60)));
+    return ((j is Map ? j['added'] : null) as num?)?.toInt() ?? 0;
+  }
+
   /// Filler episodes for an anime by title: {"show", "filler": [...], "mixed": [...]}.
   Future<Map<String, dynamic>> filler(List<String> names) async =>
       Map<String, dynamic>.from(await _get('/filler', {'names': names.join('|')}) as Map? ?? {});

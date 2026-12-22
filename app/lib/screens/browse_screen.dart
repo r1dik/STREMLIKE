@@ -22,6 +22,11 @@ class BrowseItem {
   final int? anilistId;
   /// The same anime's other ids (Kitsu, IMDb...), to match your library.
   final List<String> aliases;
+  /// On your own lists: added from a kids profile of this level.
+  final String? kidsOk;
+  /// Category search: "movies", "shows" or "anime".
+  final String? kind;
+  final Map? _anime;
 
   BrowseItem.fromJson(Map<String, dynamic> m)
       : id = '${m['id']}',
@@ -33,7 +38,29 @@ class BrowseItem {
         genres = [for (final g in (m['genres'] as List? ?? const [])) '$g'],
         malId = ((m['anime'] as Map?)?['mal'] as num?)?.toInt(),
         anilistId = ((m['anime'] as Map?)?['anilist'] as num?)?.toInt(),
-        aliases = [for (final a in (m['aliases'] as List? ?? const [])) '$a'];
+        aliases = [for (final a in (m['aliases'] as List? ?? const [])) '$a'],
+        kidsOk = m['kids_ok'] as String?,
+        kind = m['kind'] as String?,
+        _anime = m['anime'] as Map?;
+
+  /// For saving on one of your lists.
+  Map<String, dynamic> toListItem() => {
+        'id': id,
+        'type': type,
+        'name': name,
+        if (poster != null) 'poster': poster,
+        'year': year,
+        'genres': genres,
+        'aliases': aliases,
+        if (_anime != null) 'anime': _anime,
+        if (kind != null) 'kind': kind,
+      };
+
+  /// Fine for a kids profile: by genre, or because a kids profile of the
+  /// same (or a younger) level put it on a list.
+  bool fitsKids(String level) =>
+      KidsFilter.allows(genres, null, level: level) ||
+      (kidsOk != null && kidsOk!.isNotEmpty && (kidsOk == level || level == 'older'));
 
   bool get isAnime => malId != null || anilistId != null;
 
@@ -73,16 +100,17 @@ List<BrowseItem> _visible(AppState app, List<BrowseItem> items) {
   var out = items.where((i) => !app.hiddenTitles.containsKey(i.id)).toList();
   if (app.kidsMode) {
     final level = app.activeProfile?.kidsLevel ?? 'young';
-    out = out.where((i) => KidsFilter.allows(i.genres, null, level: level)).toList();
+    out = out.where((i) => i.fitsKids(level)).toList();
   }
   return out;
 }
 
 /// A poster for a Browse (or server search) item: opens it, menu, badges.
-Widget browsePoster(BuildContext context, BrowseItem item, {double width = 150}) =>
-    _poster(context, item, width: width);
+/// [onRemoveFromList]: it's on one of your lists, and the menu can take it off.
+Widget browsePoster(BuildContext context, BrowseItem item, {double width = 150, VoidCallback? onRemoveFromList}) =>
+    _poster(context, item, width: width, onRemoveFromList: onRemoveFromList);
 
-Widget _poster(BuildContext context, BrowseItem item, {double width = 150}) {
+Widget _poster(BuildContext context, BrowseItem item, {double width = 150, VoidCallback? onRemoveFromList}) {
   final app = context.read<AppState>();
   final id = item.bestId(app);
   // Anime only get a menu once we know an id your addons understand.
@@ -96,8 +124,16 @@ Widget _poster(BuildContext context, BrowseItem item, {double width = 150}) {
     onTap: () => _open(context, item),
     onMenu: !menuOk
         ? null
-        : (pos) => showMediaMenu(context, pos,
-            MediaRef(type: item.type, metaId: id, name: item.name, poster: item.poster)),
+        : (pos) => showMediaMenu(
+            context,
+            pos,
+            MediaRef(
+                type: item.type,
+                metaId: id,
+                name: item.name,
+                poster: item.poster,
+                genres: item.genres,
+                onRemoveFromList: onRemoveFromList)),
   );
 }
 

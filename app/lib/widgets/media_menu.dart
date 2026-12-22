@@ -6,6 +6,7 @@ import '../nav.dart';
 import '../settings.dart';
 import '../tracker_client.dart';
 import '../watch_sync.dart';
+import 'list_dialogs.dart';
 
 /// What a poster represents, for its right-click menu.
 class MediaRef {
@@ -20,6 +21,10 @@ class MediaRef {
   final bool inContinueWatching;
   /// Set on New Episodes cards: clears this show from that row.
   final VoidCallback? onClearNew;
+  /// Set on a list's page: takes the title off that list.
+  final VoidCallback? onRemoveFromList;
+  /// When known, so a list can tell whether it suits a kids profile.
+  final List<String> genres;
 
   const MediaRef({
     required this.type,
@@ -31,6 +36,8 @@ class MediaRef {
     this.episode,
     this.inContinueWatching = false,
     this.onClearNew,
+    this.onRemoveFromList,
+    this.genres = const [],
   });
 
   bool get isMovie => type == 'movie';
@@ -91,6 +98,8 @@ Future<void> showMediaMenu(BuildContext context, Offset position, MediaRef ref) 
         const PopupMenuDivider(),
         live('library', st, (m) => m.inLibrary == true ? Icons.bookmark_remove : Icons.bookmark_add_outlined,
             (m) => m.inLibrary == true ? 'Remove from library' : 'Add to library'),
+        if (app.hasLists) item('lists', Icons.playlist_add, 'Add to list…'),
+        if (ref.onRemoveFromList != null) item('unlist', Icons.playlist_remove, 'Remove from this list'),
         if (inLibraryAtOpen && ref.type != 'movie')
           live('completed', st, (m) => m.completed ? Icons.replay : Icons.task_alt,
               (m) => m.completed ? 'Move back to watching' : 'Mark as completed'),
@@ -117,6 +126,15 @@ Future<void> showMediaMenu(BuildContext context, Offset position, MediaRef ref) 
   if (choice == null || !context.mounted) return;
   if (choice == 'clearNew') {
     ref.onClearNew?.call();
+    return;
+  }
+  if (choice == 'unlist') {
+    ref.onRemoveFromList?.call();
+    return;
+  }
+  if (choice == 'lists') {
+    await showAddToList(context,
+        id: ref.metaId, type: ref.type, name: ref.name, poster: ref.poster, genres: ref.genres);
     return;
   }
 

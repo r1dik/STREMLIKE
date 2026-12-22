@@ -20,9 +20,9 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, func, inspect, select, text
 from sqlalchemy.orm import Session
 
-from . import brain, browse, debrid, filler, party, ratings, seasons, server_log
+from . import brain, browse, categories, debrid, filler, lists, party, ratings, seasons, server_log
 from .db import Base, SessionLocal, engine, get_db
-from .models import (OWNER_ID, HistoryItem, LibraryItem, ProblemReport, Progress, SkipSegment, SyncedSettings,
+from .models import (OWNER_ID, CustomList, CustomListItem, HistoryItem, LibraryItem, ProblemReport, Progress, SkipSegment, SyncedSettings,
                      User, utcnow)
 
 API_TOKEN = os.environ.get("API_TOKEN", "")
@@ -132,6 +132,23 @@ async def _seasons_loop() -> None:
         await asyncio.sleep(6 * 3600)
 
 
+async def _lists_loop() -> None:
+    """Every hour: new matches for lists that fill themselves (each list is
+    checked once a day)."""
+    await asyncio.sleep(180)
+    while True:
+        try:
+            for list_id, uid in await asyncio.to_thread(lists.due):
+                try:
+                    await lists.check(await _tmdb_key_of(uid), list_id)
+                except Exception as e:  # noqa: BLE001
+                    server_log.note(f"List #{list_id} couldn't be checked: {type(e).__name__}")
+                await asyncio.sleep(5)  # easy on AniList's and TMDB's limits
+        except Exception:  # noqa: BLE001
+            pass
+        await asyncio.sleep(3600)
+
+
 async def _warm_loop() -> None:
     """Keep every profile's home rows fresh so Home opens instantly."""
     await asyncio.sleep(5)
@@ -147,7 +164,7 @@ async def _warm_loop() -> None:
 async def lifespan(_: FastAPI):
     setup_database()
     background = os.environ.get("BRAIN_WARM", "1") != "0"
-    tasks = [asyncio.create_task(_warm_loop()), asyncio.create_task(_seasons_loop())] if background else []
+    tasks = [asyncio.create_task(loop()) for loop in (_warm_loop, _seasons_loop, _lists_loop)] if background else []
     yield
     for t in tasks:
         t.cancel()
@@ -434,7 +451,7 @@ def find_progress(db: Session, uid: int, video_id: str) -> Progress | None:
 
 @app.get("/health")
 def health():
-    features = ["party-lobby", "profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings", "update-now", "browse", "server-search", "filler", "debrid", "reports", "because", "airing", "settings-merge", "invites", "public-url", "debrid-progress", "friend-uncached", "ready-next"]
+    features = ["party-lobby", "profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings", "update-now", "browse", "server-search", "filler", "debrid", "reports", "because", "airing", "settings-merge", "invites", "public-url", "debrid-progress", "friend-uncached", "ready-next", "lists"]
     if SHARE_ADDONS:
         features += ["shared-addons", "shared-keys"]
     if GITHUB_TOKEN:
@@ -617,11 +634,15 @@ def skip_out(s: SkipSegment) -> dict:
     }
 
 
-async def _tmdb_key(user) -> str:
-    key = _setting_str(await asyncio.to_thread(_profile_settings, user.id), "tmdbKey")
-    if not key and user.id != OWNER_ID:
+async def _tmdb_key_of(user_id: int) -> str:
+    key = _setting_str(await asyncio.to_thread(_profile_settings, user_id), "tmdbKey")
+    if not key and user_id != OWNER_ID:
         key = _setting_str(await asyncio.to_thread(_profile_settings, OWNER_ID), "tmdbKey")
     return key
+
+
+async def _tmdb_key(user) -> str:
+    return await _tmdb_key_of(user.id)
 
 
 class ReportIn(BaseModel):
@@ -2018,6 +2039,178 @@ def remove_from_library(meta_id: str, user: CurrentUser, db: Session = Depends(g
     return {"status": "deleted"}
 
 
+# ---------- your own lists ----------
+
+ListKind = Literal["all", "movies", "shows", "anime"]
+ListName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+Short = Annotated[str, StringConstraints(max_length=64)]
+
+
+class AnimeIds(BaseModel):
+    mal: int | None = None
+    anilist: int | None = None
+    title: str | None = Field(None, max_length=512)
+
+
+class ListItemIn(BaseModel):
+    """A title, as Browse and category search give it."""
+    id: str = Field(..., min_length=1, max_length=64)
+    type: MediaType
+    name: str = Field("", max_length=512)
+    poster: str | None = Field(None, max_length=1024)
+    year: str = Field("", max_length=16)
+    genres: list[Short] = Field(default_factory=list, max_length=30)
+    aliases: list[Short] = Field(default_factory=list, max_length=12)
+    anime: AnimeIds | None = None
+    kind: Literal["movies", "shows", "anime"] | None = None
+
+
+class ListIn(BaseModel):
+    name: ListName
+    query: str = Field("", max_length=100)
+    kind: ListKind = "all"
+    auto: bool = False
+    pinned: bool = False
+    items: list[ListItemIn] = Field(default_factory=list, max_length=lists.MAX_ITEMS)
+    # Matches you took out before saving: they don't come back by themselves.
+    skip: list[ListItemIn] = Field(default_factory=list, max_length=lists.MAX_ITEMS)
+
+
+class ListPatch(BaseModel):
+    name: ListName | None = None
+    auto: bool | None = None
+    pinned: bool | None = None
+
+
+class ListItemsIn(BaseModel):
+    items: list[ListItemIn] = Field(..., min_length=1, max_length=lists.MAX_ITEMS)
+
+
+def _my_list(db: Session, user: User, list_id: int) -> CustomList:
+    lst = db.get(CustomList, list_id)
+    if lst is None or lst.user_id != user.id:
+        raise HTTPException(404, "That list was deleted")
+    return lst
+
+
+def _kids_ok(user: User) -> str:
+    return (user.kids_level or "young") if user.kids else ""
+
+
+@app.get("/categories")
+async def find_category(user: CurrentUser, q: str = Query("", max_length=200), kind: ListKind = "all"):
+    """Titles for a typed category ("time travel anime"): {"movies", "shows",
+    "anime", "matched": words used, "missed": words nobody knew, "problem"}."""
+    try:
+        return await categories.find(await _tmdb_key(user), q, kind)
+    except PermissionError as e:
+        raise HTTPException(409, str(e)) from e
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"Couldn't look that up ({type(e).__name__})") from e
+
+
+@app.get("/lists")
+def get_lists(user: CurrentUser, has: str = Query("", max_length=64), db: Session = Depends(get_db)):
+    """This profile's lists, newest change first. has=<title id> also says
+    which of them that title is on ("has": true)."""
+    out = []
+    for lst in db.scalars(select(CustomList).where(CustomList.user_id == user.id)
+                          .order_by(CustomList.updated_at.desc(), CustomList.id.desc())):
+        rows = lists.rows_of(db, lst.id)
+        d = lists.list_out(lst, rows)
+        if has:
+            d["has"] = any(has in lists.ids_of(lists.item_out(r)) for r in rows)
+        out.append(d)
+    return out
+
+
+@app.post("/lists")
+def create_list(body: ListIn, user: CurrentUser, db: Session = Depends(get_db)):
+    if lists.how_many(db, user.id) >= lists.MAX_LISTS:
+        raise HTTPException(409, f"You already have {lists.MAX_LISTS} lists. Delete one first")
+    query = " ".join(body.query.split())
+    lst = CustomList(user_id=user.id, name=body.name, query=query, kind=body.kind, auto=body.auto and bool(query),
+                     pinned=body.pinned, checked_at=utcnow() if query else None)
+    db.add(lst)
+    db.flush()
+    lists.put_items(db, lst, [i.model_dump(exclude_none=True) for i in body.items], front=False, kids_ok=_kids_ok(user))
+    lists.put_items(db, lst, [i.model_dump(exclude_none=True) for i in body.skip], front=False, removed=True)
+    db.commit()
+    return lists.list_out(lst, lists.rows_of(db, lst.id))
+
+
+@app.get("/lists/{list_id}")
+def get_list(list_id: int, user: CurrentUser, db: Session = Depends(get_db)):
+    """One list with its titles, in order."""
+    lst = _my_list(db, user, list_id)
+    rows = lists.rows_of(db, lst.id)
+    return {**lists.list_out(lst, rows), "items": [lists.item_out(r) for r in rows]}
+
+
+@app.patch("/lists/{list_id}")
+def update_list(list_id: int, body: ListPatch, user: CurrentUser, db: Session = Depends(get_db)):
+    """Rename, pin to Home, or have it take in new matches by itself."""
+    lst = _my_list(db, user, list_id)
+    if body.name is not None:
+        lst.name = body.name
+    if body.pinned is not None:
+        lst.pinned = body.pinned
+    if body.auto is not None:
+        if body.auto and not lst.query:
+            raise HTTPException(409, "Only a list made from a category can add new matches")
+        lst.auto = body.auto
+    db.commit()
+    return lists.list_out(lst, lists.rows_of(db, lst.id))
+
+
+@app.delete("/lists/{list_id}")
+def delete_list(list_id: int, user: CurrentUser, db: Session = Depends(get_db)):
+    lst = _my_list(db, user, list_id)
+    db.execute(delete(CustomListItem).where(CustomListItem.list_id == lst.id))
+    db.execute(delete(CustomList).where(CustomList.id == lst.id))
+    db.commit()
+    return {"status": "deleted"}
+
+
+@app.post("/lists/{list_id}/items")
+def add_to_list(list_id: int, body: ListItemsIn, user: CurrentUser, db: Session = Depends(get_db)):
+    """Add titles at the front (ones already on it are skipped)."""
+    lst = _my_list(db, user, list_id)
+    added = lists.put_items(db, lst, [i.model_dump(exclude_none=True) for i in body.items], front=True,
+                            kids_ok=_kids_ok(user), revive=True)
+    db.commit()
+    return {"added": added, **lists.list_out(lst, lists.rows_of(db, lst.id))}
+
+
+@app.delete("/lists/{list_id}/items/{meta_id}")
+def remove_from_list(list_id: int, meta_id: str, user: CurrentUser, db: Session = Depends(get_db)):
+    """Take a title off (by any of its ids). It won't be added back by itself."""
+    lst = _my_list(db, user, list_id)
+    for row in lists.rows_of(db, lst.id):
+        if meta_id in lists.ids_of(lists.item_out(row)):
+            row.removed = True
+            lst.updated_at = utcnow()
+    db.commit()
+    return {"status": "deleted"}
+
+
+@app.post("/lists/{list_id}/check")
+async def check_list(list_id: int, user: CurrentUser):
+    """Look for new matches now: {"added": how many}."""
+    def query() -> str:
+        with SessionLocal() as db:
+            return _my_list(db, user, list_id).query
+
+    if not await asyncio.to_thread(query):
+        raise HTTPException(409, "Only a list made from a category can add new matches")
+    try:
+        return {"added": await lists.check(await _tmdb_key(user), list_id)}
+    except PermissionError as e:
+        raise HTTPException(409, str(e)) from e
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"Couldn't look for new matches ({type(e).__name__})") from e
+
+
 # ---------- people: profiles and logins ----------
 
 class UserIn(BaseModel):
@@ -2285,7 +2478,9 @@ def delete_user(user_id: int, me: CurrentUser, db: Session = Depends(get_db)):
     not_friend(me)
     if user_id == OWNER_ID:
         raise HTTPException(400, "The main profile can't be removed")
-    for model in (Progress, LibraryItem, HistoryItem, SyncedSettings):
+    db.execute(delete(CustomListItem).where(
+        CustomListItem.list_id.in_(select(CustomList.id).where(CustomList.user_id == user_id))))
+    for model in (Progress, LibraryItem, HistoryItem, SyncedSettings, CustomList):
         db.execute(delete(model).where(model.user_id == user_id))
     db.execute(delete(User).where(User.id == user_id))
     db.commit()
