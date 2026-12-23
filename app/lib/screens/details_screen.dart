@@ -60,6 +60,9 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
   Set<String> _watched = {};
   Map<String, Map<String, dynamic>> _progress = {};
   bool _inLibrary = false;
+  /// The id it's in the library under (a title can be opened by another of
+  /// its ids).
+  String? _libraryId;
   int? _season;
   int _version = -1;
 
@@ -265,9 +268,13 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
     final t = app.tracker;
     if (t == null) return;
     try {
-      final lib = await t.library();
+      final lib = {for (final e in await t.library()) '${e['meta_id']}'};
+      final id = lib.contains(widget.id) ? widget.id : (await _meta)?.id;
       if (mounted) {
-        setState(() => _inLibrary = lib.any((e) => e['meta_id'] == widget.id));
+        setState(() {
+          _inLibrary = lib.contains(id);
+          _libraryId = _inLibrary ? id : null;
+        });
       }
     } catch (_) {}
   }
@@ -277,9 +284,10 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
     if (t == null) return _needTracker();
     try {
       if (_inLibrary) {
-        await t.removeFromLibrary(meta.id);
+        await t.removeFromLibrary(_libraryId ?? meta.id);
       } else {
         await t.addToLibrary(meta.id, meta.type, meta.name, meta.poster);
+        _libraryId = meta.id;
       }
       setState(() => _inLibrary = !_inLibrary);
       app.bumpHistory();

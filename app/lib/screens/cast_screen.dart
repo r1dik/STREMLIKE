@@ -85,6 +85,9 @@ class _CastScreenState extends State<CastScreen> {
   Timer? _timer;
   bool _busy = false;
   int _lastSaved = 0;
+  // Where it was while it last played: a TV that stopped reports 0.
+  double _pos = 0, _dur = 0;
+  bool _ended = false;
   bool _watched = false;
 
   CastRequest get r => widget.request;
@@ -117,7 +120,6 @@ class _CastScreenState extends State<CastScreen> {
       }
       if (_streams.isEmpty) throw Exception('No streams found');
       await _play(0, r.startAt > 0 ? r.startAt : await _resumeAt());
-      _timer = Timer.periodic(const Duration(seconds: 1), (_) => _poll());
     } catch (e) {
       if (mounted) setState(() => _error = '$e'.replaceFirst('Exception: ', ''));
     }
@@ -144,7 +146,10 @@ class _CastScreenState extends State<CastScreen> {
     final url = await resolveCastUrl(s.url!, headers: s.requestHeaders);
     await _session!.load(url,
         title: r.title, poster: r.poster, contentType: castContentType(url, filename: s.filename), startAt: startAt);
-    if (mounted) setState(() => _message = '');
+    if (!mounted) return;
+    setState(() => _message = '');
+    // From the first stream the TV takes (not always the first one tried).
+    _timer ??= Timer.periodic(const Duration(seconds: 1), (_) => _poll());
   }
 
   Future<void> _poll() async {
@@ -157,17 +162,27 @@ class _CastScreenState extends State<CastScreen> {
         _status = st;
         if (st.error != null) _error = st.error;
       });
-      final pos = st.position ?? 0;
-      if ((pos - _lastSaved).abs() >= 30) _saveProgress();
-      if (st.ended) _saveProgress(end: true);
+      if (st.ended) {
+        // Some TVs say the same when it finished and when someone pressed
+        // stop halfway: it only counts as finished near the end.
+        if (!_ended) {
+          _ended = true;
+          await _saveProgress(end: _dur > 0 && (_pos >= _dur * 0.85 || _dur - _pos < 60));
+        }
+        return;
+      }
+      if ((st.position ?? 0) > 0 && (st.duration ?? 0) > 0) {
+        _pos = st.position!;
+        _dur = st.duration!;
+        _ended = false;
+      }
+      if ((_pos - _lastSaved).abs() >= 30) await _saveProgress();
     } catch (_) {}
   }
 
   Future<void> _saveProgress({bool end = false}) async {
     final t = app.tracker;
-    final dur = _status.duration ?? 0;
-    var pos = _status.position ?? 0;
-    if (end && dur > 0) pos = dur;
+    final dur = _dur, pos = end ? _dur : _pos;
     if (t == null || dur <= 0 || pos < 5 || _watched) return;
     _lastSaved = pos.round();
     final ids = parseVideoId(r.videoId, r.type);
@@ -208,7 +223,7 @@ class _CastScreenState extends State<CastScreen> {
 
   Future<void> _otherStream() async {
     if (_streams.length < 2) return;
-    final at = _status.position ?? 0;
+    final at = _pos;
     await _do((_) => _play((_index + 1) % _streams.length, at));
   }
 

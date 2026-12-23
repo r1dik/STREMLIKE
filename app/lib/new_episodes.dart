@@ -166,7 +166,8 @@ class NewEpisodeNotifier {
     final seen = (p.getStringList(_kSeen) ?? []).toSet();
     final fresh = eps.where((e) => !seen.contains(e.episode.id)).toList();
     seen.addAll(fresh.map((e) => e.episode.id));
-    await p.setStringList(_kSeen, seen.toList().reversed.take(500).toList());
+    // Newest last, so it's the oldest that are forgotten.
+    await p.setStringList(_kSeen, seen.skip(seen.length > 500 ? seen.length - 500 : 0).toList());
 
     // First run: remember what's already out without announcing it all.
     if (p.getBool(_kInit) != true) {

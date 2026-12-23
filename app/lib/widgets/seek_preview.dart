@@ -66,7 +66,8 @@ class _SeekPreviewState extends State<SeekPreview> {
       }
     }
     await p.open(Media(url, httpHeaders: widget.headers), play: false);
-    _ready = true;
+    if (!mounted) return;
+    setState(() => _ready = true); // the picture, also when the mouse stays put
     _seekLoop();
   }
 
@@ -97,6 +98,19 @@ class _SeekPreviewState extends State<SeekPreview> {
     _ensureOpen().catchError((_) {});
     _seekLoop();
   }
+
+  /// Just the picture. A whole Video widget in here would share the player's
+  /// own look settings and throw them away when the preview closes, so
+  /// subtitle size and height stopped changing after a hover.
+  Widget _picture(VideoController c) => ValueListenableBuilder<int?>(
+        valueListenable: c.id,
+        builder: (_, id, __) => ValueListenableBuilder<Rect?>(
+          valueListenable: c.rect,
+          builder: (_, rect, __) => id == null || rect == null || rect.isEmpty
+              ? const SizedBox()
+              : FittedBox(child: SizedBox(width: rect.width, height: rect.height, child: Texture(textureId: id))),
+        ),
+      );
 
   static String _fmt(Duration d) {
     final h = d.inHours, m = d.inMinutes % 60, s = d.inSeconds % 60;
@@ -144,7 +158,7 @@ class _SeekPreviewState extends State<SeekPreview> {
                       ? const Center(
                           child: SizedBox(
                               width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)))
-                      : Video(controller: _c!, controls: NoVideoControls, fill: Colors.black),
+                      : _picture(_c!),
                 ),
                 const SizedBox(height: 4),
                 Container(

@@ -105,7 +105,7 @@ def test_data_from_before_profiles_moves_to_the_owner():
             conn.execute(text("CREATE TABLE library (meta_id VARCHAR(64) PRIMARY KEY, type VARCHAR(16), title VARCHAR(512), poster VARCHAR(1024), added_at TIMESTAMP)"))
             conn.execute(text("INSERT INTO library VALUES ('tt5555555', 'movie', 'Old Movie', NULL, CURRENT_TIMESTAMP)"))
             conn.execute(text("CREATE TABLE history (id INTEGER PRIMARY KEY, video_id VARCHAR(128), meta_id VARCHAR(64), type VARCHAR(16), season INTEGER, episode INTEGER, title VARCHAR(512), poster VARCHAR(1024), watched_at TIMESTAMP)"))
-            conn.execute(text("INSERT INTO history (video_id, meta_id, type, watched_at) VALUES ('tt4444444', 'tt4444444', 'movie', CURRENT_TIMESTAMP)"))
+            conn.execute(text("INSERT INTO history (id, video_id, meta_id, type, watched_at) VALUES (1, 'tt4444444', 'tt4444444', 'movie', CURRENT_TIMESTAMP)"))
             conn.execute(text("CREATE TABLE settings (name VARCHAR(64) PRIMARY KEY, data TEXT, updated_at TIMESTAMP)"))
             conn.execute(text("""INSERT INTO settings VALUES ('old', '{"a": 1}', CURRENT_TIMESTAMP)"""))
         setup_database()

@@ -67,7 +67,9 @@ class AddonClient {
     }
     final f = _fetchJson(url);
     _kept[url] = (now, f);
-    f.then((_) {}, onError: (_) => _kept.remove(url));
+    f.then((_) {}, onError: (_) {
+      _kept.remove(url);
+    });
     return f;
   }
 

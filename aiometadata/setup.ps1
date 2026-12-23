@@ -29,6 +29,8 @@ Say ""
 
 # --- 2. Make sure Docker is running --------------------------------------
 function DockerReady {
+    # Docker prints warnings on stderr even when it's fine; only the exit code counts.
+    $ErrorActionPreference = "Continue"
     try { docker info *> $null; return ($LASTEXITCODE -eq 0) } catch { return $false }
 }
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {

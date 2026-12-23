@@ -61,8 +61,13 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _heroId;
   Future<MetaDetail?>? _heroMeta;
 
+  /// Answers to an older question (another profile) are ignored.
+  int _asked = 0;
+
   void _refreshHistory(AppState app) {
     final t = app.tracker;
+    final ask = ++_asked;
+    bool current() => mounted && ask == _asked;
     if (t == null) {
       _continue = null;
       _nextUp = null;
@@ -72,16 +77,16 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (app.trackerFeatures.contains('because')) {
       _because = t.because().catchError((_) => <Map<String, dynamic>>[]).then((r) {
-        if (mounted) setState(() => _becauseData = r);
+        if (current()) setState(() => _becauseData = r);
         return r;
       });
     }
     _newEps = findNewEpisodes(app).then((r) {
-      if (mounted) setState(() => _newData = r);
+      if (current()) setState(() => _newData = r);
       return r;
     });
     final cw = t.continueWatching().then((r) {
-      if (mounted) setState(() => _continueData = r);
+      if (current()) setState(() => _continueData = r);
       return r;
     });
     _continue = cw;
@@ -143,7 +148,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ...hist.where((i) => i.tag != 'New season'),
       ];
       final list = results.whereType<_NextUpItem>().toList();
-      if (mounted) setState(() => _nextUpData = list);
+      if (current()) setState(() => _nextUpData = list);
       return list;
     }();
   }
@@ -160,8 +165,16 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
 
-    final trackerKey = '${app.trackerUrl}|${app.trackerToken}';
+    final trackerKey = '${app.trackerUrl}|${app.trackerToken}|${app.profileId}';
     if (_historyVersion != app.historyVersion || _trackerKey != trackerKey) {
+      if (_trackerKey != trackerKey) {
+        // Another profile: don't show the last one's rows while loading.
+        _continueData = null;
+        _nextUpData = null;
+        _newData = null;
+        _becauseData = null;
+        _heroId = null;
+      }
       _historyVersion = app.historyVersion;
       _trackerKey = trackerKey;
       _refreshHistory(app);
@@ -269,7 +282,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _newRow(AppState app) => FutureBuilder<List<NewEpisode>>(
-        key: const ValueKey('new'),
+        key: ValueKey('new|${context.read<AppState>().profileId}'),
         future: _newEps,
         initialData: _newData,
         builder: (context, snap) {
@@ -479,7 +492,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _continueRow() => FutureBuilder<List<Map<String, dynamic>>>(
-        key: const ValueKey('continue'),
+        key: ValueKey('continue|${context.read<AppState>().profileId}'),
         future: _continue,
         initialData: _continueData,
         builder: (context, snap) {
@@ -526,7 +539,7 @@ class _HomeScreenState extends State<HomeScreen> {
       );
 
   Widget _nextUpRow() => FutureBuilder<List<_NextUpItem>>(
-        key: const ValueKey('nextup'),
+        key: ValueKey('nextup|${context.read<AppState>().profileId}'),
         future: _nextUp,
         initialData: _nextUpData,
         builder: (context, snap) {
