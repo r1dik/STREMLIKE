@@ -453,8 +453,15 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     } catch (_) {}
     if (app.normalizeAudio) {
       try {
-        // mpv's dynamic normalizer: evens out loud action and quiet dialogue.
-        await (player.platform as NativePlayer).setProperty('af', 'dynaudnorm=f=250:g=15:p=0.9:m=8');
+        final mpv = player.platform as NativePlayer;
+        if (Platform.isAndroid) {
+          // The Android engine has no normalizer. Dolby Digital carries its
+          // own loud/quiet marks, which the decoder can follow.
+          await mpv.setProperty('ad-lavc-ac3drc', '1');
+        } else {
+          // mpv's dynamic normalizer: evens out loud action and quiet dialogue.
+          await mpv.setProperty('af', 'dynaudnorm=f=250:g=15:p=0.9:m=8');
+        }
       } catch (_) {}
     }
     Timer? debounce;

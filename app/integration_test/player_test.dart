@@ -337,6 +337,9 @@ void main() async {
     await play(t, 'tt9001:1:1');
     Future<String> prop(String k) => (player(t).platform as NativePlayer).getProperty(k);
     expect(await prop('af'), contains('dynaudnorm'));
+    // What Android uses instead: the option has to exist.
+    await (player(t).platform as NativePlayer).setProperty('ad-lavc-ac3drc', '1');
+    expect(double.parse(await prop('ad-lavc-ac3drc')), 1);
     await key(t, LogicalKeyboardKey.keyU, then: 1);
     expect(shows('Upscaling on'), isTrue, reason: texts(t).join(' | '));
     expect(await prop('glsl-shaders'), contains('Anime4K'));

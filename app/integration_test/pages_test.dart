@@ -103,12 +103,15 @@ void main() async {
         await t.ensureVisible(find.text('Test Movie 1').first);
         await wait(t, 0.5);
         final at = t.getCenter(find.text('Test Movie 1').first) - const Offset(0, 60);
-        if (phone) {
-          await t.longPressAt(at);
-        } else {
-          await t.tapAt(at, buttons: kSecondaryButton);
+        for (var i = 1; i < 5 && !shows('View details'); i++) {
+          debugPrint('MENU try $i at $at, over ${t.hitTestOnBinding(at).path.take(3).map((e) => e.target.runtimeType)}');
+          if (phone) {
+            await t.longPressAt(at);
+          } else {
+            await t.tapAt(at, buttons: kSecondaryButton);
+          }
+          await wait(t, 1);
         }
-        await wait(t, 1);
       }
 
       await t.ensureVisible(find.text('Test Movie 1').first);
