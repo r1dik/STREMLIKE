@@ -118,8 +118,10 @@ class _AniListSettingsState extends State<AniListSettings> {
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Row(children: [
-            SelectableText(AniList.pinRedirect,
-                style: theme.textTheme.bodyMedium?.copyWith(fontFamily: 'monospace')),
+            Flexible(
+              child: SelectableText(AniList.pinRedirect,
+                  style: theme.textTheme.bodyMedium?.copyWith(fontFamily: 'monospace')),
+            ),
             IconButton(
               tooltip: 'Copy',
               icon: const Icon(Icons.copy, size: 18),
@@ -129,7 +131,8 @@ class _AniListSettingsState extends State<AniListSettings> {
         ),
         Text('   Save, then copy the Client ID (a number) here:', style: theme.textTheme.bodyMedium),
         const SizedBox(height: 8),
-        Row(children: [
+        // Under each other on a phone.
+        Wrap(spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
           SizedBox(
             width: 220,
             child: TextField(
@@ -137,7 +140,6 @@ class _AniListSettingsState extends State<AniListSettings> {
               decoration: const InputDecoration(labelText: 'Client ID', border: OutlineInputBorder()),
             ),
           ),
-          const SizedBox(width: 12),
           FilledButton.tonal(onPressed: _openLogin, child: const Text('2. Log in to AniList')),
         ]),
         const SizedBox(height: 12),

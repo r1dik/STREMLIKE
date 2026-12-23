@@ -16,6 +16,7 @@ import time
 from datetime import date, timedelta
 from typing import Any
 
+import httpx
 from sqlalchemy import select
 
 from . import brain, seasons
@@ -92,6 +93,19 @@ def tabs(has_tmdb: bool) -> list[dict]:
             "rows": [{"key": r["key"], "title": r["title"]} for r in SERVICE_ROWS],
         })
     return out
+
+
+def why(e: BaseException) -> str:
+    """A problem with TMDB or AniList, in words (never the link)."""
+    if isinstance(e, httpx.HTTPStatusError):
+        site = "AniList" if "anilist" in e.request.url.host else "TMDB"
+        code = e.response.status_code
+        return f"{site} is busy, try again in a minute" if code == 429 else f"{site} had a problem ({code})"
+    if isinstance(e, httpx.TimeoutException):
+        return "it took too long to answer"
+    if isinstance(e, httpx.HTTPError):
+        return "couldn't connect"
+    return str(e)
 
 
 # ---------------------------------------------------------------- TMDB
@@ -351,7 +365,7 @@ async def search(tmdb_key: str, query: str) -> dict:
         return await _anime_items(((r.json().get("data") or {}).get("Page") or {}).get("media") or [])
 
     got = await asyncio.gather(tmdb("movie"), tmdb("tv"), anime(), return_exceptions=True)
-    problems = [str(g) for g in got if isinstance(g, BaseException)]
+    problems = list(dict.fromkeys(why(g) for g in got if isinstance(g, BaseException)))
     movies, shows, anime_items = ([] if isinstance(g, BaseException) else g for g in got)
     out = {
         "movies": [i for i in movies if not i.pop("jp_animation", False) or not anime_items],

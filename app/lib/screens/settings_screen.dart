@@ -410,7 +410,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 Icon(warn ? Icons.warning_amber : Icons.backup_outlined,
                     size: 18, color: warn ? theme.colorScheme.error : theme.colorScheme.primary),
                 const SizedBox(width: 8),
-                Text(text, style: theme.textTheme.bodyMedium),
+                Expanded(child: Text(text, style: theme.textTheme.bodyMedium)),
               ]);
             },
           ),
@@ -623,7 +623,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         SwitchListTile(
           title: const Text('Even out loud scenes'),
-          subtitle: const Text('Turns down sudden loud moments and lifts quiet dialogue'),
+          subtitle: Text(Device.android
+              ? 'Turns down sudden loud moments in Dolby Digital sound (other sound stays as it is on this device)'
+              : 'Turns down sudden loud moments and lifts quiet dialogue'),
           value: state.normalizeAudio,
           onChanged: app.setNormalizeAudio,
         ),
@@ -814,8 +816,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Notify me about new episodes'),
-          subtitle: const Text(
-              'Windows notification when a show in your library or that you\'re watching gets a new episode (while the app is open)'),
+          subtitle: Text('When a show in your library or that you\'re watching gets a new episode '
+              '(${Desktop.supported ? 'while the app is open or in the tray' : 'even with the app closed'})'),
           value: state.notifyNewEpisodes,
           onChanged: app.setNotifyNewEpisodes,
         ),

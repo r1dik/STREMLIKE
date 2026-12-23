@@ -158,6 +158,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       ),
       Expanded(
         child: FutureBuilder<List<Map<String, dynamic>>>(
+          key: ValueKey(app.profileId), // never the last profile's titles
           future: _items,
           builder: (context, snap) {
             if (snap.hasError) {

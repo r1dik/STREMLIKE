@@ -76,7 +76,7 @@ class PartyClient {
   /// Host only: move everyone to another episode.
   Future<void> load({required String apiToken, required String type, required String metaId,
       required String videoId, required String title, required Map<String, dynamic> stream, int? profileId, String? profileKey}) async {
-    await _http
+    final r = await _http
         .post(Uri.parse('$baseUrl/party/$id/load'),
             headers: {
               ..._headers,
@@ -86,6 +86,7 @@ class PartyClient {
             },
             body: jsonEncode({'type': type, 'meta_id': metaId, 'video_id': videoId, 'title': title, 'stream': stream}))
         .timeout(const Duration(seconds: 40));
+    if (r.statusCode != 200) throw Exception(_detail(r));
   }
 
   Future<void> end() async {

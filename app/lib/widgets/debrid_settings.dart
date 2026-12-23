@@ -110,6 +110,12 @@ class _DebridSettingsState extends State<DebridSettings> {
         FutureBuilder<List<Map<String, dynamic>>>(
           future: _status,
           builder: (context, snap) {
+            if (snap.hasError) {
+              return Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text('Couldn\'t check: ${'${snap.error}'.replaceFirst('Exception: ', '')}'),
+              );
+            }
             if (!snap.hasData) {
               return const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator());
             }

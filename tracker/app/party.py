@@ -254,7 +254,7 @@ def new_video(p: Party) -> None:
     """The leader changed what's playing: everyone has to load it again."""
     t = time.monotonic()
     for m in p.members.values():
-        m.ready, m.buffering_since, m.load_since = False, None, t
+        m.ready, m.buffering_since, m.load_since, m.loaded_for = False, None, t, ""
 
 
 def by_token(party_id: str, token: str | None) -> tuple[Party, str] | None:

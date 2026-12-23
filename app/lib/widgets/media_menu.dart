@@ -217,6 +217,7 @@ Future<void> showMediaMenu(BuildContext context, Offset position, MediaRef ref) 
         toast(await app.download(meta, episode: ep));
       case 'hide':
         await app.setHidden(ref.metaId, ref.name, true);
+        messenger.clearSnackBars(); // Undo shows now, not after other messages
         messenger.showSnackBar(SnackBar(
           content: Text('${ref.name} won\'t show in your rows anymore'),
           action: SnackBarAction(

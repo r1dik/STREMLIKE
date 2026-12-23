@@ -44,6 +44,7 @@ class _StreamsScreenState extends State<StreamsScreen> {
   bool _metaDone = false;
   final List<AddonStreams> _results = [];
   int _pending = 0;
+  String? _problem; // looking for streams failed altogether
 
   StreamItem? _best;
   /// Best first; null until every addon has answered.
@@ -67,6 +68,10 @@ class _StreamsScreenState extends State<StreamsScreen> {
         _metaDone = true;
       });
       _maybeAutoPlay();
+    }, onError: (_) {
+      if (!mounted) return;
+      setState(() => _metaDone = true);
+      _maybeAutoPlay();
     });
     if (app.usingServerBrain) {
       // Your server asks the addons and picks, with your profile's settings.
@@ -79,6 +84,12 @@ class _StreamsScreenState extends State<StreamsScreen> {
           _pending = 0;
         });
         _maybeAutoPlay();
+      }, onError: (Object e) {
+        if (!mounted) return;
+        setState(() {
+          _problem = '$e'.replaceFirst('Exception: ', '');
+          _pending = 0;
+        });
       });
       return;
     }
@@ -255,9 +266,11 @@ class _StreamsScreenState extends State<StreamsScreen> {
         children: [
           if (_pending > 0) const LinearProgressIndicator(),
           if (noStreamAddons)
-            const Padding(
-              padding: EdgeInsets.all(24),
-              child: Text('None of your addons provide streams for this title.'),
+            Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(_problem == null
+                  ? 'None of your addons provide streams for this title.'
+                  : 'Couldn\'t look for streams: $_problem'),
             ),
           if (app.downloads.finished(widget.videoId) case final d?)
             Card(

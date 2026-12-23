@@ -123,6 +123,17 @@ def test_kinds_years_and_leftover_words(sites):
     assert korean.language == "ko" and [t.words for t in korean.terms] == ["dramas"]
 
 
+def test_what_a_show_is_about_comes_first(c, sites):
+    sites["anime"][:] = [
+        anime(21, "Huge Pirate Show", [("Vampire", 65)], popularity=900000),
+        anime(22, "Barely Vampires", [("Vampire", 45)], popularity=800000),
+        anime(23, "Night Hunters", [("Vampire", 98)], popularity=3000),
+        anime(24, "Blood School", [("Vampire", 90)], popularity=5000),
+    ]
+    r = c.get("/categories?q=vampire anime", headers=AUTH).json()
+    assert [i["name"] for i in r["anime"]] == ["Blood School", "Night Hunters", "Huge Pirate Show"]
+
+
 def test_time_travel_anime(c, sites):
     r = c.get("/categories?q=time travel anime", headers=AUTH).json()
     # Best known first; one entry per show, not per season; titles that only

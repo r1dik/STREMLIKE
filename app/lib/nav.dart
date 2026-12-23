@@ -22,7 +22,7 @@ Future<void> openStreams(BuildContext context,
 }
 
 
-/// Asks the main screen to show a tab (0 Home, 1 Search, ...).
+/// Asks the main screen to show a tab (0 Home, 1 Browse, 2 Search, ...).
 final ValueNotifier<int?> shellTab = ValueNotifier(null);
 
 /// Text to search for, from voice or from a phone ("Search on TV").
@@ -30,6 +30,6 @@ final ValueNotifier<String?> searchRequest = ValueNotifier(null);
 
 /// Opens Search with [query] filled in.
 void requestSearch(String query) {
-  shellTab.value = 1;
+  shellTab.value = 2;
   searchRequest.value = query;
 }

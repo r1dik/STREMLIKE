@@ -406,6 +406,7 @@ class _ShellState extends State<Shell> {
             selectedIndex: _index,
             onDestinationSelected: select,
             labelType: NavigationRailLabelType.all,
+            scrollable: true, // a small window or a TV with large text
             leading: _profileButton(app),
             destinations: const [
               NavigationRailDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: Text('Home')),
@@ -418,7 +419,7 @@ class _ShellState extends State<Shell> {
             ],
             // Cinema mode: the whole app full screen (also F11), bottom left.
             trailingAtBottom: true,
-            trailing: Desktop.supported
+            trailing: Desktop.supported && !Device.isTv
                 ? ValueListenableBuilder<bool>(
                     valueListenable: Desktop.instance.fullScreen,
                     builder: (context, full, _) => Padding(
