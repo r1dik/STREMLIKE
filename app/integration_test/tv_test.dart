@@ -1,7 +1,12 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:stream_player/device.dart';
+import 'package:stream_player/main.dart' show StreamPlayerApp;
 import 'package:stream_player/screens/details_screen.dart';
 import 'package:stream_player/screens/home_screen.dart';
+import 'package:stream_player/settings.dart';
 
 import 'package:flutter/material.dart';
 
@@ -208,6 +213,25 @@ void main() async {
     await shot('tv-search-from-phone');
     expect(t.widget<NavigationRail>(find.byType(NavigationRail)).selectedIndex, 2);
     await waitFor(t, () => texts(t).any((s) => s.toLowerCase().contains('harbor')), 'results');
+    await stopApp(t);
+  });
+
+  testWidgets('a new TV is set up from a phone with the code', (t) async {
+    Device.isTv = true;
+    SharedPreferences.setMockInitialValues({'autoCheckUpdates': false, 'askWhoOnStart': false});
+    app = AppState();
+    await app.load();
+    await t.pumpWidget(ChangeNotifierProvider.value(value: app, child: StreamPlayerApp(key: UniqueKey())));
+    await waitText(t, 'Set up from your phone');
+    await wait(t, 1);
+    final code = texts(t).firstWhere((s) => RegExp(r'^\d{4}$').hasMatch(s));
+    Future<void> pair(String c) =>
+        api('POST', '/pair', base: 'http://127.0.0.1:47800', body: {'code': c, 'url': serverUrl, 'token': token});
+    await expectLater(pair('0000'), throwsA(predicate((e) => '$e'.contains('Wrong code'))));
+    expect(app.tracker, isNull);
+    await pair(code);
+    await waitFor(t, () => app.manifests.length == 1, 'its addons from the server');
+    expect(app.trackerUrl, serverUrl);
     await stopApp(t);
   });
 }
