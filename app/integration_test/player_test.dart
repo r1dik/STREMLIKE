@@ -21,11 +21,15 @@ void main() async {
     await playing(t, 'tt9001:1:1');
     final p = player(t);
     await shot('player');
+    if (!const bool.fromEnvironment('OLD')) {
     // J in the first seconds goes to the start, not the end.
     await key(t, LogicalKeyboardKey.keyJ, then: 1);
     expect(pos(t), lessThan(5), reason: 'J near the start');
     await key(t, LogicalKeyboardKey.arrowLeft, times: 3, then: 1);
     expect(pos(t), lessThan(6), reason: 'left near the start');
+    } else {
+      await seekTo(t, 12);
+    }
     final a = pos(t);
     await key(t, LogicalKeyboardKey.keyL, then: 0.8);
     expect(pos(t), inInclusiveRange(a + 9, a + 14));

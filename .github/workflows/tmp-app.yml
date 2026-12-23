@@ -32,9 +32,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [player, tv, pages]
-        code: [new]
-        hw: [true]
+        include:
+          - {part: player, code: new, hw: true, only: ""}
+          - {part: player, code: new, hw: true, only: "keyboard|mouse"}
+          - {part: player, code: old, hw: true, only: "keyboard|mouse"}
+          - {part: tv, code: new, hw: true, only: ""}
+          - {part: pages, code: new, hw: true, only: ""}
     defaults:
       run:
         working-directory: app
@@ -66,16 +69,25 @@ jobs:
           REPORTS_DIR: ./reports
           PYTHONUTF8: "1"
         run: |
+          $k = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps'
+          New-Item $k -Force | Out-Null
+          New-ItemProperty $k -Name DumpFolder -Value 'C:\dumps' -PropertyType ExpandString -Force | Out-Null
+          New-ItemProperty $k -Name DumpType -Value 2 -PropertyType DWord -Force | Out-Null
           pip install -q -r ../tracker/requirements.txt
           Start-Process python -ArgumentList "-m","uvicorn","app.main:app","--port","8099" -WorkingDirectory ../tracker -RedirectStandardError ../server.log -RedirectStandardOutput ../server.out
           Start-Process python -ArgumentList "../tmp_ci/fake_addon.py","7001" -RedirectStandardError ../addon.log
           Start-Sleep 5
           curl.exe -s http://127.0.0.1:8099/health
           curl.exe -s http://127.0.0.1:7001/manifest.json
-          flutter test integration_test/${{ matrix.part }}_test.dart -d windows "--dart-define=SHOTS=${{ github.workspace }}/shots" --dart-define=HW=${{ matrix.hw }} --reporter expanded
+          flutter test integration_test/${{ matrix.part }}_test.dart -d windows "--dart-define=SHOTS=${{ github.workspace }}/shots" --dart-define=HW=${{ matrix.hw }} --dart-define=OLD=${{ matrix.code == 'old' }} ${{ matrix.only && format('--name "{0}"', matrix.only) || '' }} --reporter expanded
       - if: always()
         run: |
           Get-Content ../server.log -Tail 40
+          Get-ChildItem C:\dumps -ErrorAction SilentlyContinue | ForEach-Object {
+            $_.FullName
+            $cdb = "C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe"
+            if (Test-Path $cdb) { & $cdb -z $_.FullName -c ".ecxr; kb 40; lm; q" | Select-Object -Last 260 } else { "no cdb" }
+          }
           Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='Application Error','Windows Error Reporting'} -MaxEvents 6 -ErrorAction SilentlyContinue | ForEach-Object { $_.Message }
           Get-ChildItem "$env:APPDATA/StreamPlayer/logs" -ErrorAction SilentlyContinue | Select-Object -Last 1 | Get-Content -Tail 60
 
