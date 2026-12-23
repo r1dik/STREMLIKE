@@ -39,6 +39,7 @@ Future<void> setUpAll_() async {
   SharedPreferences.setMockInitialValues({});
   MediaKit.ensureInitialized();
   await Device.init();
+  AppLog.openFile(Device.supportDir);
   await Desktop.instance.init(const []);
   await api('PUT', '/settings/app', body: {
     'data': {'addonUrls': jsonEncode(['$addonUrl/manifest.json'])}
@@ -92,6 +93,7 @@ Future<void> startApp(WidgetTester t,
     'autoCheckUpdates': false,
     'tabIndex': 0,
     'upscaleWhen': 'off',
+    if (!const bool.fromEnvironment('HW', defaultValue: true)) 'hardwareDecoding': false,
     ...device,
   });
   app = AppState();
