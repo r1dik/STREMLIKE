@@ -81,7 +81,10 @@ void main() {
         ),
       ),
     ));
-    await run(tester);
+    for (var i = 0; i < 20 && tv.loaded.isEmpty; i++) {
+      await run(tester, seconds: 1);
+    }
+    await run(tester, seconds: 2);
     return app;
   }
 
