@@ -51,7 +51,13 @@ jobs:
         with:
           channel: stable
           cache: true
-      - name: Start the server and the pretend addon
+      - name: Windows project
+        run: |
+          flutter create --platforms=windows --project-name stream_player --org com.stremlike . | Out-Null
+          Remove-Item -Recurse -Force test -ErrorAction SilentlyContinue
+          flutter pub get | Out-Null
+          flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Test
         env:
           API_TOKEN: test-token-0123456789abcdef
           DATABASE_URL: sqlite:///./it.db
@@ -62,17 +68,10 @@ jobs:
           pip install -q -r ../tracker/requirements.txt
           Start-Process python -ArgumentList "-m","uvicorn","app.main:app","--port","8099" -WorkingDirectory ../tracker -RedirectStandardError ../server.log -RedirectStandardOutput ../server.out
           Start-Process python -ArgumentList "../tmp_ci/fake_addon.py","7001" -RedirectStandardError ../addon.log
-          Start-Sleep 6
+          Start-Sleep 5
           curl.exe -s http://127.0.0.1:8099/health
           curl.exe -s http://127.0.0.1:7001/manifest.json
-      - name: Windows project
-        run: |
-          flutter create --platforms=windows --project-name stream_player --org com.stremlike . | Out-Null
-          Remove-Item -Recurse -Force test -ErrorAction SilentlyContinue
-          flutter pub get | Out-Null
-          flutter analyze --no-fatal-infos --no-fatal-warnings
-      - name: Test
-        run: flutter test integration_test/${{ matrix.part }}_test.dart -d windows --dart-define=SHOTS=${{ github.workspace }}/shots --reporter expanded
+          flutter test integration_test/${{ matrix.part }}_test.dart -d windows "--dart-define=SHOTS=${{ github.workspace }}/shots" --reporter expanded
       - if: always()
         run: Get-Content ../server.log -Tail 60
       - uses: actions/upload-artifact@v4
