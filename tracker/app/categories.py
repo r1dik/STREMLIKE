@@ -22,7 +22,8 @@ from . import brain, browse
 
 KINDS = ("movies", "shows", "anime")
 PER_KIND = 60  # titles per section, plus the newest ones
-MIN_TAG_RANK = 40  # AniList: how much a tag has to apply (percent)
+MIN_TAG_RANK = 60  # AniList: how much a tag has to apply (percent)
+STRONG_TAG_RANK = 75  # what the show is really about: these come first
 WORDS_TTL = 24 * 3600
 RESULT_TTL = 3600
 
@@ -482,7 +483,16 @@ async def _anime(cat: Category) -> list[dict] | None:
         for m in (data.get("Page") or {}).get("media") or []:
             if isinstance(m, dict) and m.get("id") and m.get("status") != "NOT_YET_RELEASED" and fits(m, cat.terms):
                 (newest if "START_DATE_DESC" in v["sort"] else best).setdefault(m["id"], m)
-    top = sorted(best.values(), key=lambda m: -(m.get("popularity") or 0))[:PER_KIND]
+    # Shows that are about it first (Food Wars! before ONE PIECE for cooking),
+    # then ones with some of it; the best known first in each.
+    wanted = set(by_tag or [])
+
+    def strong(m: dict) -> bool:
+        return not wanted or any(
+            t.get("name") in wanted and (t.get("rank") or 0) >= STRONG_TAG_RANK
+            for t in m.get("tags") or [] if isinstance(t, dict))
+
+    top = sorted(best.values(), key=lambda m: (not strong(m), -(m.get("popularity") or 0)))[:PER_KIND]
     have = {m["id"] for m in top}
     items = await browse._anime_items(top + [m for i, m in newest.items() if i not in have][:20])
     return one_per_show(items)

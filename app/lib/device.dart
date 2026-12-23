@@ -16,7 +16,11 @@ class Device {
   static bool isTv = false;
 
   /// Android phone or tablet (touch).
-  static bool get touch => android && !isTv;
+  static bool get touch => touchForTests ?? (android && !isTv);
+
+  /// Tests on a PC: lay the app out as on a phone.
+  @visibleForTesting
+  static bool? touchForTests;
 
   /// Folder for the app's own files (download list, trailer page...).
   static String supportDir = '';
