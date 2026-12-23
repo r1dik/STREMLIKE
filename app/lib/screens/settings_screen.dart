@@ -410,7 +410,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 Icon(warn ? Icons.warning_amber : Icons.backup_outlined,
                     size: 18, color: warn ? theme.colorScheme.error : theme.colorScheme.primary),
                 const SizedBox(width: 8),
-                Text(text, style: theme.textTheme.bodyMedium),
+                Expanded(child: Text(text, style: theme.textTheme.bodyMedium)),
               ]);
             },
           ),

@@ -2,10 +2,12 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:stream_player/addon_client.dart';
 import 'package:stream_player/desktop.dart';
 import 'package:stream_player/main.dart' show navigatorKey;
 import 'package:stream_player/nav.dart';
 import 'package:stream_player/screens/details_screen.dart';
+import 'package:stream_player/tracker_client.dart';
 
 import 'support.dart';
 
@@ -81,6 +83,7 @@ void main() async {
       expect(((await api('GET', '/library')) as List).length, 1, reason: '${texts(t)}');
       await waitText(t, 'Chapter 1-1');
       await api('POST', '/history', body: {'video_id': 'tt9001:1:1', 'type': 'series'});
+      TrackerClient.forgetRecent();
       app.bumpHistory();
       await waitText(t, 'Continue');
       expect(shows('S1E2') || shows('S01E02') || shows('E2'), isTrue, reason: '${texts(t)}');
@@ -97,6 +100,8 @@ void main() async {
       await startApp(t, phone: phone);
       await waitText(t, 'Test Movie 1');
       Future<void> menu() async {
+        await t.ensureVisible(find.text('Test Movie 1').first);
+        await wait(t, 0.5);
         final at = t.getCenter(find.text('Test Movie 1').first) - const Offset(0, 60);
         if (phone) {
           await t.longPressAt(at);
@@ -114,7 +119,7 @@ void main() async {
       expect(((await api('GET', '/library')) as List).single['meta_id'], 'tt91001');
       await waitFor(t, () => app.libraryIds.contains('tt91001'), 'its badge');
       await menu();
-      expect(shows('Remove from library'), isTrue);
+      expect(shows('Remove from library'), isTrue, reason: texts(t).join(' | '));
       await tapText(t, 'Mark as watched');
       await wait(t, 1);
       expect((await history('tt91001')).length, 1);
@@ -263,14 +268,17 @@ void main() async {
     await tapText(t, 'Stats');
     await wait(t, 2);
     await shot('stats');
-    expect(shows('2') && shows('Test Movie 3'), isTrue, reason: '${texts(t)}');
+    expect(shows('2'), isTrue);
+    await scrollTo(t, 'Most watched');
+    await waitText(t, 'Test Movie 3', max: 10);
     await stopApp(t);
   });
 
   testWidgets('addons that are down: says so, comes back by itself', (t) async {
+    await startApp(t);
+    AddonClient.forgetKept();
     await api('GET', '/_set/down/true', base: addonUrl);
     addTearDown(() => api('GET', '/_set/down/false', base: addonUrl));
-    await startApp(t);
     openDetails(navigatorKey.currentContext!, 'series', 'tt9001');
     await wait(t, 8);
     await shot('addon-down');

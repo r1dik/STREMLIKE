@@ -58,7 +58,7 @@ Future<dynamic> api(String method, String path, {Object? body, int? as, String b
     final res = await r.close();
     final text = await utf8.decodeStream(res);
     if (res.statusCode >= 400) throw Exception('$method $path: ${res.statusCode} $text');
-    return text.isEmpty ? null : jsonDecode(text);
+    return text.isEmpty || text == 'ok' ? null : jsonDecode(text);
   } finally {
     c.close(force: true);
   }
@@ -187,7 +187,7 @@ Future<void> key(WidgetTester t, LogicalKeyboardKey k, {int times = 1, double th
 String focusedText(WidgetTester t) {
   final f = FocusManager.instance.primaryFocus;
   final c = f?.context;
-  if (c == null) return '(nothing)';
+  if (c == null || f is FocusScopeNode) return '(nothing)';
   final out = <String>[];
   void visit(Element e) {
     final w = e.widget;

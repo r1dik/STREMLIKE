@@ -1146,8 +1146,9 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     // Leave media_kit's fullscreen page first if we're on it.
     final self = ModalRoute.of(context);
     if (self != null) Navigator.of(context).popUntil((r) => r == self);
+    if (!mounted) return;
+    setState(() => _mini = true); // the full-size buttons don't fit the small window
     await Desktop.instance.enterMini();
-    if (mounted) setState(() => _mini = true);
   }
 
   Future<void> _exitMini() async {
@@ -1447,6 +1448,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   }
 
   void _onTick() {
+    if (!mounted) return; // an answer that came after the player closed
     final s = _skips;
     String? label;
     double? skipTo;
