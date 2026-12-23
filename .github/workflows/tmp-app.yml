@@ -33,8 +33,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {part: player, code: new, hw: true, only: "extras", times: 1}
-          - {part: pages, code: new, hw: true, only: "phone", times: 1}
+          - {part: player, code: new, hw: true, only: "", times: 1}
+          - {part: player, code: new, hw: true, only: "[bm][eo][su][ts]", times: 6}
+          - {part: tv, code: new, hw: true, only: "", times: 1}
+          - {part: pages, code: new, hw: true, only: "", times: 1}
     defaults:
       run:
         working-directory: app
@@ -68,8 +70,8 @@ jobs:
           flutter build windows --debug | Select-Object -Last 3
           Invoke-WebRequest "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/$env:MPV_TAG/$env:MPV_ASSET" -OutFile ../mpv-full.7z
           if ((Get-FileHash ../mpv-full.7z -Algorithm SHA256).Hash.ToLower() -ne $env:MPV_SHA256) { throw "wrong SHA-256" }
-          7z x ../mpv-full.7z -o../mpv-full -y | Out-Null
-          $dll = Get-ChildItem ../mpv-full -Recurse -Filter libmpv-2.dll | Select-Object -First 1
+          7z x ../mpv-full.7z "-ompv-full" -y | Out-Null
+          $dll = Get-ChildItem mpv-full -Recurse -Filter libmpv-2.dll | Select-Object -First 1
           Get-ChildItem build -Recurse -Filter libmpv-2.dll | ForEach-Object { $_.FullName; Copy-Item $dll.FullName $_.FullName -Force }
       - name: Test
         env:
