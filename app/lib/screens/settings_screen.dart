@@ -623,7 +623,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         SwitchListTile(
           title: const Text('Even out loud scenes'),
-          subtitle: Text(Platform.isAndroid
+          subtitle: Text(Device.android
               ? 'Turns down sudden loud moments in Dolby Digital sound (other sound stays as it is on this device)'
               : 'Turns down sudden loud moments and lifts quiet dialogue'),
           value: state.normalizeAudio,
