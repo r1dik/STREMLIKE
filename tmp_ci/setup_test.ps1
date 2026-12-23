@@ -23,6 +23,7 @@ $env:PATH = "$bin;$env:PATH"; $env:FAKE_LOG = "$bin\log.txt"; $env:FAKE_PORT = "
 $dir = "$env:RUNNER_TEMP\server"; Copy-Item "$root\tracker" $dir -Recurse
 $env:FAKE_APP = $dir; $env:API_TOKEN = "test-token-0123456789abcdef"; $env:DATABASE_URL = "sqlite:///./x.db"
 function Check($what, $ok) { if ($ok) { "PASS $what" } else { "FAIL $what"; $script:bad = 1 } }
+$ErrorActionPreference = "Continue"
 foreach ($f in Get-ChildItem $root -Recurse -Filter *.ps1 | Where-Object { $_.FullName -notmatch "tmp_ci|windows\\flutter" }) {
   $e = $null; [void][Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$e)
   Check "parses: $($f.Directory.Name)\$($f.Name)" ($e.Count -eq 0)
