@@ -145,9 +145,8 @@ jobs:
           gh release download latest -R ${{ github.repository }} -p '*.apk' -p '*Windows*.zip'
           ls -la
           mkdir a w; unzip -q *.apk -d a; unzip -q *Windows*.zip -d w
-          for f in $(find a w -name 'libmpv*'); do
-            echo "$f $(stat -c %s $f)"
-            for x in dynaudnorm truehd hdmv_pgs_subtitle dvdsub libass eac3 dca; do printf '  %s %s\n' $x "$(strings -a $f | grep -c $x)"; done
+          for f in a/lib/arm64-v8a/libmpv.so a/lib/armeabi-v7a/libmpv.so; do
+            echo "== $f"
+            strings -a $f | grep -xE 'dynaudnorm|loudnorm|speechnorm|acompressor|compand|mcompand|agate|alimiter|volume|aresample|aformat|pan|anull|atempo|equalizer|bass|superequalizer|firequalizer|afade|replaygain|volumedetect|abuffer|abuffersink|scaletempo2?|rubberband|drc|format|lavcac3enc|lavfi|ac3drc|ad-lavc-ac3drc|drc_scale|target_level' | sort | uniq -c
+            strings -a $f | grep -E -- '--enable-|--disable-' | tr ' ' '\n' | grep -E 'filter|gpl|everything|decoders' | head -60
           done
-          find w -path '*shaders*' | wc -l
-          find w -maxdepth 2 -name '*.txt' -exec cat {} +
