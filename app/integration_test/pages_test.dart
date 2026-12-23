@@ -100,13 +100,15 @@ void main() async {
     testWidgets('$kind: poster menu: library, watched, not interested and undo', (t) async {
       await startApp(t, phone: phone);
       await waitText(t, 'Test Movie 1');
+      var pressed = false;
       Future<void> menu() async {
         await t.ensureVisible(find.text('Test Movie 1').first);
         await wait(t, 0.5);
         final at = t.getCenter(find.text('Test Movie 1').first) - const Offset(0, 60);
         for (var i = 1; i < 5 && !shows('View details'); i++) {
           debugPrint('MENU try $i at $at, over ${t.hitTestOnBinding(at).path.take(3).map((e) => e.target.runtimeType)}');
-          if (phone) {
+          if (phone && i == 1 && !pressed) {
+            pressed = true; // once: this test tool loses the end of a press that opened a menu (unit_test/poster_menu_test.dart)
             Set<int> cards() => find.byType(PosterCard).evaluate().map((e) => identityHashCode((e as StatefulElement).state)).toSet();
             final before = cards();
             final g = await t.startGesture(at);

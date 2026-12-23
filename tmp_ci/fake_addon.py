@@ -57,7 +57,7 @@ def meta(mid):
 
 
 def good(name, path="/v/show.mkv", q="1080p", **kw):
-    return {"name": f"Test {q}", "title": f"{name}.{q}.WEB-DL.x264-TESTGRP.mkv\n⚡ cached\n🇯🇵 🇺🇸", "url": f"{BASE}{path}",
+    return {"name": f"Test {q}", "title": f"{name}.{q}.WEB-DL.x264-TESTGRP.mkv\n⚡ cached\n🇯🇵 🇺🇸", "url": f"{BASE}{path}?q={q}",
             "behaviorHints": {"filename": f"{name}.{q}.WEB-DL.x264-TESTGRP.mkv", "bingeGroup": f"test|{q}|TESTGRP"}, **kw}
 
 

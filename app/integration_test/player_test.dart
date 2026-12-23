@@ -354,10 +354,15 @@ void main() async {
     await g.moveTo(Offset(size.width / 2, size.height - 56 - 18));
     await wait(t, 3);
     await shot('seek-preview');
-    expect(find.descendant(of: find.byType(SeekPreview), matching: find.byType(Video)), findsOneWidget);
+    expect(find.descendant(of: find.byType(SeekPreview), matching: find.byType(Texture)), findsOneWidget);
     expect(find.descendant(of: find.byType(SeekPreview), matching: find.textContaining('00:3')), findsOneWidget);
     await g.moveTo(Offset(size.width / 2, 200));
     await wait(t, 0.5);
+    // The player's own look can still change after a preview.
+    t.state<VideoState>(find.byType(Video)).update(
+        subtitleViewConfiguration: const SubtitleViewConfiguration(padding: EdgeInsets.all(99)));
+    await wait(t, 0.3);
+    expect(t.takeException(), isNull);
     await key(t, LogicalKeyboardKey.keyI, then: 1);
     await tapText(t, 'Garbled picture: skip this release');
     await wait(t, 3);
