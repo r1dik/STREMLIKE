@@ -275,6 +275,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     RemoteTarget.current = this;
     // You started this one yourself: the "still watching" count starts over.
     if (!a.autoPlayed) _untouchedRun = 0;
+    if (Device.isTv) _overlay.addListener(_tvFocus);
     HardwareKeyboard.instance.addHandler(_onAnyKey);
     GestureBinding.instance.pointerRouter.addGlobalRoute(_onAnyPointer);
     _upscaleOn = _upscaleByDefault;
@@ -814,6 +815,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
               ],
               FilledButton(
                 autofocus: true,
+                focusNode: Device.isTv ? _cardFocus : null,
                 onPressed: _cancelWait,
                 child: const Text('Cancel'),
               ),
@@ -1534,7 +1536,14 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     _onTick();
   }
 
-  Future<void> _saveProgress() async {
+  Future<void> _saves = Future.value();
+
+  /// One save at a time: pausing at the end and finishing come together, and
+  /// both would count as watched. [finished]: you moved on from the credits.
+  Future<void> _saveProgress({bool finished = false}) =>
+      _saves = _saves.then((_) => _saveNow(finished: finished));
+
+  Future<void> _saveNow({bool finished = false}) async {
     // Guest pass from someone else's server: nothing is saved.
     if (a.party?.guest == true) return;
     final t = app.tracker;
@@ -1548,7 +1557,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
         metaId: ids.metaId,
         season: ids.season,
         episode: ids.episode,
-        position: _pos,
+        position: finished ? _dur : _pos,
         duration: _dur,
         title: a.meta?.name ?? a.showName,
         poster: a.meta?.poster ?? a.poster,
@@ -1557,9 +1566,16 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
         _aniSynced = true;
         final msgs = await reportWatched(app,
             metaId: ids.metaId, type: a.type, season: ids.season, episode: ids.episode);
-        if (msgs.isNotEmpty) _showToast(msgs.join('  ·  '));
+        if (msgs.isNotEmpty && mounted) _showToast(msgs.join('  ·  '));
       }
     } catch (_) {}
+  }
+
+  /// In the credits, or past them.
+  bool get _pastCredits {
+    final outro = _skips?.use('outro');
+    return _dur > 0 &&
+        (outro != null && !outro.guess ? _pos >= outro.start : _pos > _dur - 40 && _dur > 300);
   }
 
   void _onCompleted() {
@@ -1666,6 +1682,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
             const SizedBox(width: 8),
             FilledButton(
               autofocus: true,
+              focusNode: Device.isTv ? _cardFocus : null,
               onPressed: _keepWatching,
               child: const Text('Keep watching'),
             ),
@@ -1847,6 +1864,18 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   }
 
   Widget _catchUpCard(int count) {
+    final card = _catchUpBox(count);
+    if (!Device.isTv) return card;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _dismissCatchUp();
+      },
+      child: card,
+    );
+  }
+
+  Widget _catchUpBox(int count) {
     final first = _catchUp.firstOrNull;
     return Card(
       color: Colors.black.withValues(alpha: 0.85),
@@ -1861,9 +1890,13 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
                   : '$count earlier episodes aren\'t marked as watched.',
               style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
             ),
+            if (Device.isTv)
+              const Text('Press ▲ to answer, or Back to close this.',
+                  style: TextStyle(color: Colors.white70, fontSize: 12)),
             const SizedBox(height: 8),
             Wrap(spacing: 8, runSpacing: 4, children: [
               FilledButton(
+                focusNode: Device.isTv ? _catchUpFocus : null,
                 style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black),
                 onPressed: _markCatchUp,
                 child: const Text('Mark them watched'),
@@ -1897,7 +1930,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   void _startCountdown() {
     _countdown = 5;
     _countdownTimer?.cancel();
-    _catchUpTimer?.cancel();
+    _dismissCatchUp(); // one question at a time
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (t) {
       if (!mounted) return t.cancel();
       if (!player.state.playing) return; // paused: wait
@@ -2113,7 +2146,8 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     _goingNext = true;
     final isNext = next.id == _nextVideo?.id;
     _showToast(isNext ? 'Finding next episode...' : 'Finding episode ${next.episode ?? ''}...');
-    await _saveProgress();
+    // Moving on from the credits: this one is finished, however long they are.
+    await _saveProgress(finished: isNext && _pastCredits);
 
     _stopCountdown();
     // Same ranking as the Streams page: your audio language first, then the
@@ -2481,7 +2515,8 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       _partySetPlaying(false);
       _setPartyUi();
     } catch (e) {
-      _showToast('Couldn\'t bring the others along: $e');
+      if (mounted) _showToast('Couldn\'t bring the others along: ${'$e'.replaceFirst('Exception: ', '')}');
+      await Future<void>.delayed(const Duration(seconds: 5)); // then it's tried again
     }
   }
 
@@ -2629,7 +2664,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       );
 
   void _seekTo(double seconds) =>
-      player.seek(Duration(milliseconds: (seconds * 1000).round()));
+      player.seek(Duration(milliseconds: seconds <= 0 ? 0 : (seconds * 1000).round()));
 
   // ---------------- dialogs ----------------
 
@@ -2818,6 +2853,43 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     }
   }
 
+  // ---------------- remote focus on the cards (TV) ----------------
+
+  final _tvKey = GlobalKey<TvPlayerControlsState>();
+  final _cardFocus = FocusNode(debugLabel: 'card');
+  final _catchUpFocus = FocusNode(debugLabel: 'catch-up');
+  String? _tvCard;
+  bool _tvCatchUp = false;
+
+  /// A card with buttons gets the remote when it shows, and the player gets
+  /// it back when the card goes.
+  void _tvFocus() {
+    final o = _overlay.value;
+    final card = o.failure != null
+        ? 'failure'
+        : o.wait != null
+            ? 'wait'
+            : o.sleeping
+                ? 'sleep'
+                : o.stillWatching
+                    ? 'still'
+                    : null;
+    final catchUp = o.catchUp != null;
+    if (card == _tvCard && catchUp == _tvCatchUp) return;
+    final gone = (card == null && _tvCard != null) || (!catchUp && _tvCatchUp);
+    final shown = card != null && card != _tvCard;
+    _tvCard = card;
+    _tvCatchUp = catchUp;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+      if (shown) {
+        _cardFocus.requestFocus();
+      } else if (gone && _tvCard == null) {
+        _tvKey.currentState?.takeFocus();
+      }
+    });
+  }
+
   // ---------------- UI ----------------
 
   Widget _floatingButtons() {
@@ -2863,6 +2935,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
                       ),
                       const SizedBox(width: 8),
                       FilledButton.icon(
+                        focusNode: Device.isTv ? _cardFocus : null,
                         onPressed: _chooseStream,
                         icon: const Icon(Icons.list),
                         label: const Text('Choose a stream'),
@@ -2885,6 +2958,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
                         style: TextStyle(color: Colors.white, fontSize: 16)),
                     const SizedBox(height: 16),
                     FilledButton(
+                      focusNode: Device.isTv ? _cardFocus : null,
                       onPressed: () {
                         _sleeping = false;
                         _restoreVolume();
@@ -2989,7 +3063,15 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
 
   /// Fire TV / Android TV remote.
   Widget _tvControls(BuildContext ctx) => TvPlayerControls(
+        key: _tvKey,
         player: player,
+        onUp: () {
+          if (_overlay.value.catchUp == null) return false;
+          _catchUpTimer?.cancel(); // answering: don't take it away
+          _catchUpFocus.requestFocus();
+          return true;
+        },
+        cardFocused: () => _cardFocus.hasFocus || _catchUpFocus.hasFocus,
         title: _title,
         onSelect: () {
           final o = _overlay.value;
@@ -3199,7 +3281,12 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   /// follow the window: F toggles full screen like a double click, F11
   /// toggles cinema mode, and Esc leaves either.
   Map<ShortcutActivator, VoidCallback> _desktopKeys() {
-    void seekBy(int seconds) => player.seek(player.state.position + Duration(seconds: seconds));
+    void seekBy(int seconds) {
+      // Below zero the video engine counts from the end.
+      final to = player.state.position + Duration(seconds: seconds);
+      player.seek(to < Duration.zero ? Duration.zero : to);
+    }
+
     void volumeBy(double d) => player.setVolume((player.state.volume + d).clamp(0.0, 100.0));
     return {
       const SingleActivator(LogicalKeyboardKey.mediaPlay): () => player.play(),
@@ -3459,6 +3546,8 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       s.cancel();
     }
     _overlay.dispose();
+    _cardFocus.dispose();
+    _catchUpFocus.dispose();
     AppLog.add('Player: closing');
     player.dispose();
     super.dispose();

@@ -814,8 +814,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Notify me about new episodes'),
-          subtitle: const Text(
-              'Windows notification when a show in your library or that you\'re watching gets a new episode (while the app is open)'),
+          subtitle: Text('When a show in your library or that you\'re watching gets a new episode '
+              '(${Desktop.supported ? 'while the app is open or in the tray' : 'even with the app closed'})'),
           value: state.notifyNewEpisodes,
           onChanged: app.setNotifyNewEpisodes,
         ),

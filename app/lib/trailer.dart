@@ -7,10 +7,10 @@ import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart' as wf;
 import 'package:webview_flutter_android/webview_flutter_android.dart' as wfa;
 import 'package:webview_windows/webview_windows.dart';
-import 'package:window_manager/window_manager.dart';
 
 import 'anilist.dart' show AniList;
 import 'app_log.dart';
+import 'desktop.dart';
 
 /// A trailer player that's ready to show.
 abstract class TrailerHandle {
@@ -266,9 +266,8 @@ class _TrailerDialogState extends State<_TrailerDialog> {
       });
       // YouTube's fullscreen button makes the whole window fullscreen.
       _fs = c.fullscreenChanges?.listen((full) {
-        try {
-          windowManager.setFullScreen(full);
-        } catch (_) {}
+        // Through Desktop, so cinema mode (F11) stays on after the trailer.
+        full ? Desktop.instance.enterVideoFullScreen() : Desktop.instance.exitVideoFullScreen();
       });
       _timeout = Timer(const Duration(seconds: 12), () {
         if (mounted && !_playing) setState(() => _problem = true);
@@ -283,11 +282,7 @@ class _TrailerDialogState extends State<_TrailerDialog> {
     _msgs?.cancel();
     _fs?.cancel();
     _c?.dispose();
-    if (Platform.isWindows) {
-      try {
-        windowManager.setFullScreen(false);
-      } catch (_) {}
-    }
+    Desktop.instance.exitVideoFullScreen();
     super.dispose();
   }
 

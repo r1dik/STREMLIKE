@@ -20,7 +20,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
   int _tab = 0; // 0 = anime simulcasts, 1 = my shows, 2 = past seasons
   bool _popularOnly = true;
   bool _myAniList = false;
-  Future<Set<int>>? _aniIds;
+  Future<Set<int>>? _aniIds, _mineShown;
+  String? _aniFor;
   Future<List<Airing>>? _future;
   String? _futureKey;
   final Map<String, Future<List<Airing>>> _mineCache = {};
@@ -28,6 +29,18 @@ class _CalendarScreenState extends State<CalendarScreen> {
   static const _minPopularity = 4000;
   static const _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   static const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  /// Your AniList shows: asked once per login, and again after a failure.
+  Future<Set<int>> _myIds(AppState app) {
+    if (_aniIds == null || _aniFor != app.anilistToken) {
+      _aniFor = app.anilistToken;
+      final f = _aniIds = _loadAniIds(app);
+      f.then((_) {}, onError: (_) {
+        if (identical(_aniIds, f)) _aniIds = null;
+      });
+    }
+    return _aniIds!;
+  }
 
   Future<Set<int>> _loadAniIds(AppState app) async {
     final ani = AniList(app.anilistToken);
@@ -38,10 +51,14 @@ class _CalendarScreenState extends State<CalendarScreen> {
   Future<List<Airing>> _load(AppState app, {bool refresh = false}) {
     if (_tab == 2) return Future.value(const <Airing>[]);
     if (_tab == 0) return AniListSchedule.week(_week, refresh: refresh);
-    final key = '${_week.millisecondsSinceEpoch}';
+    final key = _mineKey(app);
     if (refresh) _mineCache.remove(key);
     return _mineCache.putIfAbsent(key, () => myShowsWeek(app, _week));
   }
+
+  /// My shows belong to the profile watching and what's in its library.
+  String _mineKey(AppState app) =>
+      '${app.profileId}|${(app.libraryIds.toList()..sort()).join(',')}|${_week.millisecondsSinceEpoch}';
 
   void _move(int weeks) => setState(() {
         _week = DateTime(_week.year, _week.month, _week.day + 7 * weeks);
@@ -51,7 +68,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
     final theme = Theme.of(context);
-    final key = '$_tab|${_week.millisecondsSinceEpoch}';
+    final key = _tab == 1 ? '1|${_mineKey(app)}' : '$_tab|${_week.millisecondsSinceEpoch}';
     if (_futureKey != key) {
       _futureKey = key;
       _future = _load(app);
@@ -96,7 +113,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                   selected: _myAniList,
                   onSelected: (v) => setState(() {
                     _myAniList = v;
-                    _aniIds ??= _loadAniIds(app);
+                    _mineShown = _myIds(app);
                   }),
                 ),
               if (_tab == 0 && !_myAniList)
@@ -108,7 +125,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
               if (_tab != 2)
                 IconButton(
                   tooltip: 'Refresh',
-                  onPressed: () => setState(() => _future = _load(app, refresh: true)),
+                  onPressed: () => setState(() {
+                    _future = _load(app, refresh: true);
+                    if (_myAniList) _mineShown = _myIds(app);
+                  }),
                   icon: const Icon(Icons.refresh),
                 ),
             ],
@@ -117,7 +137,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
         if (_tab == 2)
           Expanded(
             child: SeasonBrowser(
-              myAniList: app.anilistToken.isEmpty ? null : () => _aniIds ??= _loadAniIds(app),
+              myAniList: app.anilistToken.isEmpty ? null : () => _myIds(app),
             ),
           ),
         if (_tab == 0)
@@ -143,7 +163,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
               var items = snap.data ?? const <Airing>[];
               if (_tab == 0 && _myAniList) {
                 return FutureBuilder<Set<int>>(
-                  future: _aniIds,
+                  future: _mineShown,
                   builder: (context, ids) {
                     if (!ids.hasData) {
                       return ids.hasError

@@ -29,19 +29,27 @@ class TvPlayerControls extends StatefulWidget {
   /// (Skip intro, Next episode) took it.
   final bool Function() onSelect;
 
+  /// Up pressed with the menu hidden: true if a card on screen took it.
+  final bool Function()? onUp;
+
+  /// The remote is on a card over the video.
+  final bool Function()? cardFocused;
+
   const TvPlayerControls({
     super.key,
     required this.player,
     required this.title,
     required this.actions,
     required this.onSelect,
+    this.onUp,
+    this.cardFocused,
   });
 
   @override
-  State<TvPlayerControls> createState() => _TvPlayerControlsState();
+  State<TvPlayerControls> createState() => TvPlayerControlsState();
 }
 
-class _TvPlayerControlsState extends State<TvPlayerControls> {
+class TvPlayerControlsState extends State<TvPlayerControls> {
   final _root = FocusNode(debugLabel: 'tv-player');
   final _bar = FocusNode(debugLabel: 'tv-seekbar');
   final List<FocusNode> _buttons = [FocusNode(debugLabel: 'tv-btn-0')];
@@ -97,7 +105,12 @@ class _TvPlayerControlsState extends State<TvPlayerControls> {
 
   void _close() {
     setState(() => _visible = false);
-    if (_onTop) _root.requestFocus();
+    if (_onTop && !(widget.cardFocused?.call() ?? false)) _root.requestFocus();
+  }
+
+  /// A card over the video is gone: the remote works the player again.
+  void takeFocus() {
+    if (!_visible && _onTop) _root.requestFocus();
   }
 
   void _seekBy(int seconds) {
@@ -162,6 +175,7 @@ class _TvPlayerControlsState extends State<TvPlayerControls> {
       _seekBy(k == LogicalKeyboardKey.arrowLeft ? -10 : 10);
       return KeyEventResult.handled;
     }
+    if (k == LogicalKeyboardKey.arrowUp && (widget.onUp?.call() ?? false)) return KeyEventResult.handled;
     if (k == LogicalKeyboardKey.arrowUp || k == LogicalKeyboardKey.arrowDown ||
         k == LogicalKeyboardKey.contextMenu) {
       _show(focusMenu: true);

@@ -128,7 +128,7 @@ class _SeasonBrowserState extends State<SeasonBrowser> {
               selected: _mine,
               onSelected: (v) => setState(() {
                 _mine = v;
-                _myIds ??= widget.myAniList!();
+                _myIds = widget.myAniList!();
               }),
             ),
         ]),
@@ -149,6 +149,9 @@ class _SeasonBrowserState extends State<SeasonBrowser> {
               builder: (context, mine) {
                 var items = snap.data ?? const <SeasonAnime>[];
                 if (_mine) {
+                  if (mine.hasError) {
+                    return Center(child: Text('${mine.error}'.replaceFirst('Exception: ', '')));
+                  }
                   if (!mine.hasData) return const Center(child: CircularProgressIndicator());
                   items = items.where((a) => mine.data!.contains(a.anilistId)).toList();
                 }

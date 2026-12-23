@@ -1422,6 +1422,7 @@ class AppState extends ChangeNotifier {
     watchedTitles = {};
     lastWatched = {};
     lists = const [];
+    super.notifyListeners(); // the last profile's rows go right away
     await pullSettings(forSwitch: true);
     bumpHistory();
     // Rows load again (kids profiles see fewer titles).
