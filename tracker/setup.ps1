@@ -186,7 +186,7 @@ Say "API token (already copied to your clipboard):"
 Say "  $token" "Green"
 Say ""
 Say "It's also saved in the .env file in this folder."
-if ((Select-String -Path $envPath -Pattern '^GITHUB_TOKEN=.+' -Quiet) -and $lan) {
+if ($lan) {
     Say ""
     Say "Install the app on a phone or Fire TV (type this in the browser / Downloader):"
     Say "  http://$($lan | Select-Object -First 1):$port/app.apk" "Green"

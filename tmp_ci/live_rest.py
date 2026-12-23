@@ -2,6 +2,8 @@
 import asyncio, sys
 sys.path.insert(0, "tracker")
 from app import ratings, seasons
+from app.main import setup_database
+setup_database()
 async def main():
     for i in ["anilist:154587", "mal:52991", "kitsu:46474"]:
         r = await seasons.sequels(i); print("PASS" if r else "FAIL", "sequel", i, r); await asyncio.sleep(4)
