@@ -1,5 +1,6 @@
 """BRANCH ONLY: next seasons and AniList scores, asked slowly."""
-import asyncio, sys
+import asyncio, os, sys
+os.environ["API_TOKEN"] = "test-token-0123456789abcdef"
 sys.path.insert(0, "tracker")
 from app import ratings, seasons
 from app.main import setup_database
