@@ -33,8 +33,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {part: player, code: new, hw: true, only: "extras", times: 1}
-          - {part: pages, code: new, hw: true, only: "whole season", times: 1}
+          - {part: tv, code: new, hw: true, only: "all by remote", times: 1}
     defaults:
       run:
         working-directory: app

@@ -177,7 +177,13 @@ Future<void> tapText(WidgetTester t, String text) async {
 /// A key as a keyboard (PC) or a remote (Fire TV) sends it.
 Future<void> key(WidgetTester t, LogicalKeyboardKey k, {int times = 1, double then = 0.3}) async {
   for (var i = 0; i < times; i++) {
-    await t.sendKeyEvent(k, platform: Device.isTv ? 'android' : 'windows');
+    if (k == LogicalKeyboardKey.goBack) {
+      // Android: a Back nobody handled as a key closes the page.
+      final used = await t.sendKeyEvent(k, platform: 'android', physicalKey: PhysicalKeyboardKey.browserBack);
+      if (!used) await t.binding.handlePopRoute();
+    } else {
+      await t.sendKeyEvent(k, platform: Device.isTv ? 'android' : 'windows');
+    }
     await wait(t, 0.08);
   }
   await wait(t, then);
