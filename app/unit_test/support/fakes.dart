@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:local_notifier/local_notifier.dart';
 
 /// Real local web servers standing in for your server and for a video host,
 /// so the app's own code runs end to end.
@@ -15,6 +15,8 @@ void useLocalServers() {
   HttpOverrides.global = null;
   binding.defaultBinaryMessenger
       .setMockMethodCallHandler(const MethodChannel('local_notifier'), (_) async => true);
+  // As the app does on start (Windows).
+  setUpAll(() => localNotifier.setup(appName: 'Stream Player', shortcutPolicy: ShortcutPolicy.requireCreate));
 }
 
 /// Waits (real time) until [ok].

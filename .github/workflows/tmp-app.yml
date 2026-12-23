@@ -11,7 +11,11 @@ concurrency:
 jobs:
   unit:
     if: contains(github.event.head_commit.message, '[unit]')
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
     defaults:
       run:
         working-directory: app
@@ -21,7 +25,8 @@ jobs:
         with:
           channel: stable
           cache: true
-      - run: flutter --version && flutter pub get
+      - run: flutter --version
+      - run: flutter pub get
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter test unit_test
 
@@ -33,7 +38,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {part: pages, code: new, hw: true, only: "phone: poster", times: 1}
+          - {part: tv, code: new, hw: true, only: "all by remote", times: 1}
+          - {part: player, code: new, hw: true, only: "extras", times: 1}
     defaults:
       run:
         working-directory: app

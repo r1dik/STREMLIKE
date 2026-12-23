@@ -58,6 +58,13 @@ void main() {
     await tester.pump();
   }
 
+  /// Up to 20 seconds on the app's clock, until [ok].
+  Future<void> runUntil(WidgetTester tester, bool Function() ok) async {
+    for (var i = 0; i < 20 && !ok(); i++) {
+      await run(tester, seconds: 1);
+    }
+  }
+
   Future<AppState> open(WidgetTester tester, PretendTv tv, {double startAt = 0}) async {
     HttpOverrides.global = null;
     late AppState app;
@@ -70,7 +77,7 @@ void main() {
         ..trackerUrl = server.url
         ..trackerToken = 't';
     });
-    StreamItem s(String n) => StreamItem.fromJson('Addon', {'url': 'http://127.0.0.1:9/$n.mp4', 'name': '1080p $n'});
+    StreamItem s(String n) => StreamItem.fromJson('Addon', {'url': '${server.url}/$n.mp4', 'name': '1080p $n'});
     await tester.pumpWidget(ChangeNotifierProvider.value(
       value: app,
       child: MaterialApp(
@@ -81,9 +88,7 @@ void main() {
         ),
       ),
     ));
-    for (var i = 0; i < 20 && tv.loaded.isEmpty; i++) {
-      await run(tester, seconds: 1);
-    }
+    await runUntil(tester, () => tv.loaded.isNotEmpty);
     await run(tester, seconds: 2);
     return app;
   }
@@ -100,11 +105,12 @@ void main() {
     await open(tester, tv, startAt: 60);
     expect(tv.startedAt, 60);
     tv.now = const CastStatus(playing: true, position: 700, duration: 1400);
-    await run(tester);
+    await runUntil(tester, () => server.saved.isNotEmpty && server.saved.last['position'] == 700);
     expect(server.saved.last['position'], 700);
     tv.now = const CastStatus(playing: true, position: 1390, duration: 1400);
     await run(tester);
     tv.now = const CastStatus(ended: true, position: 0, duration: 1400);
+    await runUntil(tester, () => server.history > 0);
     await run(tester);
     expect(server.history, 1);
     await close(tester);
@@ -114,7 +120,7 @@ void main() {
     final tv = PretendTv();
     await open(tester, tv);
     tv.now = const CastStatus(playing: true, position: 600, duration: 1400);
-    await run(tester);
+    await runUntil(tester, () => server.saved.isNotEmpty);
     tv.now = const CastStatus(ended: true, position: 0, duration: 1400);
     await run(tester, seconds: 5);
     await close(tester);
@@ -129,10 +135,11 @@ void main() {
     expect(tv.loaded, hasLength(1));
     expect(tester.widgetList<Text>(find.byType(Text)).map((t) => t.data), contains('The TV can\'t play this'));
     await tester.tap(find.text('Other stream'));
+    await runUntil(tester, () => tv.loaded.length == 2);
     await run(tester);
     expect(tv.loaded, hasLength(2));
     tv.now = const CastStatus(playing: true, position: 500, duration: 1400);
-    await run(tester, seconds: 4);
+    await runUntil(tester, () => server.saved.isNotEmpty && find.text('08:20').evaluate().isNotEmpty);
     expect(find.text('08:20'), findsOneWidget);
     expect(server.saved.last['position'], 500);
     await close(tester);

@@ -66,7 +66,8 @@ class _SeekPreviewState extends State<SeekPreview> {
       }
     }
     await p.open(Media(url, httpHeaders: widget.headers), play: false);
-    _ready = true;
+    if (!mounted) return;
+    setState(() => _ready = true); // the picture, also when the mouse stays put
     _seekLoop();
   }
 

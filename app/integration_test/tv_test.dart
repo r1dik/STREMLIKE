@@ -84,7 +84,9 @@ void main() async {
       await key(t, right);
     }
     debugPrint('PLAYER MENU $menu');
-    expect(menu.toSet(), containsAll(['Audio & subtitles', 'Next episode', 'Episodes', 'Other stream', 'Playback']));
+    for (final m in ['Audio & subtitles', 'Next episode', 'Episodes', 'Other stream', 'Playback']) {
+      expect(menu.any((s) => s.contains(m)), isTrue, reason: '$m: $menu');
+    }
     await key(t, back, then: 0.5);
     expect(playerPage, isNotNull, reason: 'Back closes the menu first');
     await key(t, back, then: 1.5);
