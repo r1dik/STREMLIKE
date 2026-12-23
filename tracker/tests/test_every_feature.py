@@ -46,6 +46,21 @@ def test_history_newest_first_and_one_entry_can_go():
         assert c.get("/history", headers={**AUTH, "X-Profile": str(profile(c, "Other")[0])}).json() == []
 
 
+def test_history_latest_has_every_title_once():
+    """Badges need titles watched long before the last 500 episodes too."""
+    with TestClient(app) as c:
+        pid, h = profile(c, "Long history")
+        c.post("/history", headers=h, json={"video_id": "tt49", "type": "movie"})
+        with SessionLocal() as db:
+            db.add_all([HistoryItem(user_id=pid, video_id=f"tt48:1:{n}", meta_id="tt48", type="series", season=1, episode=n)
+                        for n in range(1, 601)])
+            db.commit()
+        plain = c.get("/history?limit=500", headers=h).json()
+        assert len(plain) == 500 and all(x["meta_id"] == "tt48" for x in plain)
+        got = c.get("/history?limit=500&latest=true", headers=h).json()
+        assert sorted((x["meta_id"], x["episode"]) for x in got) == [("tt48", 600), ("tt49", None)]
+
+
 def test_continue_watching_keeps_the_latest_episode_per_show():
     with TestClient(app) as c:
         _, h = profile(c, "Resume")

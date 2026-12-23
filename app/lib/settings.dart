@@ -584,6 +584,7 @@ class AppState extends ChangeNotifier {
   Future<void> pushSettings({bool force = false}) async {
     final t = tracker;
     if (t == null) return;
+    final who = profileId;
     final data = await exportSettings();
     final json = jsonEncode(data);
     if (!force && json == _lastPushed) return;
@@ -599,6 +600,7 @@ class AppState extends ChangeNotifier {
         was = snap == null ? const <String, dynamic>{} : SettingsSync.changedSince(snap, data);
       }
       final saved = await t.putSettings('app', data, base: was == null ? null : base, was: was);
+      if (who != profileId) return; // switched profiles meanwhile
       _lastPushed = json;
       if (saved.at != null) await p.setString(_kSyncAt, saved.at!);
       if (saved.current != null) {
@@ -622,8 +624,10 @@ class AppState extends ChangeNotifier {
     final t = tracker;
     if (t == null || (!syncSettings && !forSwitch)) return;
     _pulling = true;
+    final who = profileId;
     try {
       final remote = await t.getSettings('app');
+      if (who != profileId) return; // switched profiles meanwhile
       final p = await SharedPreferences.getInstance();
       final lastAt = p.getString(_kSyncAt) ?? '';
       if (remote == null) {
@@ -653,6 +657,15 @@ class AppState extends ChangeNotifier {
       }
       final r = DateTime.tryParse(remoteAt), l = DateTime.tryParse(lastAt);
       if (r != null && l != null && r.isAfter(l)) {
+        // Something changed here too and isn't sent yet: the server puts
+        // both together (taking its copy as is would undo it here).
+        final snap = SettingsSync.readSnapshot(p.getString(_kSyncData));
+        if (snap != null &&
+            trackerFeatures.contains('settings-merge') &&
+            SettingsSync.changedSince(snap, await exportSettings()).isNotEmpty) {
+          await pushSettings(force: true);
+          return;
+        }
         await applyRemoteSettings(data, remoteAt);
       } else {
         _lastPushed = jsonEncode(await exportSettings());
@@ -867,18 +880,28 @@ class AppState extends ChangeNotifier {
   Set<String> watchedTitles = {};
   /// metaId -> when you last watched any of it.
   Map<String, DateTime> lastWatched = {};
-  bool _badgesLoading = false;
+  bool _badgesLoading = false, _badgesAgain = false;
 
   Future<void> refreshBadges() async {
     final t = tracker;
-    if (t == null || _badgesLoading) return;
+    if (t == null) return;
+    if (_badgesLoading) {
+      _badgesAgain = true; // something changed since: look again after
+      return;
+    }
     _badgesLoading = true;
+    _badgesAgain = false;
+    final who = profileId;
     try {
       final r = await Future.wait([
         t.library().catchError((_) => <Map<String, dynamic>>[]),
         t.continueWatchingAll().catchError((_) => <Map<String, dynamic>>[]),
-        t.history().catchError((_) => <Map<String, dynamic>>[]),
+        t.lastWatchedTitles().catchError((_) => <Map<String, dynamic>>[]),
       ]);
+      if (who != profileId) {
+        _badgesAgain = true; // switched profiles meanwhile
+        return;
+      }
       libraryIds = {for (final e in r[0]) '${e['meta_id']}'};
       completedIds = {for (final e in r[0]) if (e['status'] == 'completed') '${e['meta_id']}'};
       final progress = <String, double>{};
@@ -906,6 +929,7 @@ class AppState extends ChangeNotifier {
       super.notifyListeners();
     } finally {
       _badgesLoading = false;
+      if (_badgesAgain) unawaited(refreshBadges());
     }
   }
 
@@ -1376,6 +1400,12 @@ class AppState extends ChangeNotifier {
     if (p.id == profileId && activeProfile != null) {
       notifyListeners();
       return;
+    }
+    // A setting changed a moment ago still belongs to the profile you're
+    // leaving: send it first.
+    if (_pushTimer?.isActive ?? false) {
+      _pushTimer!.cancel();
+      await pushSettings().timeout(const Duration(seconds: 4), onTimeout: () {});
     }
     profileId = p.id;
     final prefs = await SharedPreferences.getInstance();

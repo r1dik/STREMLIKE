@@ -88,6 +88,7 @@ void main() {
   Future<void> close(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox());
     await run(tester);
+    await tester.pump(const Duration(seconds: 30)); // idle connections close
     await tester.runAsync(server.stop);
   }
 
@@ -121,7 +122,9 @@ void main() {
   testWidgets('after a stream the TV refuses, Other stream shows and saves progress', (tester) async {
     final tv = PretendTv()..refuseFirst = true;
     await open(tester, tv);
-    expect(find.textContaining('can\'t play this'), findsOneWidget);
+    await run(tester, seconds: 3);
+    expect(tv.loaded, hasLength(1));
+    expect(tester.widgetList<Text>(find.byType(Text)).map((t) => t.data), contains('The TV can\'t play this'));
     await tester.tap(find.text('Other stream'));
     await run(tester);
     expect(tv.loaded, hasLength(2));

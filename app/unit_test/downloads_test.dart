@@ -83,6 +83,20 @@ void main() {
     expect(await File(i.filePath).readAsBytes(), host.files['/a.mkv']);
   });
 
+  test('a connection that goes silent counts as dropped, and carries on', () async {
+    DownloadManager.stallAfter = const Duration(seconds: 2);
+    addTearDown(() => DownloadManager.stallAfter = const Duration(seconds: 90));
+    host.files['/a.mkv'] = fakeVideo(8 << 20, 9);
+    host.hangAfter['/a.mkv'] = 3 << 20;
+    await add('/a.mkv');
+    await settled();
+    final i = dl.items.single;
+    expect(i.error, 'connection dropped');
+    dl.resume(i);
+    await settled();
+    expect(await File(i.filePath).readAsBytes(), host.files['/a.mkv']);
+  });
+
   test('retry after an error clip gets the whole video', () async {
     host.files['/a.mkv'] = fakeVideo(200 << 10, 3); // "still downloading" clip
     await add('/a.mkv');
@@ -129,7 +143,8 @@ void main() {
     host.files['/a.mkv'] = fakeVideo(6 << 20, 8);
     final i = DownloadItem(
         videoId: 'tt9', metaId: 'tt9', type: 'movie', name: 'Closed at the end',
-        url: host.url('/a.mkv'), filePath: '${dir.path}${sep}videos${sep}x.mkv', status: DlStatus.paused);
+        url: host.url('/a.mkv'), filePath: '${dir.path}${sep}videos${sep}x.mkv', status: DlStatus.paused,
+        received: 5 << 20);
     await File(i.filePath).create(recursive: true);
     await File(i.filePath).writeAsBytes(host.files['/a.mkv']!);
     dl.items.add(i);

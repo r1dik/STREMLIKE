@@ -61,25 +61,28 @@ class TrackerClient {
   /// Something changed on the server: shared answers are out of date.
   static void forgetRecent() => _recent.clear();
 
-  Future<dynamic> _put(String path, Object body) async {
+  /// A change: shared answers are out of date from before it's sent until
+  /// it's saved (a page may ask in between).
+  Future<dynamic> _change(Future<dynamic> Function() send) async {
     forgetRecent();
-    return _decode(await _http.put(_u(path), headers: _headers, body: jsonEncode(body)).timeout(_timeout));
+    try {
+      return await send();
+    } finally {
+      forgetRecent();
+    }
   }
 
-  Future<dynamic> _post(String path, Object body) async {
-    forgetRecent();
-    return _decode(await _http.post(_u(path), headers: _headers, body: jsonEncode(body)).timeout(_timeout));
-  }
+  Future<dynamic> _put(String path, Object body) =>
+      _change(() async => _decode(await _http.put(_u(path), headers: _headers, body: jsonEncode(body)).timeout(_timeout)));
 
-  Future<dynamic> _patch(String path, Object body) async {
-    forgetRecent();
-    return _decode(await _http.patch(_u(path), headers: _headers, body: jsonEncode(body)).timeout(_timeout));
-  }
+  Future<dynamic> _post(String path, Object body) =>
+      _change(() async => _decode(await _http.post(_u(path), headers: _headers, body: jsonEncode(body)).timeout(_timeout)));
 
-  Future<dynamic> _delete(String path) async {
-    forgetRecent();
-    return _decode(await _http.delete(_u(path), headers: _headers).timeout(_timeout));
-  }
+  Future<dynamic> _patch(String path, Object body) =>
+      _change(() async => _decode(await _http.patch(_u(path), headers: _headers, body: jsonEncode(body)).timeout(_timeout)));
+
+  Future<dynamic> _delete(String path) =>
+      _change(() async => _decode(await _http.delete(_u(path), headers: _headers).timeout(_timeout)));
 
   /// Throws with a readable message if the URL or token is wrong.
   Future<void> test() async {
@@ -91,6 +94,11 @@ class TrackerClient {
 
   Future<List<Map<String, dynamic>>> history({int limit = 500}) async =>
       List<Map<String, dynamic>>.from(await _get('/history', {'limit': '$limit'}) as List? ?? []);
+
+  /// Every title watched, with the last time (older servers: the last 500
+  /// things watched).
+  Future<List<Map<String, dynamic>>> lastWatchedTitles() async =>
+      List<Map<String, dynamic>>.from(await _get('/history', {'limit': '500', 'latest': 'true'}) as List? ?? []);
 
   Future<List<Map<String, dynamic>>> continueWatchingAll() async =>
       List<Map<String, dynamic>>.from(await _get('/continue-watching', {'limit': '100'}) as List? ?? []);
@@ -275,9 +283,35 @@ class TrackerClient {
     return [for (final c in (list as List? ?? const [])) Map<String, dynamic>.from(c as Map)];
   }
 
+  /// This device's time zone for the server: "since:minutes,..." with one
+  /// entry per clock change (unix seconds, minutes from UTC), so an evening
+  /// counts for the day it was here.
+  static String timeZone({DateTime? from, DateTime? to, int Function(DateTime)? offset}) {
+    final minutes = offset ?? (d) => d.toLocal().timeZoneOffset.inMinutes;
+    var at = from ?? DateTime.utc(2024);
+    final end = to ?? DateTime.now().toUtc();
+    var now = minutes(at);
+    final out = ['0:$now'];
+    while (at.isBefore(end)) {
+      final next = at.add(const Duration(days: 7));
+      final then = minutes(next);
+      if (then != now) {
+        // The hour it changed.
+        var h = at;
+        while (minutes(h) == now) {
+          h = h.add(const Duration(hours: 1));
+        }
+        out.add('${h.millisecondsSinceEpoch ~/ 1000}:$then');
+        now = then;
+      }
+      at = next;
+    }
+    return out.join(',');
+  }
+
   /// Watching stats (all time, or one year).
   Future<Map<String, dynamic>> stats({int? year}) async {
-    final r = await _get('/stats', {if (year != null) 'year': '$year'});
+    final r = await _get('/stats', {if (year != null) 'year': '$year', 'tz': timeZone()});
     if (r is! Map) throw Exception('Your tracker doesn\'t have stats yet - it updates itself soon');
     return Map<String, dynamic>.from(r);
   }

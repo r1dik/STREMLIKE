@@ -99,6 +99,12 @@ class DownloadManager extends ChangeNotifier {
   static const maxParallel = 2;
   final List<DownloadItem> items = [];
   final Map<String, http.Client> _active = {};
+  /// The last run of each download; the next one waits until it has let go
+  /// of the file (paused and resumed straight away).
+  final Map<String, Future<void>> _runs = {};
+
+  /// A download that gets nothing for this long has lost its connection.
+  static Duration stallAfter = const Duration(seconds: 90);
   String folder = '';
   Timer? _notifyThrottle;
 
@@ -129,12 +135,29 @@ class DownloadManager extends ChangeNotifier {
     _pump();
   }
 
+  bool _saving = false, _saveAgain = false;
+
+  /// One save at a time, written beside the old list and swapped in, so
+  /// quick changes (or closing the app) can't leave half a list.
   Future<void> _save() async {
+    if (_saving) {
+      _saveAgain = true;
+      return;
+    }
+    _saving = true;
     try {
-      final f = _stateFile;
-      await f.parent.create(recursive: true);
-      await f.writeAsString(jsonEncode(items.map((i) => i.toJson()).toList()));
-    } catch (_) {}
+      do {
+        _saveAgain = false;
+        final f = _stateFile;
+        await f.parent.create(recursive: true);
+        final next = File('${f.path}.new');
+        await next.writeAsString(jsonEncode(items.map((i) => i.toJson()).toList()), flush: true);
+        await next.rename(f.path);
+      } while (_saveAgain);
+    } catch (_) {
+    } finally {
+      _saving = false;
+    }
   }
 
   void _changed({bool now = false}) {
@@ -179,7 +202,11 @@ class DownloadManager extends ChangeNotifier {
     if (existing != null && existing.status != DlStatus.failed) {
       return '${existing.status == DlStatus.done ? 'Already downloaded' : 'Already in your downloads'}';
     }
-    if (existing != null) items.remove(existing);
+    if (existing != null) {
+      items.remove(existing);
+      // What it left behind may be from another release.
+      await _deleteFile(existing);
+    }
 
     StreamItem? best;
     if (rankedStreams != null) best = (await rankedStreams()).firstOrNull;
@@ -235,65 +262,105 @@ class DownloadManager extends ChangeNotifier {
     }
   }
 
-  Future<void> _run(DownloadItem i) async {
+  void _run(DownloadItem i) {
     i.status = DlStatus.downloading;
     i.error = null;
-    _changed(now: true);
     final client = http.Client();
     _active[i.videoId] = client;
+    _changed(now: true);
+    final before = _runs[i.videoId];
+    _runs[i.videoId] = () async {
+      if (before != null) await before;
+      await _download(i, client);
+    }();
+  }
+
+  Future<void> _download(DownloadItem i, http.Client client) async {
+    // Paused, removed or started again since: this run no longer counts.
+    bool current() => identical(_active[i.videoId], client);
+    if (!current()) return;
     IOSink? sink;
     try {
       final file = File(i.filePath);
       await file.parent.create(recursive: true);
-      final have = await file.exists() ? await file.length() : 0;
+      // Only carry on with a file this download started.
+      final have = i.received > 0 && await file.exists() ? await file.length() : 0;
       final req = http.Request('GET', Uri.parse(i.url))..headers.addAll(i.headers);
       if (have > 0) req.headers['Range'] = 'bytes=$have-';
-      final res = await client.send(req);
-      if (res.statusCode != 200 && res.statusCode != 206) {
-        throw Exception('server answered ${res.statusCode}');
-      }
-      final resuming = res.statusCode == 206 && have > 0;
-      i.received = resuming ? have : 0;
-      final len = res.contentLength ?? 0;
-      i.total = len > 0 ? (resuming ? have + len : len) : 0;
-      sink = file.openWrite(mode: resuming ? FileMode.append : FileMode.write);
-
-      var windowStart = DateTime.now(), windowBytes = 0;
-      await for (final chunk in res.stream) {
-        sink.add(chunk);
-        i.received += chunk.length;
-        windowBytes += chunk.length;
-        final ms = DateTime.now().difference(windowStart).inMilliseconds;
-        if (ms >= 1000) {
-          i.speed = windowBytes * 1000 ~/ ms;
-          windowStart = DateTime.now();
-          windowBytes = 0;
+      // Uncached links can take a while to answer.
+      final res = await client.send(req).timeout(const Duration(minutes: 2));
+      if (res.statusCode == 416 && have > 0) {
+        // Nothing left to send: it was already complete, or the file on the
+        // other side changed.
+        final whole = int.tryParse((res.headers['content-range'] ?? '').split('/').last) ?? i.total;
+        i.received = whole == have ? have : 0;
+        i.total = whole;
+        if (whole != have) throw Exception('the file changed, try again');
+      } else {
+        if (res.statusCode != 200 && res.statusCode != 206) {
+          throw Exception('server answered ${res.statusCode}');
         }
-        _changed();
+        final resuming = res.statusCode == 206 && have > 0;
+        i.received = resuming ? have : 0;
+        final len = res.contentLength ?? 0;
+        i.total = len > 0 ? (resuming ? have + len : len) : 0;
+        sink = file.openWrite(mode: resuming ? FileMode.append : FileMode.write);
+
+        var windowStart = DateTime.now(), windowBytes = 0;
+        await for (final chunk in res.stream.timeout(stallAfter)) {
+          if (!current()) return;
+          sink.add(chunk);
+          i.received += chunk.length;
+          windowBytes += chunk.length;
+          final ms = DateTime.now().difference(windowStart).inMilliseconds;
+          if (ms >= 1000) {
+            i.speed = windowBytes * 1000 ~/ ms;
+            windowStart = DateTime.now();
+            windowBytes = 0;
+          }
+          _changed();
+        }
+        await sink.flush();
+        await sink.close();
+        sink = null;
       }
-      await sink.flush();
-      await sink.close();
-      sink = null;
+      if (!current()) return;
       if (i.total > 0 && i.received < i.total) throw Exception('connection dropped');
       // Tiny files are usually a debrid error clip, not the video.
-      if (i.received < 5 * 1024 * 1024) throw Exception('the server sent an error instead of the video');
+      if (i.received < 5 * 1024 * 1024) {
+        // Not part of the video: a retry starts from the beginning.
+        i.received = 0;
+        i.total = 0;
+        await _deleteFile(i);
+        throw Exception('the server sent an error instead of the video');
+      }
       i.status = DlStatus.done;
-      i.speed = 0;
       _notifyDone(i);
     } catch (e) {
-      await sink?.close();
-      if (i.status == DlStatus.downloading) {
-        // Paused or cancelled by you shows as such; anything else is an error.
+      // Paused or cancelled by you shows as such; anything else is an error.
+      if (current() && i.status == DlStatus.downloading) {
         i.status = DlStatus.failed;
-        i.error = '$e'.replaceFirst('Exception: ', '');
+        i.error = e is TimeoutException ? 'connection dropped' : '$e'.replaceFirst('Exception: ', '');
       }
-      i.speed = 0;
     } finally {
+      try {
+        await sink?.close();
+      } catch (_) {}
       client.close();
-      _active.remove(i.videoId);
-      _changed(now: true);
-      _pump();
+      if (current()) {
+        i.speed = 0;
+        _active.remove(i.videoId);
+        _changed(now: true);
+        _pump();
+      }
     }
+  }
+
+  Future<void> _deleteFile(DownloadItem i) async {
+    try {
+      final f = File(i.filePath);
+      if (await f.exists()) await f.delete();
+    } catch (_) {}
   }
 
   void _notifyDone(DownloadItem i) {
@@ -314,6 +381,7 @@ class DownloadManager extends ChangeNotifier {
   void pause(DownloadItem i) {
     if (i.status == DlStatus.downloading || i.status == DlStatus.queued) {
       i.status = DlStatus.paused;
+      i.speed = 0;
       _active.remove(i.videoId)?.close();
       _changed(now: true);
       _pump();
@@ -330,11 +398,10 @@ class DownloadManager extends ChangeNotifier {
 
   /// Stops it (if running) and deletes the file.
   Future<void> remove(DownloadItem i) async {
-    final wasRunning = _active.containsKey(i.videoId);
     i.status = DlStatus.paused;
     _active.remove(i.videoId)?.close();
     // Give the download a moment to let go of the file before deleting it.
-    if (wasRunning) await Future<void>.delayed(const Duration(milliseconds: 800));
+    await _runs.remove(i.videoId)?.timeout(const Duration(seconds: 3), onTimeout: () {});
     items.remove(i);
     _changed(now: true);
     try {

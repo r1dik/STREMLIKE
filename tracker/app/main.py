@@ -539,9 +539,17 @@ def get_history(
     user: CurrentUser,
     meta_id: str | None = None,
     limit: int = Query(50, ge=1, le=500),
+    latest: bool = False,
     db: Session = Depends(get_db),
 ):
-    q = select(HistoryItem).where(HistoryItem.user_id == user.id).order_by(HistoryItem.watched_at.desc()).limit(limit)
+    """What was watched, newest first. latest: only the newest entry of each
+    title, for all of them (badges and "last watched" in the library)."""
+    q = select(HistoryItem).where(HistoryItem.user_id == user.id).order_by(HistoryItem.watched_at.desc())
+    if latest:
+        newest = select(func.max(HistoryItem.id)).where(HistoryItem.user_id == user.id).group_by(HistoryItem.meta_id)
+        q = q.where(HistoryItem.id.in_(newest)).limit(10000)
+    else:
+        q = q.limit(limit)
     if meta_id:
         q = q.where(HistoryItem.meta_id == meta_id)
     return [history_out(h) for h in db.scalars(q)]

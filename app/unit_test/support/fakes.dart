@@ -45,6 +45,8 @@ class VideoServer {
 
   /// Wait this long between pieces.
   Duration slow = Duration.zero;
+  /// Go silent (without closing) after this many bytes, once per path.
+  final Map<String, int> hangAfter = {};
   final List<String> asked = []; // "path range"
 
   Future<void> start() async {
@@ -76,16 +78,18 @@ class VideoServer {
       res.statusCode = 206;
       res.headers.set('content-range', 'bytes $from-${data.length - 1}/${data.length}');
     }
-    final drop = dropAfter.remove(path);
+    final drop = dropAfter.remove(path), hang = hangAfter.remove(path);
     res.contentLength = data.length - from;
     res.bufferOutput = false;
     const piece = 256 * 1024;
     var sent = 0;
     for (var at = from; at < data.length; at += piece) {
       if (drop != null && sent >= drop) {
-        (await res.detachSocket(writeHeaders: false)).destroy();
+        // Fewer bytes than promised: the connection breaks off.
+        await res.close().catchError((_) {});
         return;
       }
+      if (hang != null && sent >= hang) return Completer<void>().future;
       final end = at + piece > data.length ? data.length : at + piece;
       res.add(Uint8List.sublistView(data, at, end));
       await res.flush();
@@ -185,12 +189,13 @@ class FakeTracker {
     } else if (path == '/continue-watching' || path == '/history' || path == '/next-up' || path == '/watched') {
       out = const <Object>[];
     }
+    final answer = out == null ? null : jsonEncode(out);
     if (r.method == 'GET' && wait != null) await wait;
-    if (out == null) {
+    if (answer == null) {
       r.response.statusCode = 404;
     } else {
       r.response.headers.contentType = ContentType.json;
-      r.response.write(jsonEncode(out));
+      r.response.write(answer);
     }
     await r.response.close();
   }
