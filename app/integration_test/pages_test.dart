@@ -8,6 +8,7 @@ import 'package:stream_player/main.dart' show navigatorKey;
 import 'package:stream_player/nav.dart';
 import 'package:stream_player/screens/details_screen.dart';
 import 'package:stream_player/tracker_client.dart';
+import 'package:stream_player/widgets/poster.dart';
 
 import 'support.dart';
 
@@ -106,7 +107,15 @@ void main() async {
         for (var i = 1; i < 5 && !shows('View details'); i++) {
           debugPrint('MENU try $i at $at, over ${t.hitTestOnBinding(at).path.take(3).map((e) => e.target.runtimeType)}');
           if (phone) {
-            await t.longPressAt(at);
+            Set<int> cards() => find.byType(PosterCard).evaluate().map((e) => identityHashCode((e as StatefulElement).state)).toSet();
+            final before = cards();
+            final g = await t.startGesture(at);
+            for (var k = 0; k < 8; k++) {
+              await wait(t, 0.1);
+              final now = cards();
+              debugPrint('PRESS ${k + 1}: menu ${shows('View details')} kept ${now.intersection(before).length} of ${before.length}, modal ${find.byType(ModalBarrier).evaluate().length}');
+            }
+            await g.up();
           } else {
             await t.tapAt(at, buttons: kSecondaryButton);
           }
