@@ -179,7 +179,7 @@ Future<void> key(WidgetTester t, LogicalKeyboardKey k, {int times = 1, double th
   for (var i = 0; i < times; i++) {
     if (k == LogicalKeyboardKey.goBack) {
       // Android: a Back nobody handled as a key closes the page.
-      final used = await t.sendKeyEvent(k, platform: 'android', physicalKey: PhysicalKeyboardKey.browserBack);
+      final used = await t.sendKeyEvent(k, platform: 'android', physicalKey: PhysicalKeyboardKey.escape);
       if (!used) await t.binding.handlePopRoute();
     } else {
       await t.sendKeyEvent(k, platform: Device.isTv ? 'android' : 'windows');
