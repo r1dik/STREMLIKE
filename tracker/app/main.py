@@ -594,9 +594,11 @@ def next_up(user: CurrentUser, limit: int = Query(20, ge=1, le=100), db: Session
     for meta_id, last_at in rows:
         furthest = db.scalars(
             select(HistoryItem)
+            # "kitsu:47481:3" has no season in it (casting saves it that way):
+            # each season is its own title there, so it counts as season 1.
             .where(HistoryItem.user_id == user.id, HistoryItem.meta_id == meta_id,
-                   HistoryItem.season.is_not(None))
-            .order_by(HistoryItem.season.desc(), HistoryItem.episode.desc())
+                   HistoryItem.episode.is_not(None))
+            .order_by(func.coalesce(HistoryItem.season, 1).desc(), HistoryItem.episode.desc())
             .limit(1)
         ).first()
         if not furthest:
@@ -606,7 +608,7 @@ def next_up(user: CurrentUser, limit: int = Query(20, ge=1, le=100), db: Session
             "type": furthest.type,
             "title": furthest.title,
             "poster": furthest.poster,
-            "last_season": furthest.season,
+            "last_season": furthest.season if furthest.season is not None else 1,
             "last_episode": furthest.episode,
             "last_watched_at": last_at,
         })
@@ -883,7 +885,7 @@ async def browse_row(tab: str, row: str, user: CurrentUser, page: int = 1):
     except PermissionError as e:
         raise HTTPException(409, str(e)) from e
     except Exception as e:  # noqa: BLE001
-        raise HTTPException(502, f"Couldn't load this row: {e}") from e
+        raise HTTPException(502, f"Couldn't load this row: {browse.why(e)}") from e
 
 
 @app.get("/ratings")
@@ -1339,6 +1341,15 @@ async def _asset_head(asset_name: str) -> Response:
     )
 
 
+async def _first_install(asset_name: str, request: Request) -> Response:
+    if not GITHUB_TOKEN:
+        # Public repo: straight to the newest build on GitHub.
+        return RedirectResponse(f"https://github.com/{GITHUB_REPO}/releases/download/latest/{asset_name}")
+    if request.method == "HEAD":
+        return await _asset_head(asset_name)
+    return await _send_asset(asset_name)
+
+
 # First install on a phone or Fire TV: type http://<server>:<port>/app.apk in
 # Downloader or the browser (/apk works too). Only reachable on your network /
 # Tailscale; the app holds no secrets, the API key comes later from pairing.
@@ -1346,18 +1357,14 @@ async def _asset_head(asset_name: str) -> Response:
 @app.api_route("/apk", methods=["GET", "HEAD"], include_in_schema=False)
 @app.api_route("/StreamPlayer-Android.apk", methods=["GET", "HEAD"], include_in_schema=False)
 async def get_apk(request: Request):
-    if request.method == "HEAD":
-        return await _asset_head("StreamPlayer-Android.apk")
-    return await _send_asset("StreamPlayer-Android.apk")
+    return await _first_install("StreamPlayer-Android.apk", request)
 
 
 @app.api_route("/windows", methods=["GET", "HEAD"], include_in_schema=False)
 @app.api_route("/app.zip", methods=["GET", "HEAD"], include_in_schema=False)
 async def get_windows(request: Request):
     """First install on a PC: http://<server>:<port>/windows"""
-    if request.method == "HEAD":
-        return await _asset_head("StreamPlayer-Windows.zip")
-    return await _send_asset("StreamPlayer-Windows.zip")
+    return await _first_install("StreamPlayer-Windows.zip", request)
 
 
 def _followed_shows(user_id: int) -> tuple[dict[str, str], dict[str, set[str]]]:
@@ -1462,7 +1469,22 @@ async def episodes_airing(user: CurrentUser, start: datetime, end: datetime):
     return sorted(eps, key=lambda e: e["released"])
 
 
-def _stats(user_id: int, year: int | None) -> dict:
+def _utc_offsets(text: str) -> list[tuple[float, int]]:
+    """The app's time zone as "since:minutes,..." (unix seconds, minutes from
+    UTC; one entry per clock change), oldest first. Nonsense is ignored."""
+    out = []
+    for part in text.split(","):
+        since, _, minutes = part.partition(":")
+        try:
+            at, mins = float(since), int(minutes)
+        except ValueError:
+            continue
+        if abs(mins) <= 15 * 60:
+            out.append((at, mins))
+    return sorted(out)
+
+
+def _stats(user_id: int, year: int | None, offsets: list[tuple[float, int]] | None = None) -> dict:
     with SessionLocal() as db:
         q = select(HistoryItem).where(HistoryItem.user_id == user_id)
         rows = list(db.scalars(q.order_by(HistoryItem.watched_at)))
@@ -1482,8 +1504,14 @@ def _stats(user_id: int, year: int | None) -> dict:
         return (110 * 60 if r.type == "movie" else 30 * 60), True
 
     def when(r: HistoryItem) -> datetime:
+        """When it was watched, on your clock (UTC for apps that don't say)."""
         w = r.watched_at
-        return w if w.tzinfo else w.replace(tzinfo=timezone.utc)
+        w = w if w.tzinfo else w.replace(tzinfo=timezone.utc)
+        if not offsets:
+            return w.astimezone(timezone.utc)
+        t = w.timestamp()
+        mins = next((m for since, m in reversed(offsets) if t >= since), offsets[0][1])
+        return w.astimezone(timezone(timedelta(minutes=mins)))
 
     years = sorted({when(r).year for r in rows}, reverse=True)
     if year is not None:
@@ -1547,9 +1575,10 @@ def _stats(user_id: int, year: int | None) -> dict:
 
 
 @app.get("/stats")
-async def stats(user: CurrentUser, year: int | None = None):
-    """Watching stats for this profile: all time, or one year (year in review)."""
-    return await asyncio.to_thread(_stats, user.id, year)
+async def stats(user: CurrentUser, year: int | None = None, tz: Annotated[str, Query(max_length=4000)] = ""):
+    """Watching stats for this profile: all time, or one year (year in review).
+    tz: the device's time zone, so an evening counts for the right day."""
+    return await asyncio.to_thread(_stats, user.id, year, _utc_offsets(tz))
 
 
 # ---------- Watch together ----------

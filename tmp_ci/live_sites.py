@@ -23,7 +23,7 @@ async def cats():
         r = await categories.find("", q)
         a = r["anime"]
         ok(f"category {q!r}", bool(a), f"{len(a)} | matched {r.get('matched')} missed {r.get('missed')} problem {r.get('problem')} | " + ", ".join(i["name"] for i in a[:12]))
-        await asyncio.sleep(3)
+        await asyncio.sleep(8)
 async def br():
     for r in browse.ANIME_ROWS:
         got = await browse.row("", "anime", r["key"], 1)
@@ -32,13 +32,13 @@ async def br():
 async def srch():
     for q in ["frieren", "zoids"]:
         r = await browse.search("", q)
-        ok(f"search {q}", bool(r["anime"]), ", ".join(i["name"] for i in r["anime"][:6]) + f" | {r.get('problem')}")
+        await asyncio.sleep(3); ok(f"search {q}", bool(r["anime"]), ", ".join(i["name"] for i in r["anime"][:6]) + f" | {r.get('problem')}")
 async def fil():
     for n, want in [("Naruto Shippuden", 200), ("Bleach", 150), ("One Piece", 90)]:
         r = await filler.lookup([n]); ok(f"filler {n}", len(r["filler"]) > want / 2, f"{r['show']} {len(r['filler'])} filler {len(r['mixed'])} mixed")
 async def seq():
     for i in ["anilist:154587", "mal:52991", "kitsu:46474"]:
-        r = await seasons.sequels(i); ok(f"sequel {i}", bool(r), str(r))
+        r = await seasons.sequels(i); ok(f"sequel {i}", bool(r), str(r)); await asyncio.sleep(3)
 async def rat():
     d, p = await ratings.lookup({"mdblist": "", "omdb": ""}, ["kitsu:46474", "mal:52991"])
     for _ in range(10):
@@ -74,6 +74,6 @@ async def ids():
     await g("skipdb", "https://api.skipdb.tv/api/segments", {"imdb_id": "tt0903747", "season": "1", "episode": "2"}, lambda j: j)
 async def main():
     for n, f in [("cats", cats), ("browse", br), ("search", srch), ("filler", fil), ("sequels", seq), ("ratings", rat), ("app queries", app_queries), ("ids", ids)]:
-        await step(n, f())
+        await step(n, f()); await asyncio.sleep(65)
     print("FAILED:", bad)
 asyncio.run(main())

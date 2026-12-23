@@ -527,7 +527,7 @@ async def find(tmdb_key: str, text: str, kind: str = "all") -> dict:
         tags = await anilist_tags()
     except Exception as e:  # noqa: BLE001
         tags = []
-        no_tags = f"AniList didn't answer ({type(e).__name__})"
+        no_tags = f"Anime couldn't load: {browse.why(e)}"
     cat = await parse(tmdb_key, q, tags)
     if kind in KINDS:
         cat.kinds = [kind]
@@ -568,7 +568,7 @@ async def find(tmdb_key: str, text: str, kind: str = "all") -> dict:
     )
     for name, g in zip(KINDS, got):
         if isinstance(g, BaseException):
-            problems.append(str(g) if isinstance(g, PermissionError) else f"{name.capitalize()} couldn't load ({type(g).__name__})")
+            problems.append(str(g) if isinstance(g, PermissionError) else f"{name.capitalize()} couldn't load: {browse.why(g)}")
         else:
             out[name] = [{**i, "kind": name} for i in g]
     for name in KINDS:

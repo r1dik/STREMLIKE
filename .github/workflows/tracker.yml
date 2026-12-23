@@ -166,4 +166,4 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r tracker/requirements.txt httpx
-      - run: python tmp_ci/live_sites.py
+      - run: python tmp_ci/live_ranks.py; sleep 70; python tmp_ci/live_sites.py

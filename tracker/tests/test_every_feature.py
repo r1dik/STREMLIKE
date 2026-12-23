@@ -7,7 +7,8 @@ from datetime import datetime, timedelta, timezone
 import httpx
 from fastapi.testclient import TestClient
 
-from app import brain, party, seasons
+from app import brain, browse, party, seasons
+from app import main as server
 from app.db import SessionLocal
 from app.main import app
 from app.models import HistoryItem
@@ -219,6 +220,7 @@ def test_deleting_a_profile_deletes_everything_of_theirs():
 def test_search_on_tv_and_who_sent_it():
     with TestClient(app) as c:
         pid, h = profile(c, "Phone")
+        server._devices.clear()
         c.post("/remote/hello", headers=AUTH, json={"device_id": "tv-60", "name": "TV", "kind": "tv",
                                                     "state": {"title": "Film", "playing": True}})
         devs = c.get("/remote/devices?exclude=phone-60", headers=h).json()
@@ -228,3 +230,19 @@ def test_search_on_tv_and_who_sent_it():
         got = c.post("/remote/hello", headers=AUTH, json={"device_id": "tv-60", "name": "TV", "kind": "tv"}).json()["commands"]
         assert [(g["action"], g["profile_id"]) for g in got] == [("search", pid), ("seek", pid)]
         assert c.post("/remote/devices/nobody/command", headers=h, json={"action": "stop"}).status_code == 404
+        server._devices.clear()
+
+
+# ---------- when AniList is busy ----------
+
+def test_a_busy_anilist_is_said_plainly(monkeypatch):
+    monkeypatch.setattr(brain, "_client", httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(429))))
+    browse._cache.clear()
+    browse._search_cache.clear()
+    with TestClient(app) as c:
+        r = c.get("/browse/anime/trending", headers=AUTH)
+        assert r.status_code == 502 and r.json()["detail"] == "Couldn't load this row: AniList is busy, try again in a minute"
+        assert "AniList is busy" in c.get("/search?q=frieren", headers=AUTH).json()["problem"]
+    # Not remembered as "no next season" either
+    seasons._sequel_cache.clear()
+    assert asyncio.run(seasons.sequels("anilist:8")) == [] and not seasons._sequel_cache

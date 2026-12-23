@@ -120,6 +120,8 @@ async def sequels(meta_id: str) -> list[dict]:
         anilist_id = raw_id
     else:
         anilist_id = str((await _map_ids(_ARM_SOURCE[prefix], raw_id)).get("anilist") or "")
+    if not anilist_id:
+        return []  # the id lookup didn't answer (or doesn't know it): ask again next time
     out: list[dict] = []
     if anilist_id.isdigit():
         try:
@@ -128,9 +130,10 @@ async def sequels(meta_id: str) -> list[dict]:
                 json={"query": _SEQUEL_QUERY, "variables": {"id": int(anilist_id)}},
                 timeout=20,
             )
+            r.raise_for_status()
             edges = (((r.json().get("data") or {}).get("Media") or {}).get("relations") or {}).get("edges") or []
         except Exception:  # noqa: BLE001
-            edges = []
+            return []  # AniList busy or no internet: ask again next time
         today = datetime.now(timezone.utc).date()
         for e in edges:
             node = e.get("node") or {}
