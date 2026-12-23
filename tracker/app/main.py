@@ -427,13 +427,15 @@ def history_out(h: HistoryItem) -> dict:
     }
 
 
-def record_watched(db: Session, uid: int, ref: VideoRef) -> HistoryItem:
+def record_watched(db: Session, uid: int, ref: VideoRef, duration: float | None = None) -> HistoryItem:
     meta_id, season, episode = ref.resolved()
-    prog = find_progress(db, uid, ref.video_id)
+    if duration is None:
+        prog = find_progress(db, uid, ref.video_id)
+        duration = prog.duration if prog and prog.duration and prog.duration > 0 else None
     item = HistoryItem(
         user_id=uid, video_id=ref.video_id, meta_id=meta_id, type=ref.type,
         season=season, episode=episode, title=ref.title, poster=ref.poster,
-        duration=prog.duration if prog and prog.duration and prog.duration > 0 else None,
+        duration=duration,
     )
     db.add(item)
     db.execute(delete(Progress).where(Progress.user_id == uid, Progress.video_id == ref.video_id))
@@ -466,7 +468,7 @@ def save_progress(body: ProgressIn, user: CurrentUser, db: Session = Depends(get
     Past WATCHED_THRESHOLD the play is moved to history automatically.
     """
     if body.position / body.duration >= WATCHED_THRESHOLD:
-        item = record_watched(db, user.id, body)
+        item = record_watched(db, user.id, body, body.duration)
         db.commit()
         return {"status": "watched", "history": history_out(item)}
 

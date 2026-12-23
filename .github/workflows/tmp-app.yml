@@ -1,0 +1,26 @@
+name: Branch tests
+# BRANCH ONLY: removed before merging.
+on:
+  push:
+    branches: [test-every-feature]
+permissions:
+  contents: read
+concurrency:
+  group: branch-tests
+  cancel-in-progress: true
+jobs:
+  unit:
+    if: contains(github.event.head_commit.message, '[unit]')
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter --version && flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - run: flutter test unit_test
