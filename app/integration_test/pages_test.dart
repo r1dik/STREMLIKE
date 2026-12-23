@@ -34,9 +34,9 @@ void main() async {
         }
         await api('POST', '/history', body: {'video_id': 'tt91003', 'type': 'movie', 'title': 'Test Movie 3'});
       });
-      await waitText(t, 'Test movies');
-      expect(shows('Continue Watching') || shows('Resume'), isTrue, reason: '${texts(t)}');
-      await waitText(t, 'Next Up');
+      await waitText(t, 'Continue Watching');
+      await scrollTo(t, 'Next Up');
+      await scrollTo(t, 'Test movies');
       for (var i = 0; i < tabs.length; i++) {
         await tab(t, i, then: i == 1 || i == 4 ? 6 : 2);
         await shot('$kind-${tabs[i]}');
@@ -52,9 +52,10 @@ void main() async {
         await shot('$kind-settings-${c.replaceAll(RegExp(r'\W+'), '')}');
         // Everything further down has to draw too.
         for (var i = 0; i < 4; i++) {
-          await t.dragFrom(Offset(phone ? 200 : 900, 700), const Offset(0, -500));
+          await t.dragFrom(Offset(phone ? 200 : 900, phone ? 700 : 600), const Offset(0, -400));
           await wait(t, 0.3);
         }
+        expect(t.takeException(), isNull, reason: '$c draws');
         if (phone) {
           await t.binding.handlePopRoute();
           await wait(t, 0.6);
@@ -75,7 +76,7 @@ void main() async {
       openDetails(navigatorKey.currentContext!, 'series', 'tt9001');
       await waitText(t, 'Start watching');
       await shot('$kind-details');
-      await tapText(t, 'Library');
+      await tapText(t, 'Add to library');
       await wait(t, 1);
       expect(((await api('GET', '/library')) as List).length, 1, reason: '${texts(t)}');
       await waitText(t, 'Chapter 1-1');
@@ -135,7 +136,7 @@ void main() async {
     await tapText(t, 'Test movies');
     await waitText(t, 'Test Movie 5');
     for (var i = 0; i < 25 && !shows('Test Movie 59'); i++) {
-      await t.dragFrom(const Offset(700, 700), const Offset(0, -600));
+      await t.dragFrom(const Offset(700, 650), const Offset(0, -500));
       await wait(t, 0.4);
     }
     expect(shows('Test Movie 59'), isTrue);
@@ -146,7 +147,8 @@ void main() async {
     await startApp(t);
     await tab(t, 2);
     await t.enterText(find.byType(TextField).first, 'harbor');
-    await waitText(t, 'Harbor Lights', max: 40);
+    // Your server searches AniList (no TMDB key here), and shows what it finds.
+    await waitFor(t, () => texts(t).any((s) => s.toLowerCase().contains('harbor')), 'results', max: 40);
     await shot('search');
     await t.testTextInput.receiveAction(TextInputAction.search);
     await wait(t, 1.5);

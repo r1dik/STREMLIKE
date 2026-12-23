@@ -72,7 +72,14 @@ Future<void> startApp(WidgetTester t,
     int? as, Future<void> Function()? before}) async {
   Device.isTv = tv;
   Device.touchForTests = phone ? true : null;
-  await binding.setSurfaceSize(phone ? const Size(400, 840) : (tv ? const Size(960, 540) : const Size(1400, 860)));
+  final size = phone ? const Size(400, 840) : (tv ? const Size(960, 540) : null);
+  await binding.setSurfaceSize(size);
+  if (size != null) {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = size;
+  } else {
+    t.view.reset();
+  }
   if (as == null) {
     final u = await api('POST', '/users', body: {'name': 'Test ${++_n}'}, as: 1) as Map;
     profile = u['id'] as int;
@@ -112,6 +119,8 @@ Future<void> stopApp(WidgetTester t) async {
   await Desktop.instance.setAppFullScreen(false);
   await t.pumpWidget(const SizedBox());
   await wait(t, 1.5);
+  t.view.reset();
+  await binding.setSurfaceSize(null);
   Device.isTv = false;
   Device.touchForTests = null;
 }
@@ -141,9 +150,27 @@ Future<void> waitText(WidgetTester t, String text, {int max = 30}) => waitFor(t,
 Future<void> waitGone(WidgetTester t, String text, {int max = 30}) =>
     waitFor(t, () => !shows(text), '"$text" to go', max: max);
 
+Finder _text(String text) {
+  final exact = find.text(text);
+  return exact.evaluate().isNotEmpty ? exact : find.textContaining(text);
+}
+
+/// Scrolls the page until [text] is there (rows further down aren't built yet).
+Future<void> scrollTo(WidgetTester t, String text) async {
+  final size = t.view.physicalSize / t.view.devicePixelRatio;
+  for (var i = 0; i < 12 && !shows(text); i++) {
+    await t.dragFrom(Offset(size.width * 0.6, size.height * 0.7), Offset(0, -size.height * 0.4));
+    await wait(t, 0.4);
+  }
+  await waitText(t, text);
+  await t.ensureVisible(_text(text).first);
+  await wait(t, 0.4);
+}
+
 Future<void> tapText(WidgetTester t, String text) async {
   await waitText(t, text);
-  await t.tap(find.textContaining(text).last, warnIfMissed: false);
+  await wait(t, 0.4); // slides and fades in
+  await t.tap(_text(text).last, warnIfMissed: false);
   await wait(t, 0.4);
 }
 

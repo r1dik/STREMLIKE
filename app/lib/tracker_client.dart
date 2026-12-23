@@ -54,7 +54,9 @@ class TrackerClient {
     if (_recent.length > 300) _recent.clear();
     final f = _fetch(path, q);
     _recent[key] = (now, f);
-    f.then((_) {}, onError: (_) => _recent.remove(key));
+    f.then((_) {}, onError: (_) {
+      _recent.remove(key);
+    });
     return f;
   }
 

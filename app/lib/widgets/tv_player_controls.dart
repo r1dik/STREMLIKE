@@ -155,7 +155,9 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
       _seekBy(30);
       return KeyEventResult.handled;
     }
-    if (_visible) {
+    // The bar is showing but nothing on it is picked (just after a pause):
+    // OK and the arrows still work the player.
+    if (_visible && !node.hasPrimaryFocus) {
       // Menu open: arrows move between buttons (handled further up).
       _armHide();
       return KeyEventResult.ignored;

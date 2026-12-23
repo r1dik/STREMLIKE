@@ -1351,7 +1351,10 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     }
     // Audio in your language: no subtitles, except signs/songs (on-screen
     // text in dubbed anime). Unless you turned subtitles on for this show.
-    if (app.subsOnlyForeign && audioIsMine && perShow == null) {
+    // (Japanese audio with English subtitles picked means you do want them.)
+    final a1 = languageByCode(_audioPref)?.code.split('-').first, s1 = languageByCode(_subPref)?.code.split('-').first;
+    final wantsBoth = a1 != null && s1 != null && a1 != s1;
+    if (app.subsOnlyForeign && audioIsMine && !wantsBoth && perShow == null) {
       final mine = languageByCode(_audioPref);
       final signs = mine == null
           ? null
@@ -3542,6 +3545,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     _progressTimer?.cancel();
     _toastTimer?.cancel();
     _clickTimer?.cancel();
+    _catchUpTimer?.cancel();
     for (final s in _subs) {
       s.cancel();
     }

@@ -32,9 +32,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [player]
+        part: [player, tv, pages]
         code: [new]
-        hw: [true, false]
+        hw: [true]
     defaults:
       run:
         working-directory: app

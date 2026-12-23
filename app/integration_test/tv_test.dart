@@ -20,9 +20,11 @@ void main() async {
     await startApp(t, tv: true);
     await waitText(t, 'Test movies');
     await shot('tv-home');
-    await key(t, left, times: 6);
-    debugPrint('MENU ${focusedText(t)}');
     const pages = ['Home', 'Browse', 'Search', 'Library', 'Calendar', 'Downloads', 'Settings'];
+    for (var i = 0; i < 15 && !pages.contains(focusedText(t)); i++) {
+      await key(t, left);
+    }
+    debugPrint('MENU ${focusedText(t)}');
     await key(t, up, times: 8);
     final seen = <String>[];
     for (var i = 0; i < 9; i++) {
@@ -39,9 +41,12 @@ void main() async {
   testWidgets('home, title page, play, all by remote', (t) async {
     await startApp(t, tv: true);
     await waitText(t, 'Test shows');
-    for (var i = 0; i < 14 && !focusedText(t).contains('Harbor Lights'); i++) {
+    for (var i = 0; i < 8 && !RegExp('Harbor|Stream Tr|Robot').hasMatch(focusedText(t)); i++) {
       await key(t, down);
       debugPrint('FOCUS ${focusedText(t)}');
+    }
+    for (var i = 0; i < 3 && !focusedText(t).contains('Harbor Lights'); i++) {
+      await key(t, left);
     }
     expect(focusedText(t), contains('Harbor Lights'));
     await key(t, ok, then: 2);
@@ -202,7 +207,7 @@ void main() async {
     await wait(t, 3);
     await shot('tv-search-from-phone');
     expect(t.widget<NavigationRail>(find.byType(NavigationRail)).selectedIndex, 2);
-    await waitText(t, 'Harbor Lights');
+    await waitFor(t, () => texts(t).any((s) => s.toLowerCase().contains('harbor')), 'results');
     await stopApp(t);
   });
 }
