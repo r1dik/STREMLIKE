@@ -286,4 +286,27 @@ void main() async {
     expect(find.byType(DetailsScreen), findsOneWidget);
     await stopApp(t);
   }, skip: false);
+
+  testWidgets('a whole season marked from its chip, and Surprise me', (t) async {
+    await startApp(t);
+    openDetails(navigatorKey.currentContext!, 'series', 'tt9001');
+    await waitText(t, 'Season 2');
+    await t.tapAt(t.getCenter(find.text('Season 2').first), buttons: kSecondaryButton);
+    await tapText(t, 'Mark season 2 watched');
+    await waitText(t, 'Marked 4 episodes');
+    expect((await history('tt9001')).length, 4, reason: 'not the one that isn\'t out');
+    await stopApp(t);
+    await startApp(t);
+    await tab(t, 1, then: 6);
+    await tapText(t, 'Surprise me');
+    await tapText(t, 'Anime');
+    await waitText(t, 'Another one', max: 40);
+    await wait(t, 3);
+    await shot('surprise');
+    debugPrint('SURPRISE ${texts(t).toList().reversed.take(12).join(' | ')}');
+    await tapText(t, 'Another one');
+    await wait(t, 2);
+    expect(shows('Another one'), isTrue);
+    await stopApp(t);
+  });
 }

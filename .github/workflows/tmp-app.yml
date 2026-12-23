@@ -33,11 +33,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {part: player, code: new, hw: true, only: "[bm][eo][su][ts]", times: 8}
-          - {part: player, code: old, hw: true, only: "[bm][eo][su][ts]", times: 8}
-          - {part: player, code: new, hw: true, only: "mini", times: 1}
-          - {part: tv, code: new, hw: true, only: "", times: 1}
-          - {part: pages, code: new, hw: true, only: "", times: 1}
+          - {part: player, code: new, hw: true, only: "extras", times: 1}
+          - {part: pages, code: new, hw: true, only: "whole season", times: 1}
     defaults:
       run:
         working-directory: app
@@ -79,6 +76,8 @@ jobs:
           Start-Sleep 5
           curl.exe -s http://127.0.0.1:8099/health
           curl.exe -s http://127.0.0.1:7001/manifest.json
+          New-Item -ItemType Directory -Force build/windows/x64/runner/Debug/shaders | Out-Null
+          Copy-Item windows_overlay/shaders/anime4k build/windows/x64/runner/Debug/shaders/anime4k -Recurse -Force
           $bad = 0
           foreach ($i in 1..${{ matrix.times }}) {
             echo "RUN $i"

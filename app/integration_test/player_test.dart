@@ -2,9 +2,12 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
 import 'package:stream_player/desktop.dart';
 import 'package:stream_player/screens/player_screen.dart';
 import 'package:stream_player/screens/streams_screen.dart';
+import 'package:stream_player/widgets/seek_preview.dart';
 
 import 'support.dart';
 
@@ -325,6 +328,38 @@ void main() async {
     await key(t, LogicalKeyboardKey.space, then: 1.5);
     s = await guest(true);
     expect(s['playing'], isFalse, reason: 'the leader paused');
+    await g.removePointer();
+    await stopApp(t);
+  });
+
+  testWidgets('extras: even loudness, upscaling, seek preview, skip this release', (t) async {
+    await startApp(t, settings: {'normalizeAudio': true}, device: {'normalizeAudio': true});
+    await play(t, 'tt9001:1:1');
+    Future<String> prop(String k) => (player(t).platform as NativePlayer).getProperty(k);
+    expect(await prop('af'), contains('dynaudnorm'));
+    await key(t, LogicalKeyboardKey.keyU, then: 1);
+    expect(shows('Upscaling on'), isTrue, reason: texts(t).join(' | '));
+    expect(await prop('glsl-shaders'), contains('Anime4K'));
+    final a = pos(t);
+    await wait(t, 5);
+    expect(pos(t), greaterThan(a + 1), reason: 'keeps playing');
+    await key(t, LogicalKeyboardKey.keyU, then: 1);
+    expect(await prop('glsl-shaders'), isEmpty);
+    final size = t.getSize(find.byType(PlayerScreen));
+    final g = await t.createGesture(kind: PointerDeviceKind.mouse);
+    await g.addPointer(location: Offset(size.width / 2, size.height - 120));
+    await g.moveTo(Offset(size.width / 2, size.height - 56 - 18));
+    await wait(t, 3);
+    await shot('seek-preview');
+    expect(find.descendant(of: find.byType(SeekPreview), matching: find.byType(Video)), findsOneWidget);
+    expect(find.descendant(of: find.byType(SeekPreview), matching: find.textContaining('00:3')), findsOneWidget);
+    await g.moveTo(Offset(size.width / 2, 200));
+    await wait(t, 0.5);
+    await key(t, LogicalKeyboardKey.keyI, then: 1);
+    await tapText(t, 'Garbled picture: skip this release');
+    await wait(t, 3);
+    expect(app.badReleases, isNotEmpty);
+    await waitFor(t, () => playerPage != null && pos(t) > 1, 'another stream');
     await g.removePointer();
     await stopApp(t);
   });
