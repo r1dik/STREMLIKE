@@ -2476,7 +2476,10 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     _partyExpectPlaying = null;
     if (expect == p && _partyExpectAt != null && now.difference(_partyExpectAt!) < const Duration(seconds: 4)) return;
     if (_partyGuest) {
-      if (_started) _partyGuestTouched();
+      // Everyone is paused, or waiting for the leader's Play: stay paused.
+      final st = _partyState;
+      if (p && st != null && _partyStartTimer?.isActive != true && !_partyTarget(st).$2) _partySetPlaying(false);
+      if (_started || PartyLogic.byViewer(_lastInputAt, now)) _partyGuestTouched();
       return;
     }
     // The leader's own press: it goes to everyone (even right after this app
