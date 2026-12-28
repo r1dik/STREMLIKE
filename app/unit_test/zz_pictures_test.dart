@@ -17,12 +17,14 @@ void main() {
   for (final (name, size, story) in const [('phone', Size(360, 740), false), ('tv', Size(960, 540), true), ('pc', Size(1400, 860), false)]) {
     testWidgets('picture $name', (t) async {
       SharedPreferences.setMockInitialValues({});
+      await t.runAsync(() async {
       final fonts = jsonDecode(await rootBundle.loadString('FontManifest.json')) as List;
       for (final f in fonts) {
         final l = FontLoader(f['family'] as String);
         for (final a in f['fonts'] as List) { l.addFont(rootBundle.load(a['asset'] as String)); }
         await l.load();
       }
+      });
       Device.isTv = name == 'tv';
       t.view.physicalSize = size; t.view.devicePixelRatio = 1;
       final key = GlobalKey();
