@@ -31,3 +31,109 @@ jobs:
         with: {python-version: "3.12"}
       - run: pip install -q httpx
       - run: python tmp_ci/live.py
+  app:
+    if: contains(github.event.head_commit.message, '[unit]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - if: always()
+        run: flutter test unit_test
+  windows:
+    if: contains(github.event.head_commit.message, '[win')
+    runs-on: windows-2022
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {part: channels, code: new, hw: true, only: "", times: 1}
+    defaults:
+      run:
+        working-directory: app
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - if: matrix.code == 'old'
+        run: git checkout 15cd94e -- lib
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Windows project
+        run: |
+          flutter create --platforms=windows --project-name stream_player --org com.stremlike . | Out-Null
+          Remove-Item -Recurse -Force test -ErrorAction SilentlyContinue
+          flutter pub get | Out-Null
+          flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: The video engine the published app uses (pinned and checked as in windows.yml)
+        env:
+          MPV_TAG: "20261210"
+          MPV_ASSET: mpv-dev-x86_64-20261210-git-afd386480c.7z
+          MPV_SHA256: 9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5
+        run: |
+          $ErrorActionPreference = "Stop"
+          flutter build windows --debug | Select-Object -Last 3
+          Invoke-WebRequest "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/$env:MPV_TAG/$env:MPV_ASSET" -OutFile ../mpv-full.7z
+          if ((Get-FileHash ../mpv-full.7z -Algorithm SHA256).Hash.ToLower() -ne $env:MPV_SHA256) { throw "wrong SHA-256" }
+          7z x ../mpv-full.7z "-ompv-full" -y | Out-Null
+          $dll = Get-ChildItem mpv-full -Recurse -Filter libmpv-2.dll | Select-Object -First 1
+          Get-ChildItem build -Recurse -Filter libmpv-2.dll | ForEach-Object { $_.FullName; Copy-Item $dll.FullName $_.FullName -Force }
+      - name: Test
+        env:
+          API_TOKEN: test-token-0123456789abcdef
+          DATABASE_URL: sqlite:///./it.db
+          BRAIN_WARM: "0"
+          REPORTS_DIR: ./reports
+          PYTHONUTF8: "1"
+        run: |
+          $k = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps'
+          New-Item $k -Force | Out-Null
+          New-ItemProperty $k -Name DumpFolder -Value 'C:\dumps' -PropertyType ExpandString -Force | Out-Null
+          New-ItemProperty $k -Name DumpType -Value 2 -PropertyType DWord -Force | Out-Null
+          pip install -q -r ../tracker/requirements.txt
+          Start-Process python -ArgumentList "-m","uvicorn","app.main:app","--port","8099" -WorkingDirectory ../tracker -RedirectStandardError ../server.log -RedirectStandardOutput ../server.out
+          Start-Process python -ArgumentList "../tmp_ci/fake_addon.py","7001" -RedirectStandardError ../addon.log
+          Start-Sleep 5
+          curl.exe -s http://127.0.0.1:8099/health
+          curl.exe -s http://127.0.0.1:7001/manifest.json
+          New-Item -ItemType Directory -Force build/windows/x64/runner/Debug/shaders | Out-Null
+          Copy-Item windows_overlay/shaders/anime4k build/windows/x64/runner/Debug/shaders/anime4k -Recurse -Force
+          $bad = 0
+          foreach ($i in 1..${{ matrix.times }}) {
+            echo "RUN $i"
+            flutter test integration_test/${{ matrix.part }}_test.dart -d windows "--dart-define=SHOTS=${{ github.workspace }}/shots" --dart-define=HW=${{ matrix.hw }} --dart-define=OLD=${{ matrix.code == 'old' }} ${{ matrix.only && format('--name "{0}"', matrix.only) || '' }} --reporter expanded
+            if ($LASTEXITCODE) { $bad++ }
+          }
+          Get-Item build/windows/x64/runner/Debug/libmpv-2.dll | ForEach-Object { "ENGINE $([math]::Round($_.Length / 1MB)) MB" }
+          echo "BAD $bad of ${{ matrix.times }}"
+          exit $bad
+      - if: always()
+        run: |
+          Get-Content ../server.log -Tail 40
+          Get-ChildItem C:\dumps -ErrorAction SilentlyContinue | ForEach-Object {
+            $_.FullName
+            $cdb = "C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe"
+            if (Test-Path $cdb) { & $cdb -z $_.FullName -c ".ecxr; kb 40; lm; q" | Select-Object -Last 260 } else { "no cdb" }
+          }
+          Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='Application Error','Windows Error Reporting'} -MaxEvents 6 -ErrorAction SilentlyContinue | ForEach-Object { $_.Message }
+          Get-ChildItem "$env:APPDATA/StreamPlayer/logs" -ErrorAction SilentlyContinue | Select-Object -Last 1 | Get-Content -Tail 60
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots-${{ matrix.part }}
+          path: shots
