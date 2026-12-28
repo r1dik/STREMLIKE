@@ -127,6 +127,30 @@ void main() {
         await t.pumpWidget(const SizedBox());
       });
 
+      testWidgets('asks again when you\'re back from watching, at ${size.width.round()} wide', (t) async {
+        await open(t, const ChannelsScreen(), size);
+        final before = asked.length;
+        final nav = Navigator.of(t.element(find.byType(ChannelsScreen)));
+        // Watching replaces its page a few times, so the guide can't go by
+        // when the first one closed.
+        nav.push(MaterialPageRoute<void>(builder: (_) => const Text('looking')));
+        await t.pump();
+        await t.pump(const Duration(seconds: 1));
+        nav.pushReplacement(MaterialPageRoute<void>(builder: (_) => const Text('playing')));
+        await t.pump();
+        await t.pump(const Duration(seconds: 1));
+        expect(asked.length, before);
+        nav.pop();
+        await t.pump();
+        for (var i = 0; i < 40 && asked.length == before; i++) {
+          await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+          await t.pump();
+        }
+        expect(asked.length, before + 1);
+        await t.pump(const Duration(milliseconds: 500));
+        await t.pumpWidget(const SizedBox());
+      });
+
       testWidgets('a channel\'s schedule and shows at ${size.width.round()} wide', (t) async {
         await open(t, const ChannelScreen(id: 1, name: 'Toonami', all: []), size);
         expect(find.text('Robot Show'), findsOneWidget);

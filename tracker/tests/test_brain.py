@@ -256,7 +256,7 @@ def test_watch_together(monkeypatch):
         assert not s["playing"] and s["leader"] == host["members"][0]["name"]
         # The leader plays at 100s; the guest sees it
         s = c.post(f"/party/{host['id']}/sync", headers=hh, json={"action": "play", "position": 100}).json()
-        assert s["playing"] and s["position"] == 100
+        assert s["playing"] and 100 <= s["position"] < 101  # already moving
         s2 = c.post(f"/party/{host['id']}/sync", headers=gh, json={}).json()
         assert s2["version"] == s["version"] and s2["playing"]
         assert {m["name"] for m in s2["members"]} >= {"Sam"}

@@ -25,6 +25,7 @@ void openChannels(BuildContext context) =>
 mixin _Refreshing<T extends StatefulWidget> on State<T> {
   Timer? _timer;
   DateTime _asked = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _onTop = true;
 
   bool get settingUp;
   Future<void> refresh();
@@ -42,6 +43,20 @@ mixin _Refreshing<T extends StatefulWidget> on State<T> {
         setState(() {}); // progress, and what's on, move with the clock
       }
     });
+  }
+
+  /// Back from watching (or another page): programmes may have moved or been
+  /// swapped meanwhile.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final top = ModalRoute.of(context)?.isCurrent ?? true;
+    if (top && !_onTop) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _again();
+      });
+    }
+    _onTop = top;
   }
 
   Future<void> _again() {
