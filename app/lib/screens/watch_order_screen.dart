@@ -170,15 +170,7 @@ class _WatchOrderScreenState extends State<WatchOrderScreen> {
           padding: EdgeInsets.fromLTRB(side, 8, side, 12),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Wrap(spacing: 16, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
-              SizedBox(
-                width: narrow ? 120 : 220,
-                child: LinearProgressIndicator(
-                  value: out.isEmpty ? 0 : done / out.length,
-                  minHeight: 6,
-                  borderRadius: BorderRadius.circular(3),
-                ),
-              ),
-              Text('$done of ${out.length} watched', style: theme.textTheme.titleSmall),
+              // First, so Down on a TV remote goes from here to the order buttons.
               if (next != null)
                 FilledButton.icon(
                   autofocus: Device.isTv,
@@ -190,6 +182,18 @@ class _WatchOrderScreenState extends State<WatchOrderScreen> {
                   ),
                   onPressed: () => _open(next, play: true),
                 ),
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                SizedBox(
+                  width: narrow ? 120 : 220,
+                  child: LinearProgressIndicator(
+                    value: out.isEmpty ? 0 : done / out.length,
+                    minHeight: 6,
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Text('$done of ${out.length} watched', style: theme.textTheme.titleSmall),
+              ]),
             ]),
             if (order.story != null) ...[
               const SizedBox(height: 14),
@@ -215,7 +219,7 @@ class _WatchOrderScreenState extends State<WatchOrderScreen> {
             ),
           ]),
         ),
-        for (final (i, e) in list.indexed) 
+        for (final (i, e) in list.indexed)
           _tile(e,
               number: i + 1,
               next: e.key == next?.key,
