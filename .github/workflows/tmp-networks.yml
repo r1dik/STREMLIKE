@@ -1,0 +1,13 @@
+name: Temporary network check
+on:
+  push:
+    branches: [claude/networks-ci]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tmp_ci/networks_check.py
