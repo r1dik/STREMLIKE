@@ -152,6 +152,71 @@ def test_playing_the_same_video_again_waits_for_everyone():
         assert not c.post(f"{url}/sync", headers=hp, json={"ready": True, "video_id": "tt1"}).json()["held"]
 
 
+def _party_of_two(c):
+    host = c.post("/party", headers=AUTH, json={}).json()
+    guest = c.post("/party/join", json={"code": host["code"], "name": "Sam"}).json()
+    hp, gp = {**AUTH, "X-Party-Token": host["token"]}, {"X-Party-Token": guest["token"]}
+    url = f"/party/{host['id']}"
+    v = c.post(f"{url}/load", headers=hp, json={"type": "series", "meta_id": "tt1", "video_id": "tt1:1:1", "stream": STREAM}).json()
+    assert v["waiting_start"] and not v["playing"]
+
+    def sync(who, **body):
+        return c.post(f"{url}/sync", headers=hp if who == "host" else gp, json={"video_id": "tt1:1:1", **body}).json()
+
+    def marks(v):
+        return {m["name"]: m["ready"] for m in v["members"] if not m["host"]}
+    return url, hp, gp, sync, marks
+
+
+def test_nothing_plays_until_the_leader_presses_play():
+    with TestClient(app) as c:
+        url, hp, gp, sync, marks = _party_of_two(c)
+        assert marks(sync("guest", ready=False, buffering=True, position=0)) == {"Sam": False}
+        sync("host", ready=True, buffering=False, position=0)
+        # Everyone has a check mark: it still waits, and the guests are told so
+        v = sync("guest", ready=True, buffering=False, position=0)
+        assert marks(v) == {"Sam": True} and v["waiting_start"] and not v["playing"]
+        # The leader moves to another spot: the check mark goes until it's loaded there
+        v = sync("host", action="seek", position=300)
+        assert marks(v) == {"Sam": False} and v["waiting_start"]
+        assert marks(sync("guest", ready=True, buffering=False, position=0)) == {"Sam": False}
+        assert marks(sync("guest", ready=True, buffering=False, position=300.2)) == {"Sam": True}
+        # An older app doesn't say where it is
+        assert marks(sync("guest", ready=True, buffering=False)) == {"Sam": True}
+        # Back to the lobby: not loaded any more
+        assert marks(sync("guest", ready=False, video_id="")) == {"Sam": False}
+        sync("guest", ready=True, buffering=False, position=300)
+        v = sync("host", action="play", position=300, delay_ms=2000)
+        assert v["playing"] and not v["held"] and not v["waiting_start"] and v["at"] > v["now"]
+        # Paused later on: that isn't waiting to start
+        assert not sync("host", action="pause", position=310)["waiting_start"]
+        # The next episode waits for Play again
+        v = c.post(f"{url}/load", headers=hp, json={"type": "series", "meta_id": "tt1", "video_id": "tt1:1:2", "stream": STREAM}).json()
+        assert v["waiting_start"] and not v["playing"] and marks(v) == {"Sam": False}
+        c.post(f"{url}/end", headers=hp)
+
+
+def test_starting_without_someone_who_never_loads():
+    with TestClient(app) as c:
+        url, hp, gp, sync, marks = _party_of_two(c)
+        sync("host", ready=True, buffering=False, position=0)
+        sync("guest", ready=False, buffering=True)
+        # Without that, everyone would wait for them again
+        assert sync("host", action="play", position=0)["held"]
+        sync("host", action="pause", position=0)
+        v = sync("host", action="play", position=0, without_waiting=True)
+        assert v["playing"] and not v["held"]
+        assert not sync("guest", ready=False, buffering=True)["held"]
+        # Loaded after all: from now on they count again
+        assert not sync("guest", ready=True, buffering=False, position=4)["held"]
+        p = party._parties[url.split("/")[-1]]
+        assert not any(m.left_out for m in p.members.values())
+        # A guest can't use it
+        sync("host", action="pause", position=5)
+        assert not sync("guest", action="play", without_waiting=True)["playing"]
+        c.post(f"{url}/end", headers=hp)
+
+
 def test_a_guest_leaving_and_the_host_ending():
     with TestClient(app) as c:
         host = c.post("/party", headers=AUTH, json={}).json()

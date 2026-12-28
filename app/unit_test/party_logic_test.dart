@@ -8,24 +8,33 @@ void main() {
 
   group('ready', () {
     test('just opened is not ready (the file is open but nothing is loaded yet)', () {
-      expect(PartyLogic.ready(dur: 1400, buffering: false, pos: 0, bufferedTo: 0.5, steadyFor: steady), isFalse);
-      expect(PartyLogic.ready(dur: 1400, buffering: false, pos: 0, bufferedTo: 20, steadyFor: Duration.zero), isFalse);
-      expect(PartyLogic.ready(dur: 0, buffering: false, pos: 0, bufferedTo: 0, steadyFor: steady), isFalse);
-      expect(PartyLogic.ready(dur: 1400, buffering: true, pos: 0, bufferedTo: 20, steadyFor: steady), isFalse);
+      expect(PartyLogic.ready(dur: 1400, loading: false, pos: 0, ahead: 0.5, steadyFor: steady), isFalse);
+      expect(PartyLogic.ready(dur: 1400, loading: false, pos: 0, ahead: 20, steadyFor: Duration.zero), isFalse);
+      expect(PartyLogic.ready(dur: 0, loading: false, pos: 0, ahead: 0, steadyFor: steady), isFalse);
+      expect(PartyLogic.ready(dur: 1400, loading: true, pos: 0, ahead: 20, steadyFor: steady), isFalse);
     });
 
     test('loaded a few seconds ahead is ready', () {
-      expect(PartyLogic.ready(dur: 1400, buffering: false, pos: 0, bufferedTo: 8, steadyFor: steady), isTrue);
+      expect(PartyLogic.ready(dur: 1400, loading: false, pos: 0, ahead: 8, steadyFor: steady), isTrue);
       // Near the end there's less than 3 s left to load
-      expect(PartyLogic.ready(dur: 1400, buffering: false, pos: 1398, bufferedTo: 1399.5, steadyFor: steady), isTrue);
-      // A player that doesn't say how much is loaded: steady is enough
-      expect(PartyLogic.ready(dur: 1400, buffering: false, pos: 0, bufferedTo: 0, steadyFor: steady), isTrue);
+      expect(PartyLogic.ready(dur: 1400, loading: false, pos: 1398, ahead: 1.5, steadyFor: steady), isTrue);
+      // A very big picture on a TV stick: all it has room for is under 3 s
+      expect(PartyLogic.ready(dur: 1400, loading: false, pos: 0, ahead: 2, cacheFull: true, steadyFor: steady), isTrue);
     });
 
-    test('a guest waiting to start has to be at the spot', () {
-      expect(PartyLogic.ready(dur: 1400, buffering: false, pos: 0, bufferedTo: 8, steadyFor: steady, spot: 300), isFalse);
+    test('a player that doesn\'t say how much is loaded gets longer', () {
+      expect(PartyLogic.ready(dur: 1400, loading: false, pos: 0, ahead: null, steadyFor: steady), isFalse);
       expect(
-          PartyLogic.ready(dur: 1400, buffering: false, pos: 300.4, bufferedTo: 310, steadyFor: steady, spot: 300), isTrue);
+          PartyLogic.ready(dur: 1400, loading: false, pos: 0, ahead: null, steadyFor: const Duration(seconds: 7)), isTrue);
+    });
+
+    test('a guest has to be where everyone is', () {
+      bool at(double pos, {double slack = PartyLogic.spotSlack}) =>
+          PartyLogic.ready(dur: 1400, loading: false, pos: pos, ahead: 10, steadyFor: steady, spot: 300, slack: slack);
+      expect(at(0), isFalse);
+      expect(at(300.4), isTrue);
+      expect(at(296, slack: PartyLogic.catchUpSlack), isTrue);
+      expect(at(200, slack: PartyLogic.catchUpSlack), isFalse);
     });
   });
 
@@ -45,19 +54,33 @@ void main() {
     expect(PartyLogic.leaderFix(serverPlaying: true, playing: true, serverPos: 100, pos: 103), isNull);
   });
 
-  group('canStart', () {
-    final host = {'name': 'Bryan', 'host': true, 'ready': true};
-    test('started for someone to join: waits until they join and load', () {
-      expect(PartyLogic.canStart([host], leaderReady: true, needSomeone: true), isFalse);
-      expect(PartyLogic.canStart([host, {'name': 'Sam', 'ready': false}], leaderReady: true, needSomeone: true), isFalse);
-      expect(PartyLogic.canStart([host, {'name': 'Sam', 'ready': true}], leaderReady: true, needSomeone: true), isTrue);
+  group('mayStart', () {
+    Map m(String name, bool ready, {bool host = false}) => {'name': name, 'host': host, 'ready': ready};
+    final bryan = m('Bryan', true, host: true);
+    test('Play works once everyone has a check mark', () {
+      expect(PartyLogic.mayStart([bryan, m('Sam', false)]), isFalse);
+      expect(PartyLogic.mayStart([bryan, m('Sam', true), m('Alex', false)]), isFalse);
+      expect(PartyLogic.mayStart([bryan, m('Sam', true), m('Alex', true)]), isTrue);
     });
-    test('the leader has to be loaded too', () {
-      expect(PartyLogic.canStart([host, {'name': 'Sam', 'ready': true}], leaderReady: false, needSomeone: false), isFalse);
+    test('nobody joined: Play is up to the leader', () => expect(PartyLogic.mayStart([bryan]), isTrue));
+    test('going without someone who never loads', () {
+      expect(PartyLogic.mayStart([bryan, m('Sam', false)], withoutWaiting: true), isTrue);
     });
-    test('a lobby pick with nobody there starts right away', () {
-      expect(PartyLogic.canStart([host], leaderReady: true, needSomeone: false), isTrue);
+    test('the leader has to be loaded either way', () {
+      final l = m('Bryan', false, host: true);
+      expect(PartyLogic.mayStart([l, m('Sam', true)]), isFalse);
+      expect(PartyLogic.mayStart([l, m('Sam', false)], withoutWaiting: true), isFalse);
     });
+    test('who everyone is waiting for', () {
+      expect(PartyLogic.names(PartyLogic.notReady([bryan, m('Sam', false)])), 'Sam');
+      expect(PartyLogic.names([m('Sam', false), m('Alex', false)]), 'Sam and Alex');
+      expect(PartyLogic.names([m('Sam', false), m('Alex', false), m('Kim', false)]), 'Sam, Alex and Kim');
+    });
+  });
+
+  test('an answer older than the last one is left alone', () {
+    expect(PartyLogic.outdated(4, 5), isTrue);
+    expect(PartyLogic.outdated(5, 5), isFalse);
   });
 
   test('byViewer: only a press just before counts', () {

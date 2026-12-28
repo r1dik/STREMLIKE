@@ -11,21 +11,33 @@ class PartyLogic {
   /// How close a waiting guest has to be to where everyone starts.
   static const spotSlack = 1.5;
 
+  /// How close a guest catching up with a playing video has to be.
+  static const catchUpSlack = 5.0;
+
+  /// The same when the player can't say how much is loaded ahead.
+  static const steadyUnknown = Duration(seconds: 6);
+
   /// This player has the video open, loaded a few seconds ahead and, when
   /// [spot] is given (everyone is waiting to start there), is at that spot.
-  /// [bufferedTo] is how far the video is loaded (0 when the player doesn't
-  /// say: then the steady time alone counts).
+  /// [loading]: the player is still opening, jumping or stalled. [ahead]: the
+  /// seconds loaded past [pos] (null when the player doesn't say).
+  /// [cacheFull]: it has loaded all it has room for.
   static bool ready({
     required double dur,
-    required bool buffering,
+    required bool loading,
     required double pos,
-    required double bufferedTo,
+    required double? ahead,
     required Duration steadyFor,
+    bool cacheFull = false,
     double? spot,
+    double slack = spotSlack,
   }) {
-    if (dur <= 0 || buffering || steadyFor < steadyNeeded) return false;
-    if (bufferedTo > 0 && bufferedTo - pos < aheadNeeded && bufferedTo < dur - 1) return false;
-    if (spot != null && (spot - pos).abs() > spotSlack) return false;
+    if (dur <= 0 || loading || steadyFor < steadyNeeded) return false;
+    if (!cacheFull) {
+      if (ahead == null && steadyFor < steadyUnknown) return false;
+      if (ahead != null && ahead < aheadNeeded && pos + ahead < dur - 1) return false;
+    }
+    if (spot != null && (spot - pos).abs() > slack) return false;
     return true;
   }
 
@@ -49,15 +61,28 @@ class PartyLogic {
     return null;
   }
 
-  /// The leader can start everyone: their own video is ready, everyone who
-  /// joined is ready, and (when they started it for someone to join) at
-  /// least one person has joined.
-  static bool canStart(List<Map> members, {required bool leaderReady, required bool needSomeone}) {
-    if (!leaderReady) return false;
-    final others = members.where((m) => m['host'] != true).toList();
-    if (needSomeone && others.isEmpty) return false;
-    return others.every((m) => m['ready'] == true);
+  /// Who hasn't loaded the video yet (no check mark), the leader included.
+  static List<Map> notReady(List<Map> members) => members.where((m) => m['ready'] != true).toList();
+
+  /// Whether the leader's Play may start everyone: their own video is loaded,
+  /// and so is everyone else's, unless they chose to go [withoutWaiting].
+  /// Nothing starts by itself, ever: this only answers a press of Play.
+  static bool mayStart(List<Map> members, {bool withoutWaiting = false}) {
+    final loading = notReady(members);
+    if (loading.any((m) => m['host'] == true)) return false;
+    return withoutWaiting || loading.isEmpty;
   }
+
+  /// "Sam", "Sam and Alex", "Sam, Alex and Kim".
+  static String names(Iterable<Map> members) {
+    final n = members.map((m) => '${m['name']}').toList();
+    if (n.length < 2) return n.join();
+    return '${n.sublist(0, n.length - 1).join(', ')} and ${n.last}';
+  }
+
+  /// Answers can arrive out of order: one older than what's already been
+  /// followed says nothing new.
+  static bool outdated(int version, int followed) => version < followed;
 
   /// Whether a change to the player came from the viewer: they pressed a key,
   /// clicked, touched or used a remote just before it.

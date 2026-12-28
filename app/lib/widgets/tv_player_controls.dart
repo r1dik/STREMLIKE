@@ -114,6 +114,12 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
     if (_onTop && !(widget.cardFocused?.call() ?? false)) _root.requestFocus();
   }
 
+  bool get menuOpen => _visible;
+
+  void closeMenu() {
+    if (_visible) _close();
+  }
+
   /// A card over the video is gone: the remote works the player again.
   void takeFocus() {
     if (!_visible && _onTop) _root.requestFocus();
