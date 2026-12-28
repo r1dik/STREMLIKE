@@ -249,6 +249,7 @@ class _WatchOrderScreenState extends State<WatchOrderScreen> {
       if (e.ownOrder) 'Has a watch order of its own',
     ];
     return Padding(
+      key: ValueKey(e.key), // switching orders moves it, amber edge and all
       padding: EdgeInsets.symmetric(horizontal: narrow ? 6 : 20, vertical: 2),
       child: Material(
         // The one you're up to sits on a raised strip with an amber edge,

@@ -5,8 +5,7 @@ sys.path.insert(0, "tracker")
 import httpx
 from app import brain, franchise, watch_order
 
-STARTS = ["tt1480925","tt2560140","tt9335498","tt0434665","tt0988818","tt12343534","tt2359704","tt5626028","tt1910272","tt2250192","tt2051178","tt0374407","tt0988824","tt9054364",
- "anilist:20464","anilist:934","anilist:1412","anilist:20605","anilist:467","anilist:136","anilist:356","anilist:1575","anilist:2167","anilist:530","anilist:527"]
+STARTS = ["tt1480925","tt2051178","tt0374407","tt0434665","tt0988818","anilist:9253","mal:31757"]
 last = [0.0]
 async def pace(req):
     if "anilist" in req.url.host:

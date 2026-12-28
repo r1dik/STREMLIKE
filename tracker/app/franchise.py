@@ -36,8 +36,8 @@ _titles: dict[int, tuple[float, Title | None]] = {}
 _orders: dict[int, tuple[float, Order]] = {}
 _starts: dict[str, tuple[float, list[int]]] = {}  # meta id -> the anime it stands for
 _ids: dict[int, tuple[float, dict]] = {}  # AniList id -> its other ids
-# One at a time: AniList only takes so many questions a minute, and two pages
-# of the same series would ask the same ones.
+# One series at a time: AniList only takes so many questions a minute, and two
+# pages of the same series would ask the same ones.
 _lock = asyncio.Lock()
 
 
@@ -122,16 +122,14 @@ def _first(anime: list[int], titles: dict[int, Title], type_: str) -> int | None
 
 async def available(meta_id: str, imdb: str | None, type_: str) -> bool:
     """Whether there's more than one title to put in order. Asks AniList at
-    most once, so title pages can check as they open."""
+    most twice, so title pages can check as they open."""
     anime = await _anime_for(meta_id, imdb)
     if not anime:
         return False
     if len(set(anime)) > 1:
         return True
-    async with _lock:
-        titles = await fetch(anime[:1])
-        t = titles.get(anime[0])
-        return bool(t and t.links and await fetch(sorted({o for _, o in t.links})[:50]))
+    t = (await fetch(anime[:1])).get(anime[0])
+    return bool(t and t.links and await fetch(sorted({o for _, o in t.links})[:50]))
 
 
 async def order_for(meta_id: str, imdb: str | None, type_: str) -> tuple[int, Order] | None:
@@ -177,7 +175,6 @@ async def ids_for(order: Order) -> dict[int, Ids]:
         imdb = data.get("imdb")
         out[i] = Ids(own=[*own, f"anilist:{i}"], imdb=imdb if isinstance(imdb, str) and _IMDB.match(imdb) else None,
                      seasons={data[k] for k in ("themoviedb-season", "thetvdb-season") if isinstance(data.get(k), int)})
-
     return out
 
 
