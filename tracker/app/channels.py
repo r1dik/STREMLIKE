@@ -36,6 +36,7 @@ from . import brain, categories, lists, seasons, server_log, toonami
 from .db import SessionLocal
 from .models import Channel, ChannelShow, ChannelSlot, CustomList
 
+HOUR = 3600
 DAY = 86400
 DAY_START = 16 * 3600  # the line-up starts at 4 PM local time
 EARLY = 12 * 60  # the new day may start this much before that
@@ -101,10 +102,10 @@ def toonami_shows() -> list[dict]:
     out = []
     for s in toonami.SHOWS:
         if s.get("mal"):
-            src: dict[str, Any] = {"mal": s["mal"], "exact": s["exact"]}
+            src: dict[str, Any] = {"mal": s["mal"]}
             key = f"mal:{s['mal'][0]}"
         else:
-            src = {"id": s["imdb"], **({"season": s["season"]} if s.get("season") else {})}
+            src = {"id": s["imdb"], **{k: s[k] for k in ("season", "minutes") if s.get(k)}}
             key = s["imdb"] + (f":{s['season']}" if s.get("season") else "")
         out.append({"key": key, "name": s["name"], "poster": None, "movie": False, "anime": s["anime"],
                     "sources": [[src]]})
@@ -126,7 +127,7 @@ async def _resolve(sources: list) -> list | None:
                     for m, mal in zip(maps, parts[0]["mal"])])
         out.append([{"id": f"mal:{mal}"} for mal in parts[0]["mal"]])
         tts = [m.get("imdb") for m in maps]
-        if not parts[0].get("exact") and all(isinstance(t, str) and t.startswith("tt") for t in tts):
+        if all(isinstance(t, str) and t.startswith("tt") for t in tts):
             out.append([{"id": t} for t in dict.fromkeys(tts)])
     seen, unique = set(), []
     for parts in out:
@@ -152,14 +153,17 @@ def minutes_of(text: Any) -> float | None:
     return float(total) if 0 < total < 600 else None
 
 
-def episodes_of(meta: dict, *, season: int | None = None, movie: bool = False, now: float | None = None) -> list[list]:
+def episodes_of(meta: dict, *, season: int | None = None, movie: bool = False, minutes: float | None = None,
+                now: float | None = None) -> list[list]:
     """[video id, meta id, type, season, episode, title, minutes] for every
     episode that's out, in order, without specials."""
     now = time.time() if now is None else now
     mid, type_ = str(meta.get("id") or ""), str(meta.get("type") or ("movie" if movie else "series"))
     if movie:
         return [[mid, mid, type_, None, None, "", minutes_of(meta.get("runtime")) or 105]]
-    usual = minutes_of(meta.get("runtime")) or 24
+    # Some sites give a show's length as "1 min" or "160 min".
+    usual = minutes_of(meta.get("runtime")) or 0
+    usual = minutes or (usual if 15 <= usual <= 70 else 24)
     rows = []
     for v in meta.get("videos") or []:
         if not isinstance(v, dict) or not v.get("id"):
@@ -173,7 +177,7 @@ def episodes_of(meta: dict, *, season: int | None = None, movie: bool = False, n
             continue
         rows.append((s, e if isinstance(e, int) else 0,
                      [str(v["id"]), mid, type_, s, e if isinstance(e, int) else None,
-                      str(v.get("title") or v.get("name") or ""), minutes_of(v.get("runtime")) or usual]))
+                      str(v.get("title") or v.get("name") or ""), own if (own := minutes_of(v.get("runtime")) or 0) >= 3 else usual]))
     rows.sort(key=lambda r: r[:2])
     return [r[2] for r in rows]
 
@@ -212,7 +216,7 @@ async def _load(addons: list[str], parts: list[dict], movie: bool) -> tuple[list
         if meta is None:
             failed = failed or bad
             continue
-        eps += episodes_of(meta, season=p.get("season"), movie=movie)
+        eps += episodes_of(meta, season=p.get("season"), movie=movie, minutes=p.get("minutes"))
         poster = poster or meta.get("poster")
     return eps, poster, failed
 
@@ -355,6 +359,9 @@ def set_length(db: Session, slot: ChannelSlot, seconds: float, now: int) -> None
     _set_end(db, slot, slot.starts + int(seconds))
 
 
+_bad: dict[int, float] = {}  # shows that were swapped out lately: not the first pick as a stand-in
+
+
 def swap(db: Session, ch: Channel, slot: ChannelSlot, ep: int | None = None) -> bool:
     """This one can't be played: another episode of the same show ([ep]), or
     another show in its place. False when there's nothing else."""
@@ -373,7 +380,8 @@ def swap(db: Session, ch: Channel, slot: ChannelSlot, ep: int | None = None) -> 
         if not shows:
             return False
         # One that isn't on for a while, and that's known to play if possible.
-        shows.sort(key=lambda s: (s.id in planned, s.status != "ok", -planned.index(s.id) if s.id in planned else 0, s.pos))
+        _bad[slot.show_id] = time.monotonic()
+        shows.sort(key=lambda s: (time.monotonic() - _bad.get(s.id, -HOUR) < HOUR, s.id in planned, s.status != "ok", -planned.index(s.id) if s.id in planned else 0, s.pos))
         show = shows[0]
         eps = _eps(show)
         ep = show.next_ep % len(eps)
