@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, func, inspect, select, text
 from sqlalchemy.orm import Session
 
-from . import brain, browse, categories, debrid, filler, lists, party, ratings, seasons, server_log
+from . import brain, browse, categories, debrid, filler, franchise, lists, party, ratings, seasons, server_log
 from .db import Base, SessionLocal, engine, get_db
 from .models import (OWNER_ID, CustomList, CustomListItem, HistoryItem, LibraryItem, ProblemReport, Progress, SkipSegment, SyncedSettings,
                      User, utcnow)
@@ -453,7 +453,7 @@ def find_progress(db: Session, uid: int, video_id: str) -> Progress | None:
 
 @app.get("/health")
 def health():
-    features = ["party-lobby", "profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings", "update-now", "browse", "server-search", "filler", "debrid", "reports", "because", "airing", "settings-merge", "invites", "public-url", "debrid-progress", "friend-uncached", "ready-next", "lists"]
+    features = ["party-lobby", "profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings", "update-now", "browse", "server-search", "filler", "debrid", "reports", "because", "airing", "settings-merge", "invites", "public-url", "debrid-progress", "friend-uncached", "ready-next", "lists", "watch-order"]
     if SHARE_ADDONS:
         features += ["shared-addons", "shared-keys"]
     if GITHUB_TOKEN:
@@ -847,6 +847,44 @@ async def filler_episodes(
     (name=... repeated, or names=a|b). Episode numbers count from the start
     of the whole show."""
     return await filler.lookup([*name, *[n for n in names.split("|") if n]][:4])
+
+
+def _seen_and_saved(user_id: int, ids: list[str]) -> tuple[list[tuple], set[str]]:
+    with SessionLocal() as db:
+        rows = db.execute(
+            select(HistoryItem.meta_id, HistoryItem.video_id, HistoryItem.season, HistoryItem.episode)
+            .where(HistoryItem.user_id == user_id, HistoryItem.meta_id.in_(ids)).distinct()
+        ).all()
+        saved = db.scalars(select(LibraryItem.meta_id).where(
+            LibraryItem.user_id == user_id, LibraryItem.meta_id.in_(ids))).all()
+    return [tuple(r) for r in rows], set(saved)
+
+
+@app.get("/watch-order/check")
+async def watch_order_check(_: CurrentUser, id: str = Query(max_length=64), imdb: str | None = Query(None, max_length=20),
+                            type: str = "series"):
+    """Whether a title is an anime with other seasons, movies or OVAs."""
+    try:
+        return {"available": await franchise.available(id, imdb, type)}
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"Couldn't check: {franchise.why(e)}") from e
+
+
+@app.get("/watch-order")
+async def watch_order_page(user: CurrentUser, id: str = Query(max_length=64), imdb: str | None = Query(None, max_length=20),
+                           type: str = "series"):
+    """Every season, movie and OVA of an anime's series in order, with what
+    this profile has watched. {"found": false} for anything else."""
+    try:
+        got = await franchise.order_for(id, imdb, type)
+        ids = await franchise.ids_for(got[1]) if got else {}
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"Couldn't load the watch order: {franchise.why(e)}") from e
+    if got is None:
+        return {"found": False}
+    every = {x for i in ids.values() for x in [*i.own, *([i.imdb] if i.imdb else [])]}
+    rows, saved = await asyncio.to_thread(_seen_and_saved, user.id, sorted(every))
+    return {"found": True, **franchise.page(*got, ids, id, rows, saved)}
 
 
 @app.get("/search")
