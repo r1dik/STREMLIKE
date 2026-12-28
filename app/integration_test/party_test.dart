@@ -23,11 +23,8 @@ final layout = env['LAYOUT'] ?? 'pc';
 final dir = env['SYNC']!;
 const guestAddon = 'http://127.0.0.1:7002';
 
-final _log = File('$dir/${env['ROLE']}.log').openWrite(mode: FileMode.append);
-void say(String s) {
-  _log.writeln('${DateTime.now().millisecondsSinceEpoch} $s');
-  debugPrint(s);
-}
+final _log = File('$dir/${env['ROLE']}.log').openSync(mode: FileMode.append);
+void say(String s) => _log.writeStringSync('${DateTime.now().millisecondsSinceEpoch} $s\n');
 
 void mark(String name, [String value = '']) {
   say('MARK $name $value');
@@ -79,9 +76,18 @@ void sample(WidgetTester t) {
 Future<void> pressPlay(WidgetTester t) => key(t, layout == 'tv' ? LogicalKeyboardKey.select : LogicalKeyboardKey.space);
 
 void main() async {
-  await setUpAll_();
+  say('main');
+  try {
+    await setUpAll_();
+  } catch (e, st) {
+    say('SETUP FAILED $e\n$st');
+    exit(3);
+  }
+  say('set up');
+  debugPrint = (m, {wrapWidth}) => say('PRINT $m');
   testWidgets('watch together', timeout: const Timeout(Duration(minutes: 20)), (t) async {
     var ok = false;
+    say('test runs');
     try {
       await startApp(t, tv: layout == 'tv', phone: layout == 'phone');
       if (host) {
@@ -99,7 +105,7 @@ void main() async {
       if (!marked('failed')) mark('failed');
     }
     _sampler?.cancel();
-    await _log.flush();
+    _log.flushSync();
     exit(ok ? 0 : 1);
   });
 }

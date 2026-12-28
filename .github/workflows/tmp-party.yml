@@ -69,20 +69,24 @@ jobs:
           Start-Process python -ArgumentList "../tmp_ci/fake_addon.py","7001" -RedirectStandardError ../addon1.log
           Start-Process python -ArgumentList "../tmp_ci/fake_addon.py","7002" -RedirectStandardError ../addon2.log
           Start-Process python -ArgumentList "../tmp_ci/guest_proxy.py" -RedirectStandardError ../proxy.log
-          Start-Sleep 5
-          curl.exe -s http://127.0.0.1:8100/health
+          foreach ($u in 'http://127.0.0.1:8099/health','http://127.0.0.1:8100/health','http://127.0.0.1:7001/manifest.json','http://127.0.0.1:7002/manifest.json') { curl.exe -sS --retry 20 --retry-delay 1 --retry-all-errors -m 5 -o NUL -w "%{http_code} $u`n" $u }
           $exe = (Get-ChildItem build/windows -Recurse -Filter stream_player.exe | Select-Object -First 1).FullName
           $env:SYNC = "${{ github.workspace }}/sync"; New-Item -ItemType Directory -Force $env:SYNC | Out-Null
           $env:ROLE = "host"; $env:WHO = "Bryan"; $env:LAYOUT = "${{ matrix.host }}"; $env:SERVER = "http://127.0.0.1:8099"
-          $h = Start-Process $exe -PassThru
+          $h = Start-Process $exe -PassThru -RedirectStandardOutput ../host.out -RedirectStandardError ../host.err
           Start-Sleep 4
           $env:ROLE = "guest"; $env:WHO = "Sam"; $env:LAYOUT = "${{ matrix.guest }}"; $env:SERVER = "http://127.0.0.1:8100"
-          $g = Start-Process $exe -PassThru
+          $g = Start-Process $exe -PassThru -RedirectStandardOutput ../guest.out -RedirectStandardError ../guest.err
           $null = $h.Handle; $null = $g.Handle
           $end = (Get-Date).AddMinutes(16)
-          while ((Get-Date) -lt $end -and -not ($h.HasExited -and $g.HasExited)) { Start-Sleep 2 }
-          Get-Content "$env:SYNC/host.log" | Select-String -NotMatch " POS " | ForEach-Object { "HOST  $_" }
-          Get-Content "$env:SYNC/guest.log" | Select-String -NotMatch " POS " | ForEach-Object { "GUEST $_" }
+          while ((Get-Date) -lt $end -and -not ($h.HasExited -and $g.HasExited)) {
+            Start-Sleep 2
+            if (((Get-Date) -gt $end.AddMinutes(-14.5)) -and -not (Select-String -Quiet "test runs" "$env:SYNC/host.log" -ErrorAction SilentlyContinue)) { "the host's test never started"; break }
+          }
+          Get-Content ../host.out, ../host.err, ../guest.out, ../guest.err -ErrorAction SilentlyContinue | Select-Object -Last 60
+          Get-Process stream_player -ErrorAction SilentlyContinue | Format-List Id, Responding, MainWindowTitle, CPU
+          Get-Content "$env:SYNC/host.log" -ErrorAction SilentlyContinue | Select-String -NotMatch " POS " | ForEach-Object { "HOST  $_" }
+          Get-Content "$env:SYNC/guest.log" -ErrorAction SilentlyContinue | Select-String -NotMatch " POS " | ForEach-Object { "GUEST $_" }
           python ../tmp_ci/drift.py $env:SYNC
           "host exit $($h.ExitCode), guest exit $($g.ExitCode)"
           if (-not $h.HasExited -or -not $g.HasExited -or $h.ExitCode -ne 0 -or $g.ExitCode -ne 0) { exit 1 }

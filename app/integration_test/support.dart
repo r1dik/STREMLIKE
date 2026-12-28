@@ -32,6 +32,7 @@ late AppState app;
 int profile = 1;
 int _n = 0;
 
+void Function(String)? step;
 Future<void> setUpAll_() async {
   binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
