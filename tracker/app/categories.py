@@ -5,8 +5,9 @@ The words are matched against what TMDB and AniList already sort titles by:
 genres on both, keywords on TMDB (needs your TMDB key) and tags on AniList (no
 key). Both word lists are asked for live and saved for a day, so new tags and
 keywords work without an update. TV networks ("90s Nickelodeon") are in
-networks.py, because TMDB can't be asked for a network by name. Nothing is guessed: words neither of them
-knows are reported back, so the app can say what it left out.
+networks.py, because TMDB can't be asked for a network by name. Nothing is
+guessed: words nobody knows are reported back, so the app can say what it left
+out.
 """
 
 from __future__ import annotations
