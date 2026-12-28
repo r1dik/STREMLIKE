@@ -11,6 +11,7 @@ import '../widgets/poster.dart';
 import '../widgets/slow_zoom.dart';
 import 'person_screen.dart';
 import 'collection_screen.dart';
+import 'watch_order_screen.dart';
 import '../nav.dart';
 import '../trailer.dart';
 import '../device.dart';
@@ -23,7 +24,10 @@ import '../theme.dart';
 class DetailsScreen extends StatefulWidget {
   final String type;
   final String id;
-  const DetailsScreen({super.key, required this.type, required this.id});
+
+  /// The season to open on (otherwise the first with something to watch).
+  final int? season;
+  const DetailsScreen({super.key, required this.type, required this.id, this.season});
 
   @override
   State<DetailsScreen> createState() => _DetailsScreenState();
@@ -63,8 +67,11 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
   /// The id it's in the library under (a title can be opened by another of
   /// its ids).
   String? _libraryId;
-  int? _season;
+  late int? _season = widget.season;
   int _version = -1;
+
+  /// An anime with other seasons, movies or OVAs to put in order.
+  bool _hasOrder = false;
 
   @override
   void initState() {
@@ -72,6 +79,18 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
     app = context.read<AppState>();
     _meta = app.addons.meta(app.manifests, widget.type, widget.id);
     _loadLibrary();
+    _checkOrder();
+  }
+
+  Future<void> _checkOrder() async {
+    final t = app.tracker;
+    if (t == null || !app.trackerFeatures.contains('watch-order')) return;
+    try {
+      final meta = await _meta;
+      if (meta == null) return;
+      final yes = await t.hasWatchOrder(meta.id, meta.type, imdb: meta.ids['imdb']);
+      if (yes && mounted) setState(() => _hasOrder = true);
+    } catch (_) {} // no button this time
   }
 
   Future<void> _loadWatched() async {
@@ -690,6 +709,14 @@ class _DetailsScreenState extends State<DetailsScreen> with RouteAware {
                                 onPressed: () => _toggleWatched(meta, meta.id),
                               ),
                             if (!isSeries) _downloadButton(meta, null, labelled: true),
+                            if (_hasOrder)
+                              OutlinedButton.icon(
+                                icon: const Icon(Icons.format_list_numbered),
+                                label: const Text('Watch order'),
+                                onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                                    builder: (_) => WatchOrderScreen(
+                                        type: meta.type, id: meta.id, imdb: meta.ids['imdb'], name: meta.name))),
+                              ),
                           ]),
                         ],
                       ),
