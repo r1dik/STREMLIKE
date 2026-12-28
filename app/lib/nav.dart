@@ -8,9 +8,9 @@ import 'settings.dart';
 /// Lets pages know when another page covers them (e.g. to pause a trailer).
 final routeObserver = RouteObserver<ModalRoute<void>>();
 
-Future<void> openDetails(BuildContext context, String type, String id) async {
+Future<void> openDetails(BuildContext context, String type, String id, {int? season}) async {
   await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => DetailsScreen(type: type, id: id)));
+      MaterialPageRoute(builder: (_) => DetailsScreen(type: type, id: id, season: season)));
   if (context.mounted) context.read<AppState>().bumpHistory();
 }
 
