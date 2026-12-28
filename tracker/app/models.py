@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import false, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, false, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
@@ -130,6 +130,66 @@ class CustomListItem(Base):
     kids_ok: Mapped[str] = mapped_column(String(16), default="", server_default="")
     removed: Mapped[bool] = mapped_column(default=False, server_default=false())
     added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Channel(Base):
+    """A TV channel of your own: a set of shows and a schedule that runs on
+    its own clock, one episode of each in turn (see channels.py)."""
+
+    __tablename__ = "channels"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    preset: Mapped[str] = mapped_column(String(32), default="")  # "toonami", or "" for your own
+    query: Mapped[str] = mapped_column(String(100), default="")  # the category it was typed from
+    list_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # follows this list of yours
+    # Anime only airs when a stream says it has your audio language.
+    my_audio: Mapped[bool] = mapped_column(default=True, server_default=true())
+    tz: Mapped[int] = mapped_column(Integer, default=0)  # minutes from UTC where you watch
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ChannelShow(Base):
+    """One show (or movie) on a channel, and where it's up to there."""
+
+    __tablename__ = "channel_shows"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    channel_id: Mapped[int] = mapped_column(ForeignKey("channels.id", ondelete="CASCADE"), index=True)
+    key: Mapped[str] = mapped_column(String(64))  # the id it was added with
+    name: Mapped[str] = mapped_column(String(512), default="")
+    poster: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    movie: Mapped[bool] = mapped_column(default=False)
+    anime: Mapped[bool] = mapped_column(default=False)
+    sources: Mapped[str] = mapped_column(Text, default="[]")  # ids to try, in order (JSON)
+    source: Mapped[int] = mapped_column(Integer, default=0)  # the one in use
+    episodes: Mapped[str] = mapped_column(Text, default="[]")  # its episodes, in order (JSON)
+    loaded_at: Mapped[int] = mapped_column(BigInteger, default=0)
+    pos: Mapped[int] = mapped_column(Integer, default=0)
+    next_ep: Mapped[int] = mapped_column(Integer, default=0)  # index into episodes
+    removed: Mapped[bool] = mapped_column(default=False)
+    # "new" (not looked up yet), "ok", "missing" (your addons don't know it)
+    # or "none" (no stream that's ready to play)
+    status: Mapped[str] = mapped_column(String(16), default="new")
+    checked_at: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
+class ChannelSlot(Base):
+    """One programme on a channel's schedule. Times are unix seconds."""
+
+    __tablename__ = "channel_slots"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    channel_id: Mapped[int] = mapped_column(ForeignKey("channels.id", ondelete="CASCADE"), index=True)
+    show_id: Mapped[int] = mapped_column(Integer)
+    starts: Mapped[int] = mapped_column(BigInteger, index=True)
+    ends: Mapped[int] = mapped_column(BigInteger)
+    day: Mapped[int] = mapped_column(Integer)  # the broadcast day, and its place in it
+    idx: Mapped[int] = mapped_column(Integer)
+    ep: Mapped[int] = mapped_column(Integer)  # index into the show's episodes
+    data: Mapped[str] = mapped_column(Text, default="{}")  # what's shown and played (JSON)
+    timed: Mapped[bool] = mapped_column(default=False)  # the real length is known
 
 
 class SkipSegment(Base):

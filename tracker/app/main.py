@@ -20,9 +20,9 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, func, inspect, select, text
 from sqlalchemy.orm import Session
 
-from . import brain, browse, categories, debrid, filler, lists, party, ratings, seasons, server_log
+from . import brain, browse, categories, channels, channels_api, debrid, filler, lists, party, ratings, seasons, server_log
 from .db import Base, SessionLocal, engine, get_db
-from .models import (OWNER_ID, CustomList, CustomListItem, HistoryItem, LibraryItem, ProblemReport, Progress, SkipSegment, SyncedSettings,
+from .models import (OWNER_ID, Channel, ChannelShow, ChannelSlot, CustomList, CustomListItem, HistoryItem, LibraryItem, ProblemReport, Progress, SkipSegment, SyncedSettings,
                      User, utcnow)
 
 API_TOKEN = os.environ.get("API_TOKEN", "")
@@ -164,7 +164,7 @@ async def _warm_loop() -> None:
 async def lifespan(_: FastAPI):
     setup_database()
     background = os.environ.get("BRAIN_WARM", "1") != "0"
-    tasks = [asyncio.create_task(loop()) for loop in (_warm_loop, _seasons_loop, _lists_loop)] if background else []
+    tasks = [asyncio.create_task(loop()) for loop in (_warm_loop, _seasons_loop, _lists_loop, channels.loop)] if background else []
     yield
     for t in tasks:
         t.cancel()
@@ -453,7 +453,7 @@ def find_progress(db: Session, uid: int, video_id: str) -> Progress | None:
 
 @app.get("/health")
 def health():
-    features = ["party-lobby", "profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings", "update-now", "browse", "server-search", "filler", "debrid", "reports", "because", "airing", "settings-merge", "invites", "public-url", "debrid-progress", "friend-uncached", "ready-next", "lists"]
+    features = ["party-lobby", "profiles", "brain", "addon-proxy", "remote", "alerts", "backups", "wake", "party", "stats", "pins", "search", "completed", "ratings", "update-now", "browse", "server-search", "filler", "debrid", "reports", "because", "airing", "settings-merge", "invites", "public-url", "debrid-progress", "friend-uncached", "ready-next", "lists", "channels"]
     if SHARE_ADDONS:
         features += ["shared-addons", "shared-keys"]
     if GITHUB_TOKEN:
@@ -2085,6 +2085,13 @@ ListName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1,
 Short = Annotated[str, StringConstraints(max_length=64)]
 
 
+# TV channels live in channels.py / channels_api.py.
+channels.hooks.settings = _profile_settings
+channels.hooks.hidden = _hidden_services
+channels.hooks.tmdb_key = _tmdb_key_of
+app.include_router(channels_api.router(current_user))
+
+
 class AnimeIds(BaseModel):
     mal: int | None = None
     anilist: int | None = None
@@ -2519,7 +2526,10 @@ def delete_user(user_id: int, me: CurrentUser, db: Session = Depends(get_db)):
         raise HTTPException(400, "The main profile can't be removed")
     db.execute(delete(CustomListItem).where(
         CustomListItem.list_id.in_(select(CustomList.id).where(CustomList.user_id == user_id))))
-    for model in (Progress, LibraryItem, HistoryItem, SyncedSettings, CustomList):
+    theirs = select(Channel.id).where(Channel.user_id == user_id)
+    for part in (ChannelSlot, ChannelShow):
+        db.execute(delete(part).where(part.channel_id.in_(theirs)))
+    for model in (Progress, LibraryItem, HistoryItem, SyncedSettings, CustomList, Channel):
         db.execute(delete(model).where(model.user_id == user_id))
     db.execute(delete(User).where(User.id == user_id))
     db.commit()
