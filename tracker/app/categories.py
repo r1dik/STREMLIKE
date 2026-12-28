@@ -4,8 +4,10 @@
 The words are matched against what TMDB and AniList already sort titles by:
 genres on both, keywords on TMDB (needs your TMDB key) and tags on AniList (no
 key). Both word lists are asked for live and saved for a day, so new tags and
-keywords work without an update. Nothing is guessed: words neither of them
-knows are reported back, so the app can say what it left out.
+keywords work without an update. TV networks ("90s Nickelodeon") are in
+networks.py, because TMDB can't be asked for a network by name. Nothing is
+guessed: words nobody knows are reported back, so the app can say what it left
+out.
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
 
-from . import brain, browse
+from . import brain, browse, networks
 
 KINDS = ("movies", "shows", "anime")
 PER_KIND = 60  # titles per section, plus the newest ones
@@ -162,11 +164,19 @@ class Category:
     language: str | None = None
     language_word: str = ""
     anime_only: str | None = None  # "movie" / "series": just that kind of anime
+    networks: list[networks.Network] = field(default_factory=list)
+    network_ids: list[int] = field(default_factory=list)  # TMDB's numbers for them
+    movies_on: str | None = None  # "Nickelodeon movies": TMDB can't tell
 
     @property
     def empty(self) -> bool:
         """Nothing usable, though something was typed besides "movies"."""
-        return bool(self.missed) and not (self.terms or self.years or self.language)
+        return self.unknown and not self.years
+
+    @property
+    def unknown(self) -> bool:
+        """No theme, network or language in it that anybody knows."""
+        return bool(self.missed) and not (self.terms or self.networks or self.language)
 
 
 def _years(text: str) -> tuple[str, tuple[int, int] | None]:
@@ -316,14 +326,26 @@ def _separate(part: list[str]) -> bool:
         norm(w) in GENRES or w in _LANGUAGES for w in part)
 
 
+def _called(words: list[str], i: int) -> bool:
+    """The end of "fishing channel" says what to make, not what it's about."""
+    return 0 < i == len(words) - 1 and words[i] in ("channel", "network")
+
+
 async def parse(tmdb_key: str, text: str, tags: list[dict]) -> Category:
     left, years = _years(text.lower()[:100])
-    words = plain(left)
+    # Before anything else: "Food Network" and "TV Land" aren't food and TV.
+    on, rest = networks.take(left)
+    movies_on = None
+    if on and split_kinds(plain(rest))[0] == ["movies"]:
+        on, movies_on = [], on[0].name  # maybe it's a theme too
+    words = plain(rest if on else left)
     joined = " ".join(words)
     for short, full in _COMBOS.items():
         joined = re.sub(rf"\b{short}s?\b", full, joined)
     kinds, words, anime_only = split_kinds(joined.split())
-    cat = Category(kinds=kinds, years=years, anime_only=anime_only)
+    if on and kinds == list(KINDS):
+        kinds = ["shows"]  # networks have shows; TMDB doesn't say it for movies
+    cat = Category(kinds=kinds, years=years, anime_only=anime_only, networks=on, movies_on=movies_on)
     m = _Matcher(tmdb_key, tags)
     words = words[:10]
     i = 0
@@ -332,6 +354,8 @@ async def parse(tmdb_key: str, text: str, tags: list[dict]) -> Category:
         for n in range(min(5, len(words) - i), 0, -1):
             part = words[i:i + n]
             if part[0] in _EDGE or part[-1] in _EDGE or all(singular(w) in _FILLER for w in part):
+                continue
+            if n == 1 and _called(words, i):
                 continue
             if n > 1 and _separate(part):
                 continue
@@ -346,7 +370,7 @@ async def parse(tmdb_key: str, text: str, tags: list[dict]) -> Category:
                     cat.terms.append(term)
                 break
         else:
-            if singular(words[i]) not in _FILLER:
+            if singular(words[i]) not in _FILLER and not _called(words, i):
                 cat.missed.append(words[i])
             i += 1
             continue
@@ -377,7 +401,7 @@ async def _discover(key: str, cat: Category, kind: str, anime: bool = False) -> 
     the newest."""
     tv = kind == "tv"
     plan = _keyword_filter(cat.terms, tv)
-    if plan is None:
+    if plan is None or (cat.networks and not tv):
         return []
     genres, rest = plan
     if anime:
@@ -397,11 +421,25 @@ async def _discover(key: str, cat: Category, kind: str, anime: bool = False) -> 
     if not cat.years or cat.years[1] >= today.year:
         base[f"{when}.lte"] = today.isoformat()  # nothing that isn't out yet
 
+    # Reality and documentary series get few votes on TMDB.
+    votes = "1" if cat.networks else "5" if tv or anime else "20"
+
     async def get(kw: str, page: int = 1, **q: str) -> dict:
-        params = {**base, "sort_by": "vote_count.desc", "vote_count.gte": "5" if tv or anime else "20", "page": str(page), **q}
+        params = {**base, "sort_by": "vote_count.desc", "vote_count.gte": votes, "page": str(page), **q}
         if kw:
             params["with_keywords"] = kw
-        return await browse._tmdb(key, f"/discover/{kind}", params)
+        if not cat.networks:
+            return await browse._tmdb(key, f"/discover/{kind}", params)
+        # TMDB documents one network per question.
+        parts = await asyncio.gather(*(
+            browse._tmdb(key, f"/discover/{kind}", {**params, "with_networks": str(i)}) for i in cat.network_ids))
+        by = "vote_count" if params["sort_by"].startswith("vote_count") else when
+        return {
+            "results": sorted((r for d in parts for r in d.get("results") or [] if isinstance(r, dict)),
+                              key=lambda r: r.get(by) or (0 if by == "vote_count" else ""), reverse=True),
+            "total_results": sum(int(d.get("total_results") or 0) for d in parts),
+            "total_pages": max(int(d.get("total_pages") or 1) for d in parts),
+        }
 
     # One theme: any of its keywords. Several: titles that have them all.
     if len(rest) > 1:
@@ -421,7 +459,7 @@ async def _discover(key: str, cat: Category, kind: str, anime: bool = False) -> 
     more = [get(kw, p) for p in range(2, pages + 1)]
     if not cat.years:
         more.append(get(kw, sort_by=f"{when}.desc", **{f"{when}.gte": (today - timedelta(days=540)).isoformat(),
-                                                       "vote_count.gte": "5"}))
+                                                       "vote_count.gte": votes if cat.networks else "5"}))
     raw: dict[int, dict] = {}
     for data in [first, *await asyncio.gather(*more)]:
         for r in data.get("results") or []:
@@ -454,8 +492,9 @@ def fits(media: dict, terms: list[Term]) -> bool:
 
 
 async def _anime(cat: Category) -> list[dict] | None:
-    """Anime from AniList. None: AniList has no tag or genre for a term."""
-    if any(not (t.genre and t.genre[2]) and not t.tags for t in cat.terms):
+    """Anime from AniList. None: AniList can't tell (no tag or genre for a
+    term, or it's about a TV network)."""
+    if cat.networks or any(not (t.genre and t.genre[2]) and not t.tags for t in cat.terms):
         return None
     base: dict[str, Any] = {"formats": {"movie": ["MOVIE"], "series": ["TV", "TV_SHORT", "ONA", "OVA"]}.get(
         cat.anime_only or "", ["TV", "TV_SHORT", "MOVIE", "OVA", "ONA", "SPECIAL"])}
@@ -528,7 +567,7 @@ async def find(tmdb_key: str, text: str, kind: str = "all") -> dict:
     hit = _results.get(ck)
     if hit and time.monotonic() - hit[0] < RESULT_TTL:
         return hit[1]
-    out: dict[str, Any] = {"movies": [], "shows": [], "anime": [], "matched": [], "missed": [], "problem": None}
+    out: dict[str, Any] = {"movies": [], "shows": [], "anime": [], "matched": [], "missed": [], "unknown": False, "problem": None}
     if len(q) < 2:
         return out
     problems: list[str] = []
@@ -545,13 +584,29 @@ async def find(tmdb_key: str, text: str, kind: str = "all") -> dict:
             cat.anime_only = None
     if no_tags and "anime" in cat.kinds:
         problems.append(no_tags)
-    out["matched"] = [t.words for t in cat.terms]
+    out["matched"] = [*(n.name for n in cat.networks), *(t.words for t in cat.terms)]
     if cat.language:
         out["matched"].append(cat.language_word)
     if cat.years:
         a, b = cat.years
         out["matched"].append(str(a) if a == b else f"{a}-{b}")
     out["missed"] = cat.missed
+    out["unknown"] = cat.unknown
+    if cat.unknown and cat.movies_on:
+        out["problem"] = f"{cat.movies_on} only works for shows: TMDB doesn't say which network a movie is from"
+        return out
+    if cat.networks and tmdb_key:
+        try:
+            for n in cat.networks:
+                ids = await networks.numbers(n, lambda path: browse._tmdb(tmdb_key, path))
+                if not ids:
+                    out["problem"] = f"TMDB doesn't say which shows are from {n.name}"
+                    return out
+                cat.network_ids += ids
+        except Exception as e:  # noqa: BLE001
+            out["problem"] = str(e) if isinstance(e, PermissionError) else f"Shows couldn't load: {browse.why(e)}"
+            out["failed"] = True
+            return out
     if cat.empty:
         out["problem"] = problems[0] if problems else None
         return out
