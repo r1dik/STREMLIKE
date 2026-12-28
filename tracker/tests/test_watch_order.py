@@ -101,6 +101,10 @@ def test_one_order_when_story_and_release_agree():
     o = order(t, 3)
     assert (o.release, o.story, o.recaps) == ([1, 2, 3, 4], None, [5])
     assert o.entries[4].notes == ["No release date yet, so it's listed last"]
+    # A pilot from before the show doesn't make a second order.
+    t = world((1, "Hunt", "TV", "1999-10-16"), (2, "Hunt Pilot", "OVA", "1998-07-26"), links=[(1, "SIDE_STORY", 2)])
+    o = order(t, 1)
+    assert (o.release, o.story) == ([2, 1], None)
 
 
 def test_what_the_links_leave_open_is_said():
@@ -189,13 +193,18 @@ def test_which_episodes_are_whose_goes_by_when_they_aired():
     videos = eps(0, 3, "2005-01-01") + eps(1, 20, "2004-10-05") + eps(2, 10, "2005-03-01") + eps(17, 13, "2022-10-11") + second
     assert watch_order.shows_to_ask(t, ids) == ["tt1"]
     got = watch_order.places(t, ids, {"tt1": videos})
-    assert got == {1: Place(first=(1, 1), last=(2, 10)), 2: Place(first=(17, 1), last=(17, 13)), 3: Place(first=(17, 14), last=(17, 26))}
+    assert got == {1: Place(first=(1, 1), last=(2, 10), count=30), 2: Place(first=(17, 1), last=(17, 13), count=13),
+                   3: Place(first=(17, 14), last=(17, 26), count=13)}
     rows = [("tt1", f"tt1:17:{e}", 17, e) for e in range(1, 16)] + [("tt1", "tt1:0:1", 0, 1)]
     assert watch_order.seen(t[2], ids[2], got[2], rows) == {"seen": 13, "total": 13, "done": True, "known": True}
     assert watch_order.seen(t[3], ids[3], got[3], rows)["seen"] == 2
     assert watch_order.seen(t[1], ids[1], got[1], rows)["seen"] == 0
-    # The count doesn't fit: not guessed.
-    assert 2 not in watch_order.places(t, ids, {"tt1": videos[:-14]})
+    # One episode fewer than AniList counts: still those, and 12 is all of it.
+    short = watch_order.places(t, ids, {"tt1": videos[:-14] + second})
+    assert short[2] == Place(first=(17, 1), last=(17, 12), count=12)
+    assert watch_order.seen(t[2], ids[2], short[2], rows)["done"]
+    # Far too few: not guessed.
+    assert 2 not in watch_order.places(t, ids, {"tt1": videos[:-20] + second})
     # No list, and the sites number it differently: said, not guessed.
     assert watch_order.places(t, ids, {}) == {}
     assert watch_order.seen(t[2], ids[2], None, rows) == {"seen": 0, "total": 13, "done": False, "known": False}
