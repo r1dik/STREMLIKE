@@ -1648,6 +1648,12 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       return;
     }
     if (_live != null) {
+      if (_leavingChannel) return;
+      if (_askBeforeNext) {
+        _showStillWatching();
+        return;
+      }
+      _untouchedRun = _touched ? 0 : _untouchedRun + 1;
       _nextProgramme();
       return;
     }
@@ -1699,7 +1705,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     final up = await _upcoming?.timeout(const Duration(seconds: 2), onTimeout: () => null);
     if (!mounted) return;
     _swapPage((full) => up != null
-        ? channelPlayer(ChannelPlay(channel: live.channel, all: live.all, tuned: up), fullscreen: full)
+        ? channelPlayer(ChannelPlay(channel: live.channel, all: live.all, tuned: up), fullscreen: full, auto: true)
         : MaterialPageRoute(
             builder: (_) => TuneScreen(
                 channel: live.channel, all: live.all, after: live.tuned.slot.id, fullscreen: full)));
@@ -1805,7 +1811,8 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   /// ones before it played with nobody touching anything (Settings >
   /// Playback). Not while watching together (others are watching too).
   bool get _askBeforeNext {
-    final after = app.stillWatchingAfter;
+    // Channels are often on in the background: they ask much later.
+    final after = app.stillWatchingAfter * (_live != null ? 3 : 1);
     if (after <= 0 || _touched || _party != null) return false;
     return _untouchedRun + 1 >= after;
   }
@@ -1835,6 +1842,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     _askingStill = false;
     _untouchedRun = 0;
     _onTick();
+    if (_live != null) _retune();
     if (_nextVideo != null) _goNext();
   }
 
@@ -1853,7 +1861,9 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 420),
             child: Text(
-              next == null
+              _live != null
+                  ? '${_live!.channel.name} is still on. Join it again when you\'re back.'
+                  : next == null
                   ? 'Paused here until you\'re back.'
                   : '${episodeLabel(next.season, next.episode)} hasn\'t started, so it won\'t be '
                       'marked as watched until you\'re back.',

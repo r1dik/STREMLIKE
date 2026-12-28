@@ -600,7 +600,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           enabled: state.autoNextEpisode,
           title: const Text('Ask "Still watching?"'),
           subtitle: const Text('Stops before the next episode when nothing was pressed for this many '
-              'episodes in a row, so episodes don\'t keep playing (and counting as watched) if you fall asleep'),
+              'episodes in a row, so episodes don\'t keep playing (and counting as watched) if you fall asleep. TV channels wait three times as long'),
           trailing: DropdownButton<int>(
             value: const [0, 1, 2, 3, 4, 5].contains(state.stillWatchingAfter) ? state.stillWatchingAfter : 2,
             onChanged: state.autoNextEpisode ? (v) => app.setStillWatchingAfter(v ?? 2) : null,
