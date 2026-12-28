@@ -37,7 +37,9 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings lib unit_test/watch_order_test.dart | grep -v "^$" | tail -40
       - run: timeout 240 flutter test unit_test/watch_order_test.dart
-      - run: timeout 200 flutter test unit_test/zz_pictures_test.dart
-      - run: timeout 400 flutter test $(ls unit_test/*_test.dart | grep -v zz_)
+      - if: always()
+        run: timeout 200 flutter test unit_test/zz_pictures_test.dart
+      - if: always()
+        run: timeout 400 flutter test $(ls unit_test/*_test.dart | grep -v zz_)
       - if: always()
         run: for n in phone tv pc; do [ -f /tmp/$n.png ] && echo "PIC-$n" && base64 -w 4000 /tmp/$n.png | sed "s/^/$n:/"; done; true
