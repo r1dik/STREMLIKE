@@ -34,8 +34,7 @@ query ($ids: [Int]) {
 
 _titles: dict[int, tuple[float, Title | None]] = {}
 _orders: dict[int, tuple[float, Order]] = {}
-_starts: dict[str, tuple[float, list[dict]]] = {}  # meta id -> the anime it stands for
-_shows: dict[str, tuple[float, list[dict]]] = {}  # IMDb id -> its anime, with season numbers
+_starts: dict[str, tuple[float, list[int]]] = {}  # meta id -> the anime it stands for
 _ids: dict[int, tuple[float, dict]] = {}  # AniList id -> its other ids
 # One at a time: AniList only takes so many questions a minute, and two pages
 # of the same series would ask the same ones.
@@ -84,39 +83,35 @@ async def _arm(path: str, params: dict[str, str]) -> Any:
     return r.json()
 
 
-async def _show(imdb: str) -> list[dict]:
-    """The anime an IMDb title covers: [{anilist, seasons}]; [] if none."""
-    if not _fresh(_shows.get(imdb)):
-        data = await _arm("imdb", {"id": imdb, "include": "anilist,themoviedb-season,thetvdb-season"})
-        out = []
-        for e in data if isinstance(data, list) else []:
-            if isinstance(e, dict) and isinstance(e.get("anilist"), int):
-                out.append({"anilist": e["anilist"], "seasons": {
-                    e[k] for k in ("themoviedb-season", "thetvdb-season") if isinstance(e.get(k), int)}})
-        _shows[imdb] = (time.monotonic(), out)
-    return _shows[imdb][1]
+async def _show(imdb: str) -> list[int]:
+    """The anime an IMDb title covers, as AniList ids; [] if it isn't one."""
+    if not _fresh(_starts.get(imdb)):
+        data = await _arm("imdb", {"id": imdb, "include": "anilist"})
+        _starts[imdb] = (time.monotonic(), [e["anilist"] for e in (data if isinstance(data, list) else [])
+                                            if isinstance(e, dict) and isinstance(e.get("anilist"), int)])
+    return _starts[imdb][1]
 
 
-async def _anime_for(meta_id: str, imdb: str | None) -> list[dict]:
+async def _anime_for(meta_id: str, imdb: str | None) -> list[int]:
     """The anime a title in the app stands for. An IMDb id is a whole show,
     so it can be several."""
     m = _OWN.match(meta_id)
     if m:
         source, raw = m.groups()
         if source == "anilist":
-            return [{"anilist": int(raw), "seasons": set()}]
+            return [int(raw)]
         if not _fresh(_starts.get(meta_id)):
             data = await _arm("ids", {"source": _SOURCES[source], "id": raw})
             al = data.get("anilist") if isinstance(data, dict) else None
-            _starts[meta_id] = (time.monotonic(), [{"anilist": al, "seasons": set()}] if isinstance(al, int) else [])
+            _starts[meta_id] = (time.monotonic(), [al] if isinstance(al, int) else [])
         return _starts[meta_id][1]
     m = _IMDB.match(meta_id) or _IMDB.match(imdb or "")
     return await _show(m.group(0)) if m else []
 
 
-def _first(anime: list[dict], titles: dict[int, Title], type_: str) -> int | None:
+def _first(anime: list[int], titles: dict[int, Title], type_: str) -> int | None:
     """Where to start from: the movie itself, or a show's first season."""
-    known = [titles[a["anilist"]] for a in anime if a["anilist"] in titles]
+    known = [titles[a] for a in anime if a in titles]
     if not known:
         return None
     fits = [t for t in known if (t.format == "MOVIE") == (type_ == "movie")]
@@ -131,11 +126,11 @@ async def available(meta_id: str, imdb: str | None, type_: str) -> bool:
     anime = await _anime_for(meta_id, imdb)
     if not anime:
         return False
-    if len({a["anilist"] for a in anime}) > 1:
+    if len(set(anime)) > 1:
         return True
     async with _lock:
-        titles = await fetch([anime[0]["anilist"]])
-        t = titles.get(anime[0]["anilist"])
+        titles = await fetch(anime[:1])
+        t = titles.get(anime[0])
         return bool(t and t.links and await fetch(sorted({o for _, o in t.links})[:50]))
 
 
@@ -145,7 +140,7 @@ async def order_for(meta_id: str, imdb: str | None, type_: str) -> tuple[int, Or
     if not anime:
         return None
     async with _lock:
-        titles = await fetch(sorted({a["anilist"] for a in anime}))
+        titles = await fetch(sorted(set(anime)))
         start = _first(anime, titles, type_)
         if start is None:
             return None
@@ -180,35 +175,33 @@ async def ids_for(order: Order) -> dict[int, Ids]:
         own = [f"mal:{mal}"] if mal else []
         own += [f"{k}:{data[k]}" for k in ("kitsu", "anidb") if data.get(k)]
         imdb = data.get("imdb")
-        if isinstance(imdb, list):
-            imdb = imdb[0] if len(imdb) == 1 else None
-        out[i] = Ids(own=[*own, f"anilist:{i}"], imdb=imdb if isinstance(imdb, str) and _IMDB.match(imdb) else None)
+        out[i] = Ids(own=[*own, f"anilist:{i}"], imdb=imdb if isinstance(imdb, str) and _IMDB.match(imdb) else None,
+                     seasons={data[k] for k in ("themoviedb-season", "thetvdb-season") if isinstance(data.get(k), int)})
 
-    async def seasons(imdb: str) -> None:
-        async with sem:
-            try:
-                show = await _show(imdb)
-            except Exception:  # noqa: BLE001
-                return
-        for a in show:
-            if a["anilist"] in out and out[a["anilist"]].imdb == imdb:
-                out[a["anilist"]].seasons = a["seasons"]
-
-    await asyncio.gather(*(seasons(x) for x in {x.imdb for x in out.values() if x.imdb}))
     return out
 
 
+async def episode_lists(order: Order, ids: dict[int, Ids], addons: list[str]) -> dict[str, list[dict]]:
+    """The episodes of IMDb shows that cover several seasons, from your
+    addons (cached there), so each season's episodes can be told apart."""
+    shows = watch_order.shows_to_ask({i: e.title for i, e in order.entries.items()}, ids)
+    metas = await asyncio.gather(*(brain.meta_for(addons, "series", s) for s in shows)) if addons else []
+    return {s: m["videos"] for s, m in zip(shows, metas) if m and m.get("videos")}
+
+
 def page(start: int, order: Order, ids: dict[int, Ids], meta_id: str,
-         rows: list[tuple[str, str, int | None, int | None]], library: set[str]) -> dict:
+         rows: list[tuple[str, str, int | None, int | None]], library: set[str],
+         videos: dict[str, list[dict]]) -> dict:
     """What the app shows."""
     titles = {i: e.title for i, e in order.entries.items()}
+    spots = watch_order.places(titles, ids, videos)
     used = library | {r[0] for r in rows}
     m = _OWN.match(meta_id)
     style = f"{m.group(1)}:" if m else "tt" if _IMDB.match(meta_id) else "mal:"
 
     def item(i: int) -> dict:
         e, t = order.entries[i], titles[i]
-        spot = watch_order.place(i, titles, ids)
+        spot = spots.get(i)
         y, mo, d = t.date
         return {
             "key": i, "name": t.name, "role": e.role, "format": watch_order.FORMATS.get(t.format, "Anime"),
@@ -218,7 +211,9 @@ def page(start: int, order: Order, ids: dict[int, Ids], meta_id: str,
             "episodes": t.episodes, "aired": t.aired, "minutes": t.minutes, "poster": t.poster,
             "genres": ["Anime", *t.genres], "notes": e.notes, "story_note": e.story_note, "own_order": e.own_order,
             "ids": watch_order.open_ids(ids[i], spot, style, used),
-            "season": spot.season if spot else None, "first": spot.first if spot else 1, "last": spot.last if spot else None,
+            # Its episodes on the show's IMDb page: [season, episode].
+            "whole": spot is not None and spot.whole,
+            "first": spot.first if spot else None, "last": spot.last if spot else None,
             "watched": watch_order.seen(t, ids[i], spot, rows),
         }
 

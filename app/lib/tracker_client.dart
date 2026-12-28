@@ -564,6 +564,25 @@ class TrackerClient {
     return ((j is Map ? j['added'] : null) as num?)?.toInt() ?? 0;
   }
 
+  /// Whether a title is an anime with more to put in order (other seasons,
+  /// movies, OVAs).
+  Future<bool> hasWatchOrder(String id, String type, {String? imdb}) async {
+    final j = _decode(await _http
+        .get(_u('/watch-order/check', {'id': id, 'type': type, if (imdb != null) 'imdb': imdb}), headers: _headers)
+        .timeout(const Duration(seconds: 30)));
+    return j is Map && j['available'] == true;
+  }
+
+  /// An anime's whole series in order (see watch_order.dart); null when it
+  /// isn't an anime AniList lists.
+  Future<Map<String, dynamic>?> watchOrder(String id, String type, {String? imdb}) async {
+    final j = _decode(await _http
+        .get(_u('/watch-order', {'id': id, 'type': type, if (imdb != null) 'imdb': imdb}), headers: _headers)
+        // A long series is looked up season by season the first time.
+        .timeout(const Duration(seconds: 90)));
+    return j is Map && j['found'] == true ? Map<String, dynamic>.from(j) : null;
+  }
+
   /// Filler episodes for an anime by title: {"show", "filler": [...], "mixed": [...]}.
   Future<Map<String, dynamic>> filler(List<String> names) async =>
       Map<String, dynamic>.from(await _get('/filler', {'names': names.join('|')}) as Map? ?? {});

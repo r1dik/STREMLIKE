@@ -16,9 +16,9 @@ Two orders come out:
 
 from __future__ import annotations
 
-import heapq
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 from typing import Any
 
 MAX_TITLES = 220  # a runaway franchise stops here (and the page says so)
@@ -250,7 +250,8 @@ async def _build(g: _Graph, main: set[int], start: int) -> Order:
                                                         else f"Shorter version of {t[i].name}"], own_order=True)
                 continue
             for x in sorted(chain, key=lambda y: t[y].when):
-                if x in entries:
+                # Joined to this one, but it has a place of its own.
+                if x in entries or hangs.get(x, ("",))[0] in ("ALTERNATIVE", "SPIN_OFF"):
                     continue
                 of = g.is_recap(x, [*main, *chain])
                 if of is not None:
@@ -268,24 +269,35 @@ async def _build(g: _Graph, main: set[int], start: int) -> Order:
                     entries[x] = Entry(t[x], "side", [f"Side story to {t[hung].name}"])
 
     # Spin-offs, other versions, and what this one comes from: one card for
-    # each, however many seasons it has (they have a watch order of their own).
-    groups: dict[str, list[int]] = {"SPIN_OFF": [], "ALTERNATIVE": [], "CONTAINS": [], "PARENT": []}
-    for o, (kind, _) in sorted(hangs.items(), key=lambda x: (x[0] != start, t[x[0]].when)):
-        if o in entries or kind not in groups:
+    # each, however many seasons it has (those have a watch order of their own).
+    groups: dict[str, list[tuple[int, set[int]]]] = {"SPIN_OFF": [], "ALTERNATIVE": [], "CONTAINS": [], "PARENT": []}
+    rest = [(o, kind) for o, (kind, _) in hangs.items() if o not in entries and kind in groups]
+    await g.need(x for o, _ in rest if not t[o].is_series for k, x in t[o].links if k in ("PREQUEL", "SEQUEL"))
+    for o, kind in sorted(rest, key=lambda x: (x[0] != start, t[x[0]].when)):
+        near = {o, *(x for k, x in t[o].links if k in ("PREQUEL", "SEQUEL"))}
+        same = next((c for _, c in groups[kind] if c & near), None)
+        if same is not None:
+            same |= near
             continue
-        if any(g.kinds(o, x) & {"PREQUEL", "SEQUEL"} or g.kinds(x, o) & {"PREQUEL", "SEQUEL"} for x in groups[kind]):
-            continue
-        groups[kind].append(o)
         i = hangs[o][1]
-        own = any(k in ("PREQUEL", "SEQUEL") for k, _ in t[o].links)
+        if kind == "PARENT" and not g.kinds(o, i) & {"SIDE_STORY", "SPIN_OFF", *_RECAP}:
+            continue  # AniList's "other": nothing to do with the story
+        if kind != "PARENT" and t[o].is_short:
+            entries[o] = Entry(t[o], "short", [f"Extra for {t[i].name}"])
+            continue
+        groups[kind].append((o, near))
+        # Shown as its first season, when it's more than this one title.
+        shown = o
+        if o != start and not t[o].is_series:
+            shown = min((x for x in near if x in t and x not in main and x not in entries and t[x].format == "TV"),
+                        key=lambda x: t[x].when, default=o)
+        own = len(near) > 1
         if kind == "PARENT":
-            if not g.kinds(o, i) & {"SIDE_STORY", "SPIN_OFF", *_RECAP}:
-                continue  # AniList's "other": nothing to do with the story
-            entries[o] = Entry(t[o], "origin", ["The series this one comes from"], own_order=True)
+            entries[shown] = Entry(t[shown], "origin", ["The series this one comes from"], own_order=True)
         elif kind == "SPIN_OFF":
-            entries[o] = Entry(t[o], "spinoff", [f"Spin-off of {t[i].name}"], own_order=own)
+            entries[shown] = Entry(t[shown], "spinoff", [f"Spin-off of {t[i].name}"], own_order=own)
         else:
-            entries[o] = Entry(t[o], "version", [f"Another version of {t[i].name}"], own_order=own)
+            entries[shown] = Entry(t[shown], "version", [f"Another version of {t[i].name}"], own_order=own)
 
     line = [i for i, e in entries.items() if e.role in ("main", "side")]
     release = sorted(line, key=lambda i: t[i].when)
@@ -330,25 +342,36 @@ def _story(g: _Graph, entries: dict[int, Entry], ids: set[int], parent: dict[int
     for i in ids:
         after[i] = {o for o in later[i] if o in ids and i not in later[o]}  # links in a circle settle nothing
     before = {i: sum(i in after[o] for o in ids) for i in ids}
-    ready = [(t[i].when, i) for i in ids if before[i] == 0]
-    heapq.heapify(ready)
+    twins = {i: {o for o in ids if "ALTERNATIVE" in g.kinds(i, o) | g.kinds(o, i)} for i in ids}
+    ready = {i for i in ids if before[i] == 0}
     order: list[int] = []
-    while ready:
-        _, i = heapq.heappop(ready)
+    unsettled = False
+    base: int | None = None  # the last title that isn't another version of one before it
+    in_twin = False
+    while ready or len(order) < len(ids):
+        last = order[-1] if order else None
+        # Another version of what just came goes right after it, with what
+        # follows only from that version.
+        pick = [o for o in ready if in_twin and "SEQUEL" in g.kinds(last, o)] if last is not None else []
+        pick = pick or [o for o in ready if base is not None and o in twins[base]] or list(ready)
+        i = min(pick, key=lambda x: t[x].when)
+        ready.discard(i)
         order.append(i)
         for o in after[i]:
             before[o] -= 1
             if before[o] == 0:
-                heapq.heappush(ready, (t[o].when, o))
-
-    unsettled = False
-    for a, b in zip(order, order[1:]):
-        if b in after[a]:
-            continue
-        unsettled = True
-        entries[b].story_note = (
-            f"The links between this and {t[a].name} go in a circle, so it's placed by release"
-            if b in later[a] else f"Not clear if this comes before or after {t[a].name}, so it's placed by release")
+                ready.add(o)
+        twin = any(o in twins[i] for o in order[:-1])
+        settled = last is None or twin or any(i in after[x] for x in (last, base) if x is not None)
+        if not settled and last is not None:
+            unsettled = True
+            entries[i].story_note = (
+                f"The links between this and {t[last].name} go in a circle, so it's placed by release"
+                if i in later[last] else f"Not clear if this comes before or after {t[last].name}, so it's placed by release")
+        if twin or (in_twin and last is not None and i in after[last] and not (base is not None and i in after[base])):
+            in_twin = True
+        else:
+            base, in_twin = i, False
 
     # Side stories go after the part of the story that was out when they
     # were made (from their own part on), so they don't give anything away.
@@ -358,9 +381,10 @@ def _story(g: _Graph, entries: dict[int, Entry], ids: set[int], parent: dict[int
         if p not in after:  # hangs from a recap, or a side story's own side
             p = next((o for o in order if t[o].when <= t[x].when), order[0] if order else None)
         spot = p
-        for i in order:
-            if p is not None and (i == p or i in after[p]) and t[i].when <= t[x].when:
-                spot = i
+        for i in order[order.index(p) + 1:] if p is not None else ():
+            if i not in after[p] or not t[p].when <= t[i].when <= t[x].when:
+                break
+            spot = i
         slots.setdefault(spot, []).append(x)
     out = list(slots.get(None, []))
     for i in order:
@@ -379,10 +403,10 @@ def _explain(g: _Graph, entries: dict[int, Entry], ids: set[int], release: list[
                      and "SEQUEL" not in g.kinds(o, i)]
             if nexts:
                 e.notes.append(f"Set before {t[min(nexts, key=lambda o: t[o].when)].name}, but made later")
-        twin = next((o for k, o in g.links(i, "ALTERNATIVE") if o in entries and entries[o].role in ("main", "side")
-                     and t[o].when < t[i].when), None)
+        twin = min((o for k, o in g.links(i, "ALTERNATIVE") if o in entries and entries[o].role in ("main", "side")
+                    and t[o].when < t[i].when), key=lambda o: t[o].when, default=None)
         if twin is not None:
-            e.notes.append(f"Tells the same story as {t[twin].name}, so one of the two is enough")
+            e.notes.append(f"Another version of {t[twin].name}")
         y, m, _ = t[i].date
         if y is None:
             e.notes.append("No release date yet, so it's listed last")
@@ -402,43 +426,90 @@ class Ids:
 
 @dataclass
 class Place:
-    """Where an entry sits in the show IMDb lists: its season and episodes."""
+    """Where an entry sits in the show IMDb lists: which of its episodes, by
+    (season, episode)."""
     whole: bool = False  # the show is only this
-    season: int | None = None
-    first: int = 1
-    last: int | None = None
+    first: tuple[int, int] | None = None
+    last: tuple[int, int] | None = None  # None: until the end of what's out
 
 
-def place(id_: int, titles: dict[int, Title], ids: dict[int, Ids]) -> Place | None:
-    """None when it can't be told for sure (or it isn't on IMDb)."""
-    me, mine = titles[id_], ids.get(id_)
-    if mine is None or not mine.imdb:
-        return None
-    same = [i for i, x in ids.items() if x.imdb == mine.imdb and i in titles]
-    if me.format == "MOVIE":
-        return Place(whole=True) if len(same) == 1 else None
-    regular = [i for i in same if titles[i].is_series]
-    if regular == [id_] or same == [id_]:
-        return Place(whole=True)
-    if len(mine.seasons) != 1:
-        return None  # not known, or the two sites number it differently
-    season = next(iter(mine.seasons))
-    if season < 1:
-        return None
-    sharing = [i for i in same if season in ids[i].seasons]
-    if any(len(ids[i].seasons) != 1 for i in sharing):
-        return None
-    sharing.sort(key=lambda i: titles[i].when)
-    first = 1
-    for i in sharing:
-        n = titles[i].episodes
-        if i == id_:
-            return Place(season=season, first=first,
-                         last=first + n - 1 if n and len(sharing) > 1 and i != sharing[-1] else None)
-        if not n:
-            return None
-        first += n
-    return None
+def shows_to_ask(titles: dict[int, Title], ids: dict[int, Ids]) -> list[str]:
+    """IMDb shows that are more than one entry: their episode lists say
+    which episodes are whose."""
+    return sorted({x.imdb for i, x in ids.items() if x.imdb and len(_sharing(x.imdb, titles, ids)) > 1})
+
+
+def _sharing(imdb: str, titles: dict[int, Title], ids: dict[int, Ids]) -> list[int]:
+    """The seasons (not the specials and movies) under one IMDb id."""
+    return sorted((i for i, x in ids.items() if x.imdb == imdb and i in titles and titles[i].format != "MOVIE"
+                   and (titles[i].is_series or any(n > 0 for n in x.seasons))), key=lambda i: titles[i].when)
+
+
+def by_dates(videos: list[dict], mine: list[Title]) -> dict[int, Place]:
+    """Which episodes of a show are which AniList season, by when they aired.
+    Season numbers differ from site to site; dates don't. Only what fits
+    exactly: as many episodes as AniList counts, in one unbroken run."""
+    eps = []
+    for v in videos:
+        s, e = v.get("season"), v.get("episode", v.get("number"))
+        try:
+            day = date.fromisoformat(str(v.get("released") or v.get("firstAired") or "")[:10])
+        except ValueError:
+            continue
+        if isinstance(s, int) and isinstance(e, int) and s > 0:
+            eps.append(((s, e), day))
+    eps.sort()
+    starts: list[tuple[date, Title]] = []
+    for t in mine:
+        if t.out:
+            y, m, d = t.date
+            if not (y and m and d):
+                return {}
+            starts.append((date(y, m, d) - timedelta(days=3), t))
+    out: dict[int, Place] = {}
+    for n, (begin, t) in enumerate(starts):
+        end = starts[n + 1][0] if n + 1 < len(starts) else date.max
+        run = [at for at, (_, day) in enumerate(eps) if begin <= day < end]
+        if not run or run != list(range(run[0], run[-1] + 1)):
+            continue
+        if t.status == "FINISHED" and t.episodes == len(run):
+            out[t.id] = Place(first=eps[run[0]][0], last=eps[run[-1]][0])
+        elif t.status == "RELEASING" and n + 1 == len(starts):
+            out[t.id] = Place(first=eps[run[0]][0])
+    return out
+
+
+def places(titles: dict[int, Title], ids: dict[int, Ids], videos: dict[str, list[dict]]) -> dict[int, Place]:
+    """Where each entry sits in its IMDb show. Left out when it can't be told
+    for sure (or isn't on IMDb). videos: IMDb id -> the show's episodes, for
+    shows_to_ask."""
+    out: dict[int, Place] = {}
+    for imdb in {x.imdb for x in ids.values() if x.imdb}:
+        same = [i for i, x in ids.items() if x.imdb == imdb and i in titles]
+        if len(same) == 1:
+            out[same[0]] = Place(whole=True)
+            continue
+        regular = _sharing(imdb, titles, ids)
+        if len(regular) == 1:
+            out[regular[0]] = Place(whole=True)
+            continue
+        if videos.get(imdb):
+            out.update(by_dates(videos[imdb], [titles[i] for i in regular]))
+            continue
+        # No episode list: the season numbers, if everyone agrees on them.
+        if any(len(ids[i].seasons) != 1 for i in regular):
+            continue
+        used: dict[int, int | None] = {}  # season -> episodes taken so far
+        for i in regular:
+            season, n = next(iter(ids[i].seasons)), titles[i].episodes
+            before = used.get(season, 0)
+            if season < 1 or before is None:
+                continue
+            split = sum(season in ids[o].seasons for o in regular) > 1
+            if not split or n:
+                out[i] = Place(first=(season, before + 1), last=(season, before + n) if split and n else (season, 9999))
+            used[season] = before + n if n else None
+    return out
 
 
 def seen(me: Title, mine: Ids, spot: Place | None, rows: Iterable[tuple[str, str, int | None, int | None]]) -> dict[str, Any]:
@@ -451,22 +522,24 @@ def seen(me: Title, mine: Ids, spot: Place | None, rows: Iterable[tuple[str, str
     """
     eps: set[tuple[int, int]] = set()
     whole_title = unclear = False
-    for meta_id, video_id, season, episode in rows:
+    for meta_id, _, season, episode in rows:
         if meta_id in mine.own:
             if me.format == "MOVIE" or episode is None:
                 whole_title = True
             elif season is None or season == 1 or season in mine.seasons:
-                eps.add((1, episode))
+                eps.add((0, episode))
         elif mine.imdb and meta_id == mine.imdb:
             if spot is None:
                 unclear = True
             elif me.format == "MOVIE" or episode is None:
-                whole_title = True
+                whole_title = whole_title or spot.whole
             elif spot.whole:
                 if season is None or season > 0:
                     eps.add((season or 1, episode))
-            elif season == spot.season and episode >= spot.first and (spot.last is None or episode <= spot.last):
-                eps.add((1, episode - spot.first + 1))
+            else:
+                at = (1 if season is None else season, episode)
+                if spot.first and spot.first <= at and (spot.last is None or at <= spot.last):
+                    eps.add(at)
     total = 1 if me.format == "MOVIE" else me.episodes
     n = 1 if whole_title else len(eps)
     done = (whole_title and total in (None, 1)) or bool(total and n >= total and me.status == "FINISHED")

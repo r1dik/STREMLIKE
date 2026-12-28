@@ -884,7 +884,9 @@ async def watch_order_page(user: CurrentUser, id: str = Query(max_length=64), im
         return {"found": False}
     every = {x for i in ids.values() for x in [*i.own, *([i.imdb] if i.imdb else [])]}
     rows, saved = await asyncio.to_thread(_seen_and_saved, user.id, sorted(every))
-    return {"found": True, **franchise.page(*got, ids, id, rows, saved)}
+    settings = await asyncio.to_thread(_profile_settings, user.id)
+    videos = await franchise.episode_lists(got[1], ids, brain.profile_setup(settings, None, 1080)[0])
+    return {"found": True, **franchise.page(*got, ids, id, rows, saved, videos)}
 
 
 @app.get("/search")
