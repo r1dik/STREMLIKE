@@ -192,7 +192,7 @@ class _WatchOrderScreenState extends State<WatchOrderScreen> {
                   ),
                 ),
                 const SizedBox(width: 12),
-                Text('$done of ${out.length} watched', style: theme.textTheme.titleSmall),
+                Flexible(child: Text('$done of ${out.length} watched', style: theme.textTheme.titleSmall)),
               ]),
             ]),
             if (order.story != null) ...[
