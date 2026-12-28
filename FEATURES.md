@@ -60,6 +60,27 @@ Everything Stream Player can do (Windows app, Android phone / Fire TV app, and t
 - **Show on Home**: a pinned list is a row under Next Up; move or hide it in Customize Home.
 - Each profile has its own lists. Kids profiles only see titles that suit them.
 
+## TV channels
+
+- **Home → TV channels** (also in Library): your own always-on channels. Pick one and you land in the
+  middle of whatever's on there, like real TV.
+- **New channel**: *Toonami* (the shows Cartoon Network's Toonami had from 1997 to 2008), a typed
+  category, or one of your lists (the channel follows the list).
+- The **guide** has a row per channel: what's on now, then the next 24 hours with start times in your
+  own time. *Schedule & shows* opens one channel's day from top to bottom.
+- One episode of each show in turn, and every show carries on where it left off the next day. The day
+  starts at 4 PM, so a show airs at about the same time each day.
+- Only plays what's ready on your debrid service. A programme with nothing ready is swapped, for that
+  show's next episode or another show, and the guide says what it stands in for. Shows that never have
+  anything ready are skipped (see *Shows*; looked at again every week).
+- Anime needs audio in your language (Channel → ⋮ → *Anime only in my audio language* turns that off).
+- **Take off** shows you don't want under *Shows*; *Put back* undoes it.
+- **Channel up / down**: up and down on the Fire TV remote (OK opens the menu), Page Up / Page Down on a
+  PC, the arrows at the top on a phone.
+- **Start over** plays the episode from its beginning, off the channel. Watching a channel saves nothing
+  (no progress, history, AniList or MyAnimeList); from Start over on it's saved as usual.
+- Not on kids profiles.
+
 ## Browse
 
 - Your own catalogs, served and cached by your server (no catalog addon needed):
@@ -266,6 +287,7 @@ Everything Stream Player can do (Windows app, Android phone / Fire TV app, and t
 | [ / ] | Slower / faster |
 | F or double-click | Fullscreen |
 | F11 | Cinema mode (whole app full screen) |
+| Page Up / Page Down | Channel up / down (TV channels) |
 | Esc | Exit fullscreen / mini player |
 
 ## Keyboard navigation (whole app)

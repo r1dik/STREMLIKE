@@ -11,6 +11,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:window_manager/window_manager.dart' show DragToMoveArea;
 
+import '../channels.dart';
 import '../debrid_wait.dart';
 import '../desktop.dart';
 import '../languages.dart';
@@ -37,6 +38,7 @@ import '../widgets/stream_info_panel.dart';
 import '../widgets/tv_player_controls.dart';
 import '../widgets/poster.dart';
 import 'streams_screen.dart';
+import 'tune_screen.dart';
 
 class PlayerArgs {
   final String type;
@@ -68,7 +70,16 @@ class PlayerArgs {
     this.fullscreen = false,
     this.autoPlayed = false,
     this.fromStreamList = false,
+    this.channel,
+    this.startOver = false,
   });
+
+  /// Watching a TV channel: joins what's on where it is now, moves on with
+  /// the schedule, and saves nothing (no progress, history or AniList).
+  final ChannelPlay? channel;
+
+  /// "Start over" from a channel: this episode as usual, from its beginning.
+  final bool startOver;
 
   /// Opened from this video's stream list (Cancel on the download screen
   /// goes back to it).
@@ -233,6 +244,9 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   Timer? _toastTimer;
 
   PlayerArgs get a => widget.args;
+
+  /// The TV channel being watched, if any.
+  ChannelPlay? get _live => a.channel;
   ({String metaId, int? season, int? episode}) get _ids {
     final v = _currentVideo;
     if (v != null) return (metaId: a.metaId, season: v.season, episode: v.episode);
@@ -247,6 +261,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   FillerInfo? _filler;
 
   Episode? get _nextVideo {
+    if (_live != null) return null; // the channel's schedule decides
     final v = _currentVideo;
     final meta = a.meta;
     if (v == null || meta == null) return null;
@@ -288,9 +303,13 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     });
     if (a.fullscreen) {
       // Next episode: stay fullscreen. Wait for the player to be on screen.
-      Future.delayed(const Duration(milliseconds: 350), () {
+      Future.delayed(const Duration(milliseconds: 350), () async {
         final v = _videoKey.currentState;
-        if (mounted && v != null && !v.isFullscreen()) v.enterFullscreen();
+        if (mounted && v != null && !v.isFullscreen()) {
+          unawaited(v.enterFullscreen());
+          await Desktop.instance.enterVideoFullScreen();
+        }
+        await Desktop.instance.holdFullScreen(false);
       });
     }
     if (Device.touch) {
@@ -320,7 +339,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
         _watchdog?.cancel();
         _errorGrace?.cancel();
         // This stream works: prefer the same release for this show's next episodes.
-        if (a.type != 'movie') app.rememberRelease(a.metaId, _current);
+        if (a.type != 'movie' && _live == null) app.rememberRelease(a.metaId, _current);
         _maybeCatchUp();
         _matchFrameRate();
         // Upscaling's bigger picture waits for the video to be playing.
@@ -426,6 +445,21 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       if (_playing) _saveProgress();
     });
 
+    if (_live != null) {
+      _resumeHandled = true;
+      _skipsRequested = true; // skipping ahead would run past the schedule
+      final next = _live!.tuned.next;
+      final when = next == null ? '' : TimeOfDay.fromDateTime(next.starts);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _showToast([
+          _live!.channel.name,
+          if (when is TimeOfDay) 'next: ${next!.show} at ${when.format(context)}',
+        ].join('  ·  '), seconds: 6);
+      });
+    } else if (a.startOver) {
+      _resumeHandled = true;
+    }
     _loadResume();
     _setupNetwork()
         .then((_) => _setupAudio())
@@ -535,7 +569,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   /// You changed tracks by hand: use the same languages for the rest of
   /// this show (also used when picking streams for its next episodes).
   void _rememberForShow({String? audio, String? subtitle}) {
-    if (a.type == 'movie') return;
+    if (a.type == 'movie' || _live != null) return;
     final name = a.meta?.name ?? a.showName ?? 'this show';
     if (audio != null && audio != _audioPref) {
       app.setShowLang(a.metaId, audio: audio);
@@ -578,6 +612,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   void _openCurrent() {
     _started = _partyWent = false;
     _dur = 0;
+    _joined = false;
     // Chapters belong to one file: read the new one's.
     _chaptersRead = false;
     _chapterSkips = const {};
@@ -641,7 +676,8 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   /// friends' profiles that only get cached streams.
   bool _canCheckLink(StreamItem s) {
     final url = s.url;
-    if (url == null || !url.startsWith('http') || app.cachedOnly) return false;
+    // Channels never wait for a download: they move on to something else.
+    if (url == null || !url.startsWith('http') || app.cachedOnly || _live != null) return false;
     return !_checkedLinks.contains(url);
   }
 
@@ -963,6 +999,10 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     _errorGrace?.cancel();
     _stallTimer?.cancel();
     _reconnectTimer?.cancel();
+    if (_queue.isEmpty && _live != null && _live!.failures < 3) {
+      _somethingElse(reason);
+      return;
+    }
     if (_queue.isEmpty) {
       _failure = manual
           ? 'There are no other streams to try.'
@@ -972,7 +1012,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       return;
     }
     if (_started && _pos > 5) _resumeFrom = {'position': _pos};
-    _resumeHandled = false;
+    _resumeHandled = _live != null; // a channel goes to its own spot
     _audioPicked = false;
     _subsPicked = false;
     _pickedAudioId = _pickedSubId = null;
@@ -1306,6 +1346,11 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   }
 
   void _chooseStream() {
+    if (_live != null) {
+      // Picking by hand is for normal playback: a channel tries again.
+      _failure == null ? _somethingElse('no other stream') : _retune();
+      return;
+    }
     final nav = Navigator.of(context);
     final self = ModalRoute.of(context);
     if (self != null) nav.popUntil((r) => r == self);
@@ -1415,6 +1460,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   }
 
   Future<void> _loadResume() async {
+    if (_resumeHandled) return;
     try {
       _resumeFrom = await app.tracker?.progress(a.videoId);
     } catch (_) {}
@@ -1423,6 +1469,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
 
   void _onDurationKnown() {
     if (_dur <= 0) return;
+    if (_live != null) _joinChannel();
     if (!_resumeHandled && _resumeFrom != null && !_partyGuest) {
       _resumeHandled = true;
       final at = (_resumeFrom!['position'] as num?)?.toDouble() ?? 0;
@@ -1539,6 +1586,9 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       if (_countdown != null) showNext = false;
     }
 
+    // What's on next on the channel: found a little before this one ends.
+    if (_live != null && _started && _dur > 0 && _pos > _dur - 120) _upcoming ??= _findUpcoming();
+
     _checkSleepTimer();
 
     final cur = _overlay.value;
@@ -1565,10 +1615,10 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     }
   }
 
-  void _showToast(String msg) {
+  void _showToast(String msg, {int seconds = 3}) {
     _toast = msg;
     _toastTimer?.cancel();
-    _toastTimer = Timer(const Duration(seconds: 3), () {
+    _toastTimer = Timer(Duration(seconds: seconds), () {
       _toast = null;
       _onTick();
     });
@@ -1583,8 +1633,9 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       _saves = _saves.then((_) => _saveNow(finished: finished));
 
   Future<void> _saveNow({bool finished = false}) async {
-    // Guest pass from someone else's server: nothing is saved.
-    if (a.party?.guest == true) return;
+    // Guest pass from someone else's server: nothing is saved. Nor for a TV
+    // channel: you didn't pick the episode, and rarely see all of it.
+    if (a.party?.guest == true || _live != null) return;
     final t = app.tracker;
     // Once it counts as watched, stop saving so it isn't logged twice.
     if (t == null || _dur <= 0 || _pos < 5 || _aniSynced) return;
@@ -1627,9 +1678,145 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       _onTick();
       return;
     }
+    if (_live != null) {
+      if (_leavingChannel) return;
+      if (_askBeforeNext) {
+        _showStillWatching();
+        return;
+      }
+      _untouchedRun = _touched ? 0 : _untouchedRun + 1;
+      _nextProgramme();
+      return;
+    }
     if (_nextVideo != null && app.autoNextEpisode && !_upNextCancelled && !app.sleepTimerOn && !_partyGuest) {
       _autoNext();
     }
+  }
+
+  // ---------------- TV channels ----------------
+
+  bool _joined = false; // at the channel's spot, for this file
+  bool _leavingChannel = false;
+  Future<Tuned?>? _upcoming;
+
+  /// The file is open: go to where the channel is in it.
+  void _joinChannel() {
+    if (_joined || _dur < 60) return;
+    _joined = true;
+    final live = _live!;
+    app.tracker
+        ?.channelLength(live.channel.id, live.tuned.slot.id, _dur)
+        .catchError((Object e) => AppLog.add('Channel: couldn\'t send the length ($e)'));
+    final at = live.tuned.joinAt();
+    if (at <= 0) return;
+    if (at > _dur - 15) {
+      // Shorter than the guide thought: it's over already.
+      _nextProgramme();
+      return;
+    }
+    _seekTo(at);
+  }
+
+  Future<Tuned?> _findUpcoming() async {
+    try {
+      final live = _live!;
+      final t = await tuneTo(app, live.channel, after: live.tuned.slot.id);
+      return t.streams.isEmpty || t.slot.id == live.tuned.slot.id ? null : t;
+    } catch (e) {
+      AppLog.add('Channel: couldn\'t look up what\'s next ($e)');
+      return null;
+    }
+  }
+
+  /// This programme is over: on to the one after it.
+  Future<void> _nextProgramme() async {
+    if (_leavingChannel) return;
+    _leavingChannel = true;
+    final live = _live!;
+    final up = await _upcoming?.timeout(const Duration(seconds: 2), onTimeout: () => null);
+    if (!mounted) return;
+    _swapPage((full) => up != null
+        ? channelPlayer(ChannelPlay(channel: live.channel, all: live.all, tuned: up), fullscreen: full, auto: true)
+        : MaterialPageRoute(
+            builder: (_) => TuneScreen(
+                channel: live.channel, all: live.all, after: live.tuned.slot.id, fullscreen: full)));
+  }
+
+  /// Nothing worked for this programme here: have the server put something
+  /// else on in its place.
+  void _somethingElse(String reason) {
+    if (_leavingChannel) return;
+    _leavingChannel = true;
+    final live = _live!;
+    AppLog.add('Channel: ${live.tuned.slot.show} wouldn\'t play ($reason), asking for something else');
+    _swapPage((full) => MaterialPageRoute(
+        builder: (_) => TuneScreen(
+            channel: live.channel,
+            all: live.all,
+            failed: live.tuned.slot.id,
+            failures: live.failures + 1,
+            fullscreen: full)));
+  }
+
+  void _retune() => _goToChannel(_live!.channel);
+
+  /// Channel up (1) or down (-1).
+  void _changeChannel(int step) {
+    final live = _live;
+    if (live == null) return;
+    if (live.all.length < 2) {
+      _showToast('This is your only channel');
+      return;
+    }
+    _goToChannel(live.channelBy(step));
+  }
+
+  void _goToChannel(TvChannel to) {
+    if (_leavingChannel) return;
+    _leavingChannel = true;
+    _swapPage((full) =>
+        MaterialPageRoute(builder: (_) => TuneScreen(channel: to, all: _live!.all, fullscreen: full)));
+  }
+
+  /// This episode from its beginning, off the channel: from here on it's
+  /// saved like anything else you play.
+  Future<void> _startOver() async {
+    if (_leavingChannel) return;
+    _leavingChannel = true;
+    _showToast('Starting over...');
+    MetaDetail? meta;
+    try {
+      meta = await app.addons.meta(app.manifests, a.type, a.metaId).timeout(const Duration(seconds: 10));
+    } catch (_) {} // plays fine without the show's details
+    if (!mounted) return;
+    final slot = _live!.tuned.slot;
+    _swapPage((full) => MaterialPageRoute(
+        builder: (_) => PlayerScreen(
+              args: PlayerArgs(
+                  type: a.type,
+                  metaId: a.metaId,
+                  videoId: a.videoId,
+                  meta: meta,
+                  stream: _current,
+                  alternatives: _queue,
+                  displayTitle: meta == null ? '${slot.show}  ${slot.line}'.trim() : null,
+                  showName: slot.show,
+                  poster: slot.poster,
+                  season: slot.season,
+                  episode: slot.episode,
+                  fullscreen: full,
+                  startOver: true),
+            )));
+  }
+
+  /// Leaves this page for another, out of (and back into) full screen.
+  void _swapPage(Route<void> Function(bool fullscreen) to) {
+    final full = _videoKey.currentState?.isFullscreen() ?? false;
+    final nav = Navigator.of(context);
+    final self = ModalRoute.of(context);
+    if (full) Desktop.instance.holdFullScreen(true);
+    if (self != null) nav.popUntil((r) => r == self);
+    nav.pushReplacement(to(full));
   }
 
   // ---------------- still watching? ----------------
@@ -1656,7 +1843,8 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   /// ones before it played with nobody touching anything (Settings >
   /// Playback). Not while watching together (others are watching too).
   bool get _askBeforeNext {
-    final after = app.stillWatchingAfter;
+    // Channels are often on in the background: they ask much later.
+    final after = app.stillWatchingAfter * (_live != null ? 3 : 1);
     if (after <= 0 || _touched || _party != null) return false;
     return _untouchedRun + 1 >= after;
   }
@@ -1686,6 +1874,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     _askingStill = false;
     _untouchedRun = 0;
     _onTick();
+    if (_live != null) _retune();
     if (_nextVideo != null) _goNext();
   }
 
@@ -1704,7 +1893,9 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 420),
             child: Text(
-              next == null
+              _live != null
+                  ? '${_live!.channel.name} is still on. Join it again when you\'re back.'
+                  : next == null
                   ? 'Paused here until you\'re back.'
                   : '${episodeLabel(next.season, next.episode)} hasn\'t started, so it won\'t be '
                       'marked as watched until you\'re back.',
@@ -1839,7 +2030,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   /// Earlier episodes of this show you haven't marked watched?
   Future<void> _maybeCatchUp() async {
     final t = app.tracker, meta = a.meta, cur = _currentVideo;
-    if (t == null || meta == null || cur == null || a.type == 'movie' || _partyGuest) return;
+    if (t == null || meta == null || cur == null || a.type == 'movie' || _partyGuest || a.startOver) return;
     if (app.catchupDeclined.contains(a.metaId) || (cur.season ?? 0) == 0) return;
     try {
       final watched = await t.watched(a.metaId);
@@ -2229,7 +2420,8 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
   // playing a touch faster or slower (no reloading), big gaps by one seek,
   // and while anyone's video is loading everyone waits.
 
-  late PartyClient? _party = a.party ?? PartySession.instance.hostClient;
+  late PartyClient? _party =
+      a.channel != null ? null : a.party ?? PartySession.instance.hostClient;
   bool get _partyGuest => _party != null && !_party!.isHost;
   Timer? _partyTimer;
   int _partyVersion = 0;
@@ -3139,8 +3331,8 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
                       FilledButton.icon(
                         focusNode: Device.isTv ? _cardFocus : null,
                         onPressed: _chooseStream,
-                        icon: const Icon(Icons.list),
-                        label: const Text('Choose a stream'),
+                        icon: Icon(_live != null ? Icons.refresh : Icons.list),
+                        label: Text(_live != null ? 'Try again' : 'Choose a stream'),
                       ),
                     ]),
                   ]),
@@ -3164,7 +3356,9 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
                       onPressed: () {
                         _sleeping = false;
                         _restoreVolume();
-                        if (_dur > 0 && _pos >= _dur - 1 && _nextVideo != null) {
+                        if (_live != null) {
+                          _retune(); // back to what's on now
+                        } else if (_dur > 0 && _pos >= _dur - 1 && _nextVideo != null) {
                           _goNext(); // stopped at the end of an episode
                         } else {
                           player.play();
@@ -3279,6 +3473,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
         },
         cardFocused: () => _cardFocus.hasFocus || _catchUpFocus.hasFocus || _partyFocus.hasFocus,
         title: _title,
+        onChannel: _live == null || _live!.all.length < 2 ? null : _changeChannel,
         onSelect: () {
           final o = _overlay.value;
           if (o.stillWatching) {
@@ -3300,6 +3495,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
           return false;
         },
         actions: [
+          if (_live != null) TvAction('Start over', Icons.replay, _startOver),
           TvAction('Audio & subtitles', Icons.subtitles_outlined, () => _showTracks(ctx)),
           if (_nextVideo != null) TvAction('Next episode', Icons.skip_next, _goNext),
           if (_hasEpisodes) TvAction('Episodes', Icons.video_library_outlined, () => _showEpisodes(ctx)),
@@ -3311,7 +3507,8 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
             }
           }),
           TvAction('Stream info', Icons.info_outline, () => showStreamInfo(ctx, player, _current, onGarbled: _garbled)),
-          TvAction(_party != null ? 'Watching together' : 'Watch together', Icons.groups, () => _partyButton(ctx)),
+          if (_live == null)
+            TvAction(_party != null ? 'Watching together' : 'Watch together', Icons.groups, () => _partyButton(ctx)),
           TvAction('Playback', Icons.tune, () => _showPlaybackSettings(ctx)),
           TvAction('Sleep timer', app.sleepTimerOn ? Icons.bedtime : Icons.bedtime_outlined,
               () => _showSleepTimer(ctx)),
@@ -3349,14 +3546,24 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
               icon: const Icon(Icons.video_library_outlined),
               onPressed: () => _showEpisodes(ctx),
             ),
-          MaterialCustomButton(
-            icon: Icon(_party != null ? Icons.groups : Icons.groups_outlined),
-            onPressed: () => _partyButton(ctx),
-          ),
-          MaterialCustomButton(
-            icon: const Icon(Icons.cast),
-            onPressed: () => _castFromPlayer(ctx),
-          ),
+          if (_live != null) ...[
+            MaterialCustomButton(icon: const Icon(Icons.replay), onPressed: _startOver),
+            if (_live!.all.length > 1) ...[
+              MaterialCustomButton(icon: const Icon(Icons.keyboard_arrow_up), onPressed: () => _changeChannel(1)),
+              MaterialCustomButton(icon: const Icon(Icons.keyboard_arrow_down), onPressed: () => _changeChannel(-1)),
+            ],
+          ],
+          if (_live == null)
+            MaterialCustomButton(
+              icon: Icon(_party != null ? Icons.groups : Icons.groups_outlined),
+              onPressed: () => _partyButton(ctx),
+            ),
+          // The TV app a video is cast to saves progress: not for channels.
+          if (_live == null)
+            MaterialCustomButton(
+              icon: const Icon(Icons.cast),
+              onPressed: () => _castFromPlayer(ctx),
+            ),
           MaterialCustomButton(
             icon: const Icon(Icons.info_outline),
             onPressed: () => showStreamInfo(ctx, player, _current, onGarbled: _garbled),
@@ -3430,14 +3637,23 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
               icon: const Icon(Icons.video_library_outlined),
               onPressed: () => _showEpisodes(ctx),
             ),
-          MaterialDesktopCustomButton(
-            icon: Icon(_party != null ? Icons.groups : Icons.groups_outlined),
-            onPressed: () => _partyButton(ctx),
-          ),
-          MaterialDesktopCustomButton(
-            icon: const Icon(Icons.cast),
-            onPressed: () => _castFromPlayer(ctx),
-          ),
+          if (_live != null) ...[
+            _labelled('Start over', Icons.replay, _startOver),
+            if (_live!.all.length > 1) ...[
+              _labelled('Channel up (Page Up)', Icons.keyboard_arrow_up, () => _changeChannel(1)),
+              _labelled('Channel down (Page Down)', Icons.keyboard_arrow_down, () => _changeChannel(-1)),
+            ],
+          ],
+          if (_live == null)
+            MaterialDesktopCustomButton(
+              icon: Icon(_party != null ? Icons.groups : Icons.groups_outlined),
+              onPressed: () => _partyButton(ctx),
+            ),
+          if (_live == null)
+            MaterialDesktopCustomButton(
+              icon: const Icon(Icons.cast),
+              onPressed: () => _castFromPlayer(ctx),
+            ),
           MaterialDesktopCustomButton(
             icon: const Icon(Icons.info_outline),
             onPressed: () => showStreamInfo(ctx, player, _current, onGarbled: _garbled),
@@ -3454,10 +3670,11 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
             icon: Icon(app.sleepTimerOn ? Icons.bedtime : Icons.bedtime_outlined),
             onPressed: () => _showSleepTimer(ctx),
           ),
-          MaterialDesktopCustomButton(
-            icon: const Icon(Icons.more_time),
-            onPressed: () => _showMarkSkip(ctx),
-          ),
+          if (_live == null)
+            MaterialDesktopCustomButton(
+              icon: const Icon(Icons.more_time),
+              onPressed: () => _showMarkSkip(ctx),
+            ),
           MaterialDesktopCustomButton(
             icon: const Icon(Icons.swap_horiz),
             onPressed: () {
@@ -3485,6 +3702,9 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
             const MaterialDesktopFullscreenButton(),
         ],
       );
+
+  Widget _labelled(String tip, IconData icon, VoidCallback onTap) =>
+      Tooltip(message: tip, child: MaterialDesktopCustomButton(icon: Icon(icon), onPressed: onTap));
 
   /// The player's own keys (same as media_kit's), except that L (not I) skips ahead
   /// 10 s, so I stays free for stream info, and F, F11 and Esc
@@ -3515,6 +3735,10 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
       const SingleActivator(LogicalKeyboardKey.f11): _toggleAppFullscreen,
       const SingleActivator(LogicalKeyboardKey.keyU): _toggleUpscale,
       const SingleActivator(LogicalKeyboardKey.escape): _leaveFullscreen,
+      if (_live != null) ...{
+        const SingleActivator(LogicalKeyboardKey.pageUp): () => _changeChannel(1),
+        const SingleActivator(LogicalKeyboardKey.pageDown): () => _changeChannel(-1),
+      },
     };
   }
 
@@ -3712,6 +3936,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
         final o = _overlay.value;
         if (o.skipLabel != null && o.skipTo != null) _seekTo(o.skipTo!);
       case 'next':
+        if (_live != null) _changeChannel(1);
         if (_nextVideo != null) _goNext();
       case 'stop':
         Navigator.of(context).maybePop();

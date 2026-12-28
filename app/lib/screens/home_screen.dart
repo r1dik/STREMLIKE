@@ -16,6 +16,7 @@ import '../widgets/media_menu.dart';
 import '../widgets/poster.dart';
 import 'browse_screen.dart' show BrowseItem, browsePoster, visibleBrowseItems;
 import 'catalog_screen.dart';
+import 'channels_screen.dart' show openChannels;
 import 'customize_home_screen.dart';
 import 'lists_screen.dart' show UserListRow;
 
@@ -225,6 +226,12 @@ class _HomeScreenState extends State<HomeScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
             child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+              if (app.hasChannels)
+                TextButton.icon(
+                  onPressed: () => openChannels(context),
+                  icon: const Icon(Icons.live_tv),
+                  label: const Text('TV channels'),
+                ),
               TextButton.icon(
                 onPressed: () => Navigator.of(context).push(
                     MaterialPageRoute(builder: (_) => const CustomizeHomeScreen())),
