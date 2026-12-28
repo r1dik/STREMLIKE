@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../channels.dart';
+import '../desktop.dart';
 import '../device.dart';
 import '../settings.dart';
 import '../theme.dart';
@@ -72,6 +73,7 @@ class _TuneScreenState extends State<TuneScreen> {
   late TvChannel _channel = widget.channel;
   late int? _after = widget.after, _failed = widget.failed;
   int _ask = 0; // answers for a channel you've flipped past are dropped
+  bool _playing = false; // on to the player
   String? _problem;
   Timer? _settle;
 
@@ -84,6 +86,7 @@ class _TuneScreenState extends State<TuneScreen> {
   @override
   void dispose() {
     _settle?.cancel();
+    if (!_playing && widget.fullscreen) Desktop.instance.holdFullScreen(false);
     super.dispose();
   }
 
@@ -97,6 +100,7 @@ class _TuneScreenState extends State<TuneScreen> {
       final t = await tuneTo(app, channel, after: _after, failed: _failed);
       if (!mounted || ask != _ask) return;
       if (t.streams.isNotEmpty) {
+        _playing = true;
         Navigator.of(context).pushReplacement(channelPlayer(
             ChannelPlay(
                 channel: channel, all: widget.all, tuned: t, failures: channel.id == widget.channel.id ? widget.failures : 0),
