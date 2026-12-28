@@ -130,6 +130,11 @@ Everything Stream Player can do (Windows app, Android phone / Fire TV app, and t
 - **Movie collections**: a single line like "Part 2 of 4 · The Matrix Collection · 1 of 4 watched"
   opens the whole franchise in release order with your progress (needs a TMDB key in Settings).
 - Season tabs and episodes with thumbnails, descriptions and air dates.
+- **Watch order** (anime): the Watch order button on a title page lists every season, movie and
+  OVA of the series in order, with what you've watched and a Play button on each. It opens in
+  release order; when a prequel was made later there's a Story order too. Recaps, shorts,
+  spin-offs and other versions are listed apart, and where AniList doesn't say what comes
+  first the page says so. Needs your server (AniList's links between titles).
 - **Filler tags** on anime episodes (FILLER / MIXED FILLER, from Anime Filler List), and an
   option to skip filler in Next Up and when moving on to the next episode
   (Settings → Playback).
