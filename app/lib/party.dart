@@ -36,11 +36,13 @@ class PartyClient {
   int serverNow() => DateTime.now().millisecondsSinceEpoch + _offset;
 
   /// Check in; [action] (leader only) is play / pause / seek. Everyone says
-  /// what their player is doing. Returns the shared state.
+  /// what their player is doing. [withoutWaiting]: start even though someone
+  /// hasn't loaded it. Returns the shared state.
   Future<Map<String, dynamic>> sync({
     String? action,
     double? position,
     int delayMs = 0,
+    bool withoutWaiting = false,
     bool? ready,
     bool? buffering,
     String? videoId,
@@ -53,6 +55,7 @@ class PartyClient {
               if (action != null) 'action': action,
               if (position != null) 'position': position,
               if (delayMs > 0) 'delay_ms': delayMs,
+              if (withoutWaiting) 'without_waiting': true,
               if (ready != null) 'ready': ready,
               if (buffering != null) 'buffering': buffering,
               if (videoId != null) 'video_id': videoId,
@@ -73,8 +76,8 @@ class PartyClient {
     return m;
   }
 
-  /// Host only: move everyone to another episode.
-  Future<void> load({required String apiToken, required String type, required String metaId,
+  /// Host only: move everyone to another episode. Returns the shared state.
+  Future<Map<String, dynamic>> load({required String apiToken, required String type, required String metaId,
       required String videoId, required String title, required Map<String, dynamic> stream, int? profileId, String? profileKey}) async {
     final r = await _http
         .post(Uri.parse('$baseUrl/party/$id/load'),
@@ -87,6 +90,7 @@ class PartyClient {
             body: jsonEncode({'type': type, 'meta_id': metaId, 'video_id': videoId, 'title': title, 'stream': stream}))
         .timeout(const Duration(seconds: 40));
     if (r.statusCode != 200) throw Exception(_detail(r));
+    return Map<String, dynamic>.from(jsonDecode(utf8.decode(r.bodyBytes)) as Map);
   }
 
   Future<void> end() async {
@@ -277,7 +281,8 @@ class PartySession extends ChangeNotifier {
     final c = client;
     if (c == null || _players > 0) return;
     try {
-      final s = await c.sync();
+      // No player open here: whatever was loaded before doesn't count now.
+      final s = await c.sync(ready: false, videoId: '');
       if (client != c) return;
       if (s['ended'] == true) {
         clear();

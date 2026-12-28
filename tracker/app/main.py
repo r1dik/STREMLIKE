@@ -1613,6 +1613,7 @@ class PartySync(BaseModel):
     action: Literal["play", "pause", "seek"] | None = None  # the leader's only
     position: float | None = None
     delay_ms: int = Field(default=0, ge=0, le=5000)  # start together a moment from now
+    without_waiting: bool = False  # play: even though someone hasn't loaded it
     # Everyone: what their player is doing.
     ready: bool | None = None
     buffering: bool | None = None
@@ -1693,7 +1694,7 @@ def party_sync(party_id: str, body: PartySync, x_party_token: Annotated[str | No
     # Only the leader controls playback (and only for what's playing now: a
     # late pause from the previous episode's player doesn't count).
     if body.action and host and (body.video_id is None or body.video_id == p.video_id):
-        p.apply(body.action, body.position, body.delay_ms)
+        p.apply(body.action, body.position, body.delay_ms, body.without_waiting)
     p.report(mid, body.ready, body.buffering, body.video_id, body.position if not body.action else None)
     return p.view(mid)
 

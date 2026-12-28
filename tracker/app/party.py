@@ -1,8 +1,9 @@
 """Watch together: the leader (host) opens a lobby and shares a code; others
-join and wait there. Whatever the leader plays, everyone plays, and only the
-leader's play / pause / seek count. When someone's video is loading, everyone
-waits for them. Guests get a pass that only works for this session: no
-addons, no profile, nothing saved for them.
+join and wait there. Whatever the leader opens, everyone loads, and it starts
+when the leader presses Play. Only the leader's play / pause / seek count.
+When someone's video is loading later on, everyone waits for them. Guests get
+a pass that only works for this session: no addons, no profile, nothing saved
+for them.
 
 Sessions live in memory; they end when the host ends them or goes quiet.
 """
@@ -23,6 +24,7 @@ HOLD_MAX = 25.0  # stop waiting for someone stuck loading this long
 # loaded the video yet: everyone waits for them, for up to this long.
 LOAD_MAX = 45.0
 RESUME_DELAY_MS = 1200  # after waiting for someone, everyone starts again together
+SPOT_SLACK = 2.0  # "loaded" means loaded where everyone starts, give or take this many seconds
 HOST_DRIFT = 0.5  # the leader's real position re-anchors the shared one past this
 
 _RD = re.compile(r"\bRD\b|real[- ]?debrid|\[RD", re.IGNORECASE)
@@ -56,11 +58,16 @@ class Member:
     # video they've had loaded and ready since then.
     load_since: float = field(default_factory=lambda: time.monotonic())
     loaded_for: str = ""
+    # Where their player is (None: an older app that doesn't say).
+    position: float | None = None
+    # The leader started without waiting for them: until they've loaded it,
+    # nobody waits.
+    left_out: bool = False
 
     def waiting_on(self, t: float, video_id: str) -> bool:
         """Everyone should wait for this person: they haven't loaded what's
         playing yet (just joined, or the episode changed), or it's loading."""
-        if t - self.seen >= MEMBER_IDLE or not video_id:
+        if t - self.seen >= MEMBER_IDLE or not video_id or self.left_out:
             return False
         if not self.host and self.loaded_for != video_id and t - self.load_since < LOAD_MAX:
             return True
@@ -83,6 +90,8 @@ class Party:
     guest_stream: dict
     version: int = 1
     playing: bool = False
+    # The leader has pressed Play since this title was opened.
+    started: bool = False
     position: float = 0.0
     at: int = field(default_factory=now_ms)  # when position was true (server ms)
     created: float = field(default_factory=time.monotonic)
@@ -99,12 +108,24 @@ class Party:
         # A start scheduled a moment ahead (at in the future) hasn't moved yet.
         return self.position + max(0, now_ms() - self.at) / 1000
 
-    def apply(self, action: str, position: float | None, delay_ms: int = 0) -> None:
+    def loaded(self, m: Member) -> bool:
+        """Their check mark: this video is loaded, where everyone will start."""
+        if not m.ready or m.video_id != self.video_id:
+            return False
+        if self.playing and not self.held:
+            return True
+        return m.position is None or abs(m.position - self.position) <= SPOT_SLACK
+
+    def apply(self, action: str, position: float | None, delay_ms: int = 0, without_waiting: bool = False) -> None:
         """The leader's play / pause / seek. delay_ms starts playback a moment
-        from now so every player can begin at the same instant."""
+        from now so every player can begin at the same instant. without_waiting:
+        don't hold everyone for whoever hasn't loaded it yet."""
         pos = self.expected_position() if position is None else max(0.0, position)
         if action == "play":
-            self.playing = True
+            if without_waiting:
+                for m in self.members.values():
+                    m.left_out = not m.host and not self.loaded(m)
+            self.playing = self.started = True
         elif action == "pause":
             self.playing = False
         elif action != "seek":
@@ -140,10 +161,12 @@ class Party:
             return
         if video_id is not None:
             m.video_id = video_id
+        if position is not None or ready is not None:
+            m.position = position
         if ready is not None:
             m.ready = ready
-            if ready and m.video_id and m.video_id == self.video_id:
-                m.loaded_for = m.video_id
+            if self.video_id and self.loaded(m):
+                m.loaded_for, m.left_out = m.video_id, False
         if buffering is not None:
             if buffering and m.buffering_since is None:
                 m.buffering_since = time.monotonic()
@@ -171,11 +194,13 @@ class Party:
             "title": self.title,
             # Guests get the guest copy (not Real-Debrid); the host its own.
             "stream": self.stream if (me and me.host) else self.guest_stream,
-            "members": [{"name": m.name, "host": m.host, "ready": m.ready and m.video_id == self.video_id,
+            "members": [{"name": m.name, "host": m.host, "ready": self.loaded(m),
                          "loading": m.buffering_since is not None} for m in alive],
             "host": bool(me and me.host),
             "leader": next((m.name for m in self.members.values() if m.host), ""),
             "lobby": not self.video_id,
+            # Opened, but the leader hasn't pressed Play yet.
+            "waiting_start": bool(self.video_id) and not self.started,
             "held": self.held,
             "waiting_for": self.waiting_for,
         }
@@ -255,6 +280,8 @@ def new_video(p: Party) -> None:
     t = time.monotonic()
     for m in p.members.values():
         m.ready, m.buffering_since, m.load_since, m.loaded_for = False, None, t, ""
+        m.position, m.left_out = None, False
+    p.started = False
 
 
 def by_token(party_id: str, token: str | None) -> tuple[Party, str] | None:
