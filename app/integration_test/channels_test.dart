@@ -124,6 +124,7 @@ void main() async {
     });
     await guide(t);
     expect(shows('Broken Show'), isTrue);
+    await wait(t, 1.5); // the page slides in
     await t.tap(find.text('Broken Show').first);
     await channelPlays(t, 'Trouble');
     expect(playerPage!.args.showName, 'Space Couriers');
