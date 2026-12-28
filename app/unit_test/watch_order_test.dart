@@ -41,6 +41,9 @@ Map<String, dynamic> ghosts({bool allSeen = false}) => {
       ],
     };
 
+/// FilledButton.icon makes a kind of its own, which byType misses.
+final filled = find.byWidgetPredicate((w) => w is FilledButton);
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
   tearDown(() => Device.isTv = false);
@@ -58,7 +61,8 @@ void main() {
     expect(o.release[4].facts, 'Season  ·  Not out yet');
     // Hidden from a kids profile: gone everywhere.
     final kids = WatchOrder.fromJson(ghosts(), show: (e) => e.key != 6 && e.key != 2);
-    expect(([for (final e in kids.release) e.key], kids.sections.keys.toList()), ([1, 3, 4, 5], ['spinoffs']));
+    expect([for (final e in kids.release) e.key], [1, 3, 4, 5]);
+    expect(kids.sections.keys, ['spinoffs']);
     final bare = WatchOrder.fromJson({'entries': [{'key': 1, 'name': 'A'}], 'release': [1, 9]});
     expect((bare.release.single.name, bare.story, bare.release.single.known), ('A', null, true));
     expect(WatchOrder.nextIn([OrderEntry.fromJson(entry(1, 'A', known: false))]), null);
@@ -140,7 +144,7 @@ void main() {
           });
           return hit;
         });
-    expect(inside(find.byType(FilledButton)), isTrue);
+    expect(inside(filled), isTrue);
     await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await t.pump();
     expect(inside(find.byType(ChoiceChip)), isTrue);
@@ -160,7 +164,7 @@ void main() {
     Device.isTv = true;
     await open(t, const Size(960, 540), () => ghosts(allSeen: true));
     expect(find.text('4 of 4 watched'), findsOneWidget);
-    expect(find.byType(FilledButton), findsNothing);
+    expect(filled, findsNothing);
     await t.pumpWidget(const SizedBox());
     await open(t, const Size(960, 540), () => null);
     expect(find.textContaining("doesn't list this one"), findsOneWidget);
