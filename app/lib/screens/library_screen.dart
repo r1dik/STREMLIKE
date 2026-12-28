@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../nav.dart';
 import '../settings.dart';
 import '../wake.dart';
+import 'channels_screen.dart' show openChannels;
 import 'lists_screen.dart';
 import 'stats_screen.dart';
 import '../widgets/media_menu.dart';
@@ -117,6 +118,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 icon: const Icon(Icons.playlist_play, size: 18),
                 label: const Text('My lists'),
                 onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ListsScreen())),
+              ),
+            if (app.hasChannels)
+              OutlinedButton.icon(
+                icon: const Icon(Icons.live_tv, size: 18),
+                label: const Text('TV channels'),
+                onPressed: () => openChannels(context),
               ),
             OutlinedButton.icon(
               icon: const Icon(Icons.insights_outlined, size: 18),
