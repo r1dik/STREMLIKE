@@ -203,6 +203,11 @@ def test_which_episodes_are_whose_goes_by_when_they_aired():
     short = watch_order.places(t, ids, {"tt1": videos[:-14] + second})
     assert short[2] == Place(first=(17, 1), last=(17, 12), count=12)
     assert watch_order.seen(t[2], ids[2], short[2], rows)["done"]
+    # A next season with a date but not out yet isn't part of this one.
+    t[4] = Title(id=4, name="Soul War 3", date=(2023, 12, 31), status="NOT_YET_RELEASED")
+    more = watch_order.places(t, {**ids, 4: Ids(["mal:4"], "tt1", {2, 17})}, {"tt1": videos + eps(18, 1, "2023-12-31")})
+    assert more[3].last == (17, 26) and 4 not in more
+    del t[4]
     # Far too few: not guessed.
     assert 2 not in watch_order.places(t, ids, {"tt1": videos[:-20] + second})
     # No list, and the sites number it differently: said, not guessed.

@@ -466,11 +466,11 @@ def by_dates(videos: list[dict], mine: list[Title]) -> dict[int, Place]:
     eps.sort()
     starts: list[tuple[date, Title]] = []
     for t in mine:
-        if t.out:
-            y, m, d = t.date
-            if not (y and m and d):
-                return {}
+        y, m, d = t.date
+        if y and m and d:  # one that isn't out yet still ends the one before
             starts.append((date(y, m, d) - timedelta(days=3), t))
+        elif t.out:
+            return {}
     out: dict[int, Place] = {}
     for n, (begin, t) in enumerate(starts):
         end = starts[n + 1][0] if n + 1 < len(starts) else date.max
@@ -480,7 +480,7 @@ def by_dates(videos: list[dict], mine: list[Title]) -> dict[int, Place]:
         off = abs((t.episodes or 0) - len(run))
         if t.status == "FINISHED" and (off == 0 or (off <= 3 and len(run) >= 10)):
             out[t.id] = Place(first=eps[run[0]][0], last=eps[run[-1]][0], count=len(run))
-        elif t.status == "RELEASING" and n + 1 == len(starts):
+        elif t.status == "RELEASING" and not any(o.out for _, o in starts[n + 1:]):
             out[t.id] = Place(first=eps[run[0]][0])
     return out
 
