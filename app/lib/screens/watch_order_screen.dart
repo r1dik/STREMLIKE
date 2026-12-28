@@ -176,7 +176,7 @@ class _WatchOrderScreenState extends State<WatchOrderScreen> {
                   autofocus: Device.isTv,
                   icon: const Icon(Icons.play_arrow),
                   label: ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: narrow ? 240 : 460),
+                    constraints: BoxConstraints(maxWidth: narrow ? 200 : 460),
                     child: Text('${next.seen > 0 ? 'Continue' : done > 0 ? 'Next' : 'Start with'}: ${next.name}',
                         maxLines: 1, overflow: TextOverflow.ellipsis),
                   ),
