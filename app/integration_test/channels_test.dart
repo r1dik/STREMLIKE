@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -98,10 +99,13 @@ void main() async {
     await key(t, LogicalKeyboardKey.pageDown, then: 0.5);
     await channelPlays(t, 'Swords');
     final video = playerPage!.args.videoId;
-    await t.tapAt(const Offset(300, 300)); // the controls
-    await t.tapAt(const Offset(300, 300));
-    await wait(t, 1);
-    (t.state(find.byWidget(playerPage!)) as dynamic).a; // still the channel's page
+    // The mouse moves: the controls show.
+    final m = TestPointer(9, PointerDeviceKind.mouse);
+    for (var i = 0; i < 5; i++) {
+      await t.sendEventToBinding(m.hover(Offset(300.0 + i * 20, 300)));
+      await wait(t, 0.15);
+    }
+    await shot('pc-controls');
     await t.tap(find.byTooltip('Start over').last, warnIfMissed: false);
     await waitFor(t, () => playerPage != null && playerPage!.args.channel == null, 'Start over', max: 30);
     await playing(t, video);
