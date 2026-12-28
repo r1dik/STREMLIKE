@@ -1,0 +1,97 @@
+name: Party checks
+# BRANCH ONLY: never merged.
+on:
+  push:
+    branches: [claude/party-host-play-ci]
+permissions:
+  contents: read
+concurrency:
+  group: party-checks
+  cancel-in-progress: true
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable, cache: true}
+      - run: cd app && flutter pub get && flutter analyze --no-fatal-infos --no-fatal-warnings lib unit_test && flutter test unit_test
+  tracker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: cd tracker && pip install -q -r requirements.txt httpx pytest && python -m pytest -q
+  two:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {host: pc, guest: phone}
+          - {host: tv, guest: pc}
+    defaults:
+      run: {working-directory: app, shell: pwsh}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable, cache: true}
+      - name: Build the test app
+        env:
+          MPV_TAG: "20261210"
+          MPV_ASSET: mpv-dev-x86_64-20261210-git-afd386480c.7z
+          MPV_SHA256: 9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5
+        run: |
+          $ErrorActionPreference = "Stop"
+          flutter create --platforms=windows --project-name stream_player --org com.stremlike . | Out-Null
+          Remove-Item -Recurse -Force test -ErrorAction SilentlyContinue
+          flutter pub get | Out-Null
+          flutter build windows --debug -t integration_test/party_test.dart "--dart-define=SHOTS=${{ github.workspace }}/shots" | Select-Object -Last 15
+          Invoke-WebRequest "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/$env:MPV_TAG/$env:MPV_ASSET" -OutFile ../mpv-full.7z
+          if ((Get-FileHash ../mpv-full.7z -Algorithm SHA256).Hash.ToLower() -ne $env:MPV_SHA256) { throw "wrong SHA-256" }
+          7z x ../mpv-full.7z "-ompv-full" -y | Out-Null
+          $dll = Get-ChildItem mpv-full -Recurse -Filter libmpv-2.dll | Select-Object -First 1
+          Get-ChildItem build -Recurse -Filter libmpv-2.dll | ForEach-Object { Copy-Item $dll.FullName $_.FullName -Force }
+      - name: Two apps watch together
+        env:
+          API_TOKEN: test-token-0123456789abcdef
+          DATABASE_URL: sqlite:///./it.db
+          BRAIN_WARM: "0"
+          REPORTS_DIR: ./reports
+          PYTHONUTF8: "1"
+        run: |
+          pip install -q -r ../tracker/requirements.txt
+          Start-Process python -ArgumentList "-m","uvicorn","app.main:app","--port","8099" -WorkingDirectory ../tracker -RedirectStandardError ../server.log -RedirectStandardOutput ../server.out
+          Start-Process python -ArgumentList "../tmp_ci/fake_addon.py","7001" -RedirectStandardError ../addon1.log
+          Start-Process python -ArgumentList "../tmp_ci/fake_addon.py","7002" -RedirectStandardError ../addon2.log
+          Start-Process python -ArgumentList "../tmp_ci/guest_proxy.py" -RedirectStandardError ../proxy.log
+          Start-Sleep 5
+          curl.exe -s http://127.0.0.1:8100/health
+          $exe = (Get-ChildItem build/windows -Recurse -Filter stream_player.exe | Select-Object -First 1).FullName
+          $env:SYNC = "${{ github.workspace }}/sync"; New-Item -ItemType Directory -Force $env:SYNC | Out-Null
+          $env:ROLE = "host"; $env:WHO = "Bryan"; $env:LAYOUT = "${{ matrix.host }}"; $env:SERVER = "http://127.0.0.1:8099"
+          $h = Start-Process $exe -PassThru
+          Start-Sleep 4
+          $env:ROLE = "guest"; $env:WHO = "Sam"; $env:LAYOUT = "${{ matrix.guest }}"; $env:SERVER = "http://127.0.0.1:8100"
+          $g = Start-Process $exe -PassThru
+          $null = $h.Handle; $null = $g.Handle
+          $end = (Get-Date).AddMinutes(16)
+          while ((Get-Date) -lt $end -and -not ($h.HasExited -and $g.HasExited)) { Start-Sleep 2 }
+          Get-Content "$env:SYNC/host.log" | Select-String -NotMatch " POS " | ForEach-Object { "HOST  $_" }
+          Get-Content "$env:SYNC/guest.log" | Select-String -NotMatch " POS " | ForEach-Object { "GUEST $_" }
+          python ../tmp_ci/drift.py $env:SYNC
+          "host exit $($h.ExitCode), guest exit $($g.ExitCode)"
+          if (-not $h.HasExited -or -not $g.HasExited -or $h.ExitCode -ne 0 -or $g.ExitCode -ne 0) { exit 1 }
+      - if: always()
+        run: Get-Content ../server.log -Tail 15; Get-Content ../proxy.log -Tail 15
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: party-${{ matrix.host }}-${{ matrix.guest }}
+          path: |
+            shots
+            sync
