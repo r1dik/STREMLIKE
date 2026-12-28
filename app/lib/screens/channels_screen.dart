@@ -170,13 +170,16 @@ class _ChannelRow extends StatelessWidget {
       Padding(
         padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
         child: Row(children: [
-          Expanded(
+          Flexible(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(channel.name,
                   maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleLarge),
               Text(channel.status(), style: theme.textTheme.bodySmall?.copyWith(color: Sp.muted)),
             ]),
           ),
+          const SizedBox(width: 12),
+          // Close to the name, so up and down on a remote stay on the left,
+          // with what's on now.
           TextButton.icon(
             onPressed: onOpen,
             icon: const Icon(Icons.calendar_view_day_outlined, size: 18),

@@ -232,6 +232,7 @@ class Desktop with WindowListener, TrayListener {
   final fullScreen = ValueNotifier<bool>(false);
   bool _cinema = false;
   bool _videoFull = false;
+  bool _between = false;
   bool _cinemaBeforeMini = false;
 
   /// Cinema mode on or off (F11).
@@ -241,7 +242,7 @@ class Desktop with WindowListener, TrayListener {
     if (!supported || inMini) return;
     _cinema = on;
     // Turning it off means off, even if the player had gone full screen too.
-    if (!on) _videoFull = false;
+    if (!on) _videoFull = _between = false;
     await _applyFullScreen();
   }
 
@@ -259,11 +260,19 @@ class Desktop with WindowListener, TrayListener {
     if (!inMini) await _applyFullScreen();
   }
 
+  /// A TV channel is moving from one full-screen video to the next: the
+  /// window stays full screen while the next one is looked up.
+  Future<void> holdFullScreen(bool on) async {
+    if (!supported || _between == on) return;
+    _between = on;
+    if (!on && !inMini) await _applyFullScreen();
+  }
+
   /// Whether the window was maximized before going full screen.
   bool _maxBeforeFull = false;
 
   Future<void> _applyFullScreen() async {
-    final want = _cinema || _videoFull;
+    final want = _cinema || _videoFull || _between;
     try {
       if (await windowManager.isFullScreen() != want) {
         if (want) {
@@ -293,6 +302,7 @@ class Desktop with WindowListener, TrayListener {
     // Left some other way (e.g. Windows itself): forget both reasons.
     _cinema = false;
     _videoFull = false;
+    _between = false;
     fullScreen.value = false;
   }
 

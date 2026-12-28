@@ -300,9 +300,13 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     });
     if (a.fullscreen) {
       // Next episode: stay fullscreen. Wait for the player to be on screen.
-      Future.delayed(const Duration(milliseconds: 350), () {
+      Future.delayed(const Duration(milliseconds: 350), () async {
         final v = _videoKey.currentState;
-        if (mounted && v != null && !v.isFullscreen()) v.enterFullscreen();
+        if (mounted && v != null && !v.isFullscreen()) {
+          unawaited(v.enterFullscreen());
+          await Desktop.instance.enterVideoFullScreen();
+        }
+        await Desktop.instance.holdFullScreen(false);
       });
     }
     if (Device.touch) {
@@ -1783,6 +1787,7 @@ class _PlayerScreenState extends State<PlayerScreen> implements RemoteTarget {
     final full = _videoKey.currentState?.isFullscreen() ?? false;
     final nav = Navigator.of(context);
     final self = ModalRoute.of(context);
+    if (full) Desktop.instance.holdFullScreen(true);
     if (self != null) nav.popUntil((r) => r == self);
     nav.pushReplacement(to(full));
   }
