@@ -4,8 +4,10 @@ on:
     branches: [claude/anime-watch-order-live]
 permissions:
   contents: read
+concurrency: {group: live-anime, cancel-in-progress: true}
 jobs:
   live:
+    if: ${{ contains(github.event.head_commit.message, '[live]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -15,3 +17,25 @@ jobs:
       - run: pip install -q -r tracker/requirements.txt
       - run: python tmp_ci/live.py
         env: {API_TOKEN: test-token-0123456789abcdef, DATABASE_URL: "sqlite:///live.db"}
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q -r tracker/requirements.txt httpx pytest
+      - run: cd tracker && python -m pytest -q
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults: {run: {working-directory: app}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable, cache: true}
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings lib unit_test/watch_order_test.dart | grep -v "^$" | tail -40
+      - run: flutter test unit_test
+      - if: always()
+        run: for n in phone tv pc; do [ -f /tmp/$n.png ] && echo "PIC-$n" && base64 -w 4000 /tmp/$n.png | sed "s/^/$n:/"; done; true

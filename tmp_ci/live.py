@@ -5,10 +5,8 @@ sys.path.insert(0, "tracker")
 import httpx
 from app import brain, franchise, watch_order
 
-STARTS = ["anilist:5081","anilist:16498","anilist:101922","anilist:30","anilist:9253","anilist:356","anilist:10087","anilist:1575","anilist:849","anilist:13601",
- "anilist:97986","anilist:4654","anilist:6213","anilist:121","anilist:5114","anilist:223","anilist:80","anilist:21459","anilist:113415","anilist:11061","anilist:269",
- "anilist:918","anilist:14719","anilist:11757","anilist:43","anilist:2001","anilist:101280","anilist:1","anilist:199","anilist:777","anilist:20","anilist:21","anilist:235",
- "tt0388629","tt2560140","tt9335498","tt1910272","tt0213338","tt5311514","tt2098220","tt0877057","tt5626028"]
+STARTS = ["tt1480925","tt2560140","tt9335498","tt0434665","tt0988818","tt12343534","tt2359704","tt5626028","tt1910272","tt2250192","tt2051178","tt0374407","tt0988824","tt9054364",
+ "anilist:20464","anilist:934","anilist:1412","anilist:20605","anilist:467","anilist:136","anilist:356","anilist:1575","anilist:2167","anilist:530","anilist:527"]
 last = [0.0]
 async def pace(req):
     if "anilist" in req.url.host:
@@ -31,10 +29,17 @@ async def main():
         except Exception as e: print("FAIL", s, type(e).__name__, str(e)[:200], flush=True); continue
         if not got: print("NONE", s); continue
         ids = await franchise.ids_for(got[1])
-        print("OK", s, got[1].name, len(got[1].entries), "new titles", len(franchise._titles) - n, flush=True)
+        videos = {}
+        if s.startswith("tt"):
+            videos = await franchise.episode_lists(got[1], ids, ["https://v3-cinemeta.strem.io/manifest.json"])
+        page = franchise.page(got[0], got[1], ids, s, [], set(), videos)
+        print("OK", s, got[1].name, len(got[1].entries), "new titles", len(franchise._titles) - n, "lists", {k: len(v) for k, v in videos.items()}, flush=True)
+        if videos:
+            for e in page["entries"]:
+                if ids[e["key"]].imdb in videos and got[1].entries[e["key"]].title.is_series:
+                    print("  SPOT", e["name"][:60], e["episodes"], e["first"], e["last"], sorted(ids[e["key"]].seasons), e["ids"][:2])
     blob = {"titles": {i: asdict(t) if t else None for i, (_, t) in franchise._titles.items()},
-            "ids": {i: d for i, (_, d) in franchise._ids.items()},
-            "shows": {k: [{**a, "seasons": sorted(a["seasons"])} for a in v] for k, (_, v) in franchise._shows.items()}}
+            "ids": {i: d for i, (_, d) in franchise._ids.items()},}
     for t in blob["titles"].values():
         if t: t["poster"] = None
     open("live.json", "w").write(json.dumps(blob))
