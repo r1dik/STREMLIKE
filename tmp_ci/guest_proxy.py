@@ -13,9 +13,15 @@ class H(BaseHTTPRequestHandler):
     def any(self):
         n = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(n) if n else None
+        if "chunked" in (self.headers.get("Transfer-Encoding") or ""):
+            body = b""
+            while size := int(self.rfile.readline().split(b";")[0], 16):
+                body += self.rfile.read(size)
+                self.rfile.readline()
+            self.rfile.readline()
         time.sleep(0.15)
         c = http.client.HTTPConnection("127.0.0.1", 8099, timeout=60)
-        c.request(self.command, self.path, body, {k: v for k, v in self.headers.items() if k.lower() not in ("host", "accept-encoding", "connection")})
+        c.request(self.command, self.path, body, {k: v for k, v in self.headers.items() if k.lower() not in ("host", "accept-encoding", "connection", "transfer-encoding", "content-length")})
         r = c.getresponse()
         data = r.read()
         if self.path.startswith("/party"):

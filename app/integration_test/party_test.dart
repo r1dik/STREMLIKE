@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
 import 'package:stream_player/app_log.dart';
 import 'package:stream_player/device.dart';
 import 'package:stream_player/main.dart' show navigatorKey;
@@ -75,20 +76,16 @@ void sample(WidgetTester t) {
 
 Future<void> pressPlay(WidgetTester t) => key(t, layout == 'tv' ? LogicalKeyboardKey.select : LogicalKeyboardKey.space);
 
-void main() async {
+void main() {
   say('main');
-  try {
-    await setUpAll_();
-  } catch (e, st) {
-    say('SETUP FAILED $e\n$st');
-    exit(3);
-  }
-  say('set up');
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   debugPrint = (m, {wrapWidth}) => say('PRINT $m');
   testWidgets('watch together', timeout: const Timeout(Duration(minutes: 20)), (t) async {
     var ok = false;
     say('test runs');
     try {
+      await setUpAll_();
+      say('set up');
       await startApp(t, tv: layout == 'tv', phone: layout == 'phone');
       if (host) {
         await hostSide(t);
