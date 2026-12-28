@@ -472,7 +472,7 @@ class PartyBanner extends StatelessWidget {
               Expanded(
                 child: Text(
                   'Watch together  ·  code ${s['code'] ?? ''}  ·  '
-                  '${others == 0 ? 'nobody joined yet' : '$others joined'}  ·  play anything and everyone watches',
+                  '${others == 0 ? 'nobody joined yet' : '$others joined'}  ·  open anything and it loads for everyone',
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(color: theme.colorScheme.onPrimaryContainer),
                 ),
@@ -556,7 +556,7 @@ class _PartyPanelState extends State<_PartyPanel> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('You lead: what you play plays for everyone, and only you control it. '
+      const Text('You lead: what you open loads for everyone, and it starts when you press Play. '
           'Others choose Join watch together (profile menu, or Settings › Profiles) and type this code:'),
       const SizedBox(height: 8),
       Center(
