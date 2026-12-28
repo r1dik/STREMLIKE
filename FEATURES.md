@@ -66,6 +66,9 @@ Everything Stream Player can do (Windows app, Android phone / Fire TV app, and t
   middle of whatever's on there, like real TV.
 - **New channel**: *Toonami* (the shows Cartoon Network's Toonami had from 1997 to 2008), a typed
   category, or one of your lists (the channel follows the list).
+- A typed category can be a **TV network**: "Discovery Channel", "90s Nickelodeon", "Adult Swim and
+  Cartoon Network", "HGTV", "Netflix". It knows about 130 of them (US ones, plus some from Britain and
+  Canada) and works in My lists too. "History", "food" and "travel" alone stay themes; add "channel".
 - The **guide** has a row per channel: what's on now, then the next 24 hours with start times in your
   own time. *Schedule & shows* opens one channel's day from top to bottom.
 - One episode of each show in turn, and every show carries on where it left off the next day. The day

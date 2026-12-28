@@ -859,7 +859,12 @@ def details(db: Session, ch: Channel, now: int) -> dict:
 
 async def from_category(user_id: int, query: str) -> tuple[list[dict], str | None]:
     """(shows for a typed category, why some are missing)."""
-    found = await categories.find(await hooks.tmdb_key(user_id) or "", query)
+    key = await hooks.tmdb_key(user_id) or ""
+    found = await categories.find(key, query)
+    if key and found.get("unknown") and not found.get("problem"):
+        # "90s Zzz" isn't a channel with everything from the 90s.
+        words = " ".join(found["missed"])
+        return [], f'No network or category is called "{words}". Try a TV network like "Nickelodeon", or a theme like "heist shows"'
     items = []
     groups = [found.get(k) or [] for k in categories.KINDS]
     # Movies, shows and anime take turns, so the evening has some of each.
