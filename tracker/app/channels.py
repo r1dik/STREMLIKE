@@ -832,10 +832,10 @@ def follow_list(db: Session, ch: Channel) -> bool:
 
 
 def summary(db: Session, ch: Channel, now: int) -> dict:
-    """For the guide: what's on now and next."""
+    """For the guide: what's on now and the rest of the day."""
     plan(db, ch, now)
     slots = list(db.scalars(select(ChannelSlot).where(ChannelSlot.channel_id == ch.id, ChannelSlot.ends > now)
-                            .order_by(ChannelSlot.starts, ChannelSlot.id).limit(2)))
+                            .order_by(ChannelSlot.starts, ChannelSlot.id)))
     rows = db.execute(select(ChannelShow.status, ChannelShow.loaded_at, ChannelShow.checked_at)
                       .where(ChannelShow.channel_id == ch.id, ChannelShow.removed.is_(False))).all()
     return {
@@ -848,9 +848,6 @@ def summary(db: Session, ch: Channel, now: int) -> dict:
 
 def details(db: Session, ch: Channel, now: int) -> dict:
     out = summary(db, ch, now)
-    out["slots"] = [slot_out(s) for s in db.scalars(
-        select(ChannelSlot).where(ChannelSlot.channel_id == ch.id, ChannelSlot.ends > now)
-        .order_by(ChannelSlot.starts, ChannelSlot.id))]
     out["lineup"] = [
         {"id": s.id, "name": s.name, "poster": s.poster, "removed": s.removed,
          "status": s.status if s.checked_at or s.status != "new" else ("checking" if s.loaded_at else "loading"),
