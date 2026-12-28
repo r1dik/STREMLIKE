@@ -71,7 +71,7 @@ void main() async {
     await waitFor(t, () => find.text('On now').evaluate().length == 2, 'both channels', max: 40);
     await wait(t, 1.5);
     await shot('pc-guide');
-    await tapText(t, 'Blade Academy');
+    await t.tap(find.text('Blade Academy').first); // what's on now (the rest of the day follows)
     await channelPlays(t, 'Swords');
     expect(pos(t), inInclusiveRange(11 * 60, 14.5 * 60), reason: 'joins where the channel is');
     await shot('pc-channel');
@@ -124,7 +124,7 @@ void main() async {
     });
     await guide(t);
     expect(shows('Broken Show'), isTrue);
-    await tapText(t, 'Broken Show');
+    await t.tap(find.text('Broken Show').first);
     await channelPlays(t, 'Trouble');
     expect(playerPage!.args.showName, 'Space Couriers');
     await key(t, LogicalKeyboardKey.escape, then: 0.5);
@@ -177,8 +177,9 @@ void main() async {
     debugPrint('GUIDE DOWN ${focusedText(t)}');
     await key(t, up, times: 2);
     debugPrint('GUIDE UP ${focusedText(t)}');
-    for (var i = 0; i < 6 && !focusedText(t).contains('On now'); i++) {
-      await key(t, i.isEven ? down : LogicalKeyboardKey.arrowLeft);
+    for (var i = 0; i < 6 && !focusedText(t).contains('Space Couriers'); i++) {
+      await key(t, focusedText(t).contains('Blade') ? up : down);
+      debugPrint('GUIDE ${focusedText(t)}');
     }
     await key(t, ok, then: 1);
     await channelPlays(t, 'One');

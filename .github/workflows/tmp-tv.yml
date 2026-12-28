@@ -133,7 +133,19 @@ jobs:
           Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='Application Error','Windows Error Reporting'} -MaxEvents 6 -ErrorAction SilentlyContinue | ForEach-Object { $_.Message }
           Get-ChildItem "$env:APPDATA/StreamPlayer/logs" -ErrorAction SilentlyContinue | Select-Object -Last 1 | Get-Content -Tail 60
       - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: shots-${{ matrix.part }}
-          path: shots
+        name: Pictures
+        working-directory: .
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $enc = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'
+          $q = New-Object System.Drawing.Imaging.EncoderParameters 1
+          $q.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality), 55L
+          Get-ChildItem shots -Filter *.png -ErrorAction SilentlyContinue | ForEach-Object {
+            $img = [System.Drawing.Image]::FromFile($_.FullName)
+            $w = [Math]::Min(1000, $img.Width); $h = [int]($img.Height * $w / $img.Width)
+            $small = New-Object System.Drawing.Bitmap $img, $w, $h
+            $m = New-Object System.IO.MemoryStream
+            $small.Save($m, $enc, $q)
+            $b = [Convert]::ToBase64String($m.ToArray())
+            for ($k = 0; $k -lt $b.Length; $k += 4000) { "PIC $($_.BaseName) $($b.Substring($k, [Math]::Min(4000, $b.Length - $k)))" }
+          }
