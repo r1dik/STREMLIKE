@@ -66,7 +66,7 @@ def router(current_user: Any) -> APIRouter:
 
     @api.get("")
     async def all_channels(user: Any = Depends(viewer), tz: Tz = None):
-        """Your channels, each with what's on now and what's next."""
+        """Your channels, each with its schedule for the next 24 hours."""
         def read() -> list[int]:
             with SessionLocal() as db:
                 return list(db.scalars(select(Channel.id).where(Channel.user_id == user.id).order_by(Channel.id)))
@@ -120,7 +120,7 @@ def router(current_user: Any) -> APIRouter:
 
     @api.get("/{channel_id}")
     async def one_channel(channel_id: int = Depends(mine), tz: Tz = None):
-        """The guide for the next 24 hours, and the channel's shows."""
+        """One channel: its schedule for the next 24 hours, and its shows."""
         out, fresh = await asyncio.to_thread(look, channel_id, tz, channels.details)
         if fresh:
             channels.start_work(channel_id)

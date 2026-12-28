@@ -564,6 +564,77 @@ class TrackerClient {
     return ((j is Map ? j['added'] : null) as num?)?.toInt() ?? 0;
   }
 
+  // ---------------- TV channels ----------------
+
+  static String get _tz => '${DateTime.now().timeZoneOffset.inMinutes}';
+
+  /// Your channels, each with its schedule for the next day.
+  Future<List<Map<String, dynamic>>> channels() async {
+    final j = _decode(await _http
+        .get(_u('/channels', {'tz': _tz}), headers: _headers)
+        .timeout(const Duration(seconds: 30)));
+    return [for (final c in ((j is Map ? j['channels'] : null) as List? ?? const [])) Map<String, dynamic>.from(c as Map)];
+  }
+
+  /// One channel with its schedule and shows; null if it was deleted.
+  Future<Map<String, dynamic>?> channel(int id) async {
+    final j = await _get('/channels/$id', {'tz': _tz});
+    return j is Map ? Map<String, dynamic>.from(j) : null;
+  }
+
+  /// A new channel from [preset] ("toonami"), one of your lists, or a typed
+  /// category.
+  Future<Map<String, dynamic>> createChannel(String name, {String preset = '', int? listId, String query = ''}) async {
+    final j = _decode(await _http
+        .post(_u('/channels'),
+            headers: _headers,
+            body: jsonEncode({
+              'name': name,
+              'preset': preset,
+              if (listId != null) 'list_id': listId,
+              'query': query,
+              'tz': DateTime.now().timeZoneOffset.inMinutes,
+            }))
+        // A category is looked up first.
+        .timeout(const Duration(seconds: 60)));
+    if (j is! Map) throw Exception('Update your server to make channels');
+    return Map<String, dynamic>.from(j);
+  }
+
+  Future<void> updateChannel(int id, {String? name, bool? myAudio}) => _patch('/channels/$id', {
+        if (name != null) 'name': name,
+        if (myAudio != null) 'my_audio': myAudio,
+      });
+
+  Future<void> deleteChannel(int id) => _delete('/channels/$id');
+
+  /// Take a show off a channel, or put it back.
+  Future<void> setChannelShow(int id, int showId, {required bool on}) =>
+      on ? _post('/channels/$id/shows/$showId', const {}) : _delete('/channels/$id/shows/$showId');
+
+  /// What to play on a channel now (see [Tuned]).
+  Future<Map<String, dynamic>> tuneChannel(int id,
+      {required int maxHeight, required bool trueHdOk, int? after, int? failed}) async {
+    final r = await _http
+        .get(
+            _u('/channels/$id/tune', {
+              'max_height': '$maxHeight',
+              if (trueHdOk) 'truehd': 'true',
+              if (after != null) 'after': '$after',
+              if (failed != null) 'failed': '$failed',
+            }),
+            headers: _headers)
+        // It may have to try a few shows before one has something to play.
+        .timeout(const Duration(seconds: 100));
+    final j = _decode(r);
+    if (j is! Map) throw Exception('That channel was deleted');
+    return Map<String, dynamic>.from(j);
+  }
+
+  /// How long a programme really is, so the guide stays right.
+  Future<void> channelLength(int id, int slotId, double seconds) =>
+      _post('/channels/$id/slots/$slotId/length', {'seconds': seconds});
+
   /// Filler episodes for an anime by title: {"show", "filler": [...], "mixed": [...]}.
   Future<Map<String, dynamic>> filler(List<String> names) async =>
       Map<String, dynamic>.from(await _get('/filler', {'names': names.join('|')}) as Map? ?? {});
