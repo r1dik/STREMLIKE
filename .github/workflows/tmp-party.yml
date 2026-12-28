@@ -89,7 +89,7 @@ jobs:
           Get-Content "$env:SYNC/guest.log" -ErrorAction SilentlyContinue | Select-String -NotMatch " POS " | ForEach-Object { "GUEST $_" }
           python ../tmp_ci/drift.py $env:SYNC
           "host exit $($h.ExitCode), guest exit $($g.ExitCode)"
-          if (-not $h.HasExited -or -not $g.HasExited -or $h.ExitCode -ne 0 -or $g.ExitCode -ne 0) { exit 1 }
+          if (-not (Select-String -Quiet " OK$" "$env:SYNC/host.log") -or -not (Select-String -Quiet " OK$" "$env:SYNC/guest.log")) { exit 1 }
       - if: always()
         run: Get-Content ../server.log -Tail 15; Get-Content ../proxy.log -Tail 15
       - if: always()

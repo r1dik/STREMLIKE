@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:media_kit/media_kit.dart';
 import 'package:stream_player/app_log.dart';
 import 'package:stream_player/device.dart';
 import 'package:stream_player/main.dart' show navigatorKey;
@@ -68,10 +69,21 @@ void sample(WidgetTester t) {
   _sampler?.cancel();
   _sampler = Timer.periodic(const Duration(milliseconds: 200), (_) {
     try {
-      final s = player(t).state;
+      // (Not through the tester: it's busy waiting most of the time.)
+      final el = find.byType(PlayerScreen, skipOffstage: false).evaluate().last as StatefulElement;
+      final s = ((el.state as dynamic).player as Player).state;
       say('POS ${(s.position.inMilliseconds / 1000).toStringAsFixed(3)} ${s.playing ? 1 : 0} ${s.rate}');
     } catch (_) {}
   });
+}
+
+/// The card fits on the screen and says what it should.
+void cardFits(WidgetTester t) {
+  final f = find.ancestor(of: find.textContaining(RegExp('Loading it for everyone|Everyone.s ready|Nobody has joined')), matching: find.byType(Card));
+  final r = t.getRect(f.first), screen = t.getSize(find.byType(PlayerScreen).last);
+  say('CARD ${card(t)}  at $r on $screen');
+  expect(Offset.zero & screen, predicate<Rect>((s) => s.contains(r.topLeft) && s.contains(r.bottomRight)));
+  expect(r.width, greaterThan(200));
 }
 
 Future<void> pressPlay(WidgetTester t) => key(t, layout == 'tv' ? LogicalKeyboardKey.select : LogicalKeyboardKey.space);
@@ -92,6 +104,8 @@ void main() {
       } else {
         await guestSide(t);
       }
+      _sampler?.cancel();
+      await stopApp(t);
       ok = true;
       say('OK');
     } catch (e, st) {
@@ -124,7 +138,7 @@ Future<void> hostSide(WidgetTester t) async {
   sample(t);
   await waitText(t, 'Loading it for everyone');
   await waitFor(t, () => icons(Icons.check_circle) == 1 && icons(Icons.hourglass_top) == 1, 'my check mark only');
-  say('CARD ${card(t)}');
+  cardFits(t);
   await shot('$layout-1-host-loading');
   await staysPaused(t, 5, 0);
   await pressPlay(t);
@@ -133,7 +147,7 @@ Future<void> hostSide(WidgetTester t) async {
   await api('GET', '/_set/hold/false', base: guestAddon);
   await waitText(t, 'Everyone\'s ready', max: 40);
   expect(icons(Icons.check_circle), 2);
-  say('CARD ${card(t)}');
+  cardFits(t);
   await shot('$layout-2-host-ready');
   mark('ready1');
   await staysPaused(t, 50, 0); // longer than the player gives a stream to start
@@ -183,7 +197,7 @@ Future<void> hostSide(WidgetTester t) async {
   await wait(t, 1);
   await staysPaused(t, 6, 0);
   await waitText(t, 'Start without');
-  say('CARD ${card(t)}');
+  cardFits(t);
   await shot('$layout-3-host-without');
   if (tv) {
     await key(t, LogicalKeyboardKey.arrowUp);
@@ -211,7 +225,7 @@ Future<void> hostSide(WidgetTester t) async {
 
   say('== 3. from the player, mid-video');
   await startApp(t, tv: tv, phone: layout == 'phone');
-  await play(t, 'tt9004:1:3');
+  await play(t, 'tt9004:1:1');
   await seekTo(t, 100);
   await wait(t, 2);
   if (tv) {
@@ -231,13 +245,14 @@ Future<void> hostSide(WidgetTester t) async {
   await waitText(t, 'Watching together');
   await wait(t, 1.5);
   expect(isPlaying(t), isFalse);
-  mark('code2', '${PartySession.instance.state!['code']}');
   await tapText(t, 'Close');
   await wait(t, 1.5);
   await waitText(t, 'Nobody has joined yet');
-  say('CARD ${card(t)}');
+  if (tv) expect(focusedText(t), contains('Play'));
+  cardFits(t);
   await shot('$layout-4-host-alone');
   final at = pos(t);
+  mark('code2', '${PartySession.instance.state!['code']}');
   await on(t, 'joined2');
   await waitText(t, 'Everyone\'s ready', max: 40);
   expect(icons(Icons.check_circle), 2);
@@ -273,14 +288,18 @@ Future<void> guestSide(WidgetTester t) async {
   await waitFor(t, () => playerPage != null, 'the player to open by itself');
   sample(t);
   await waitText(t, 'Loading it for everyone');
-  say('CARD ${card(t)}');
+  cardFits(t);
   await shot('$layout-1-guest-loading');
   await waitText(t, 'Everyone\'s ready', max: 60);
   expect(icons(Icons.check_circle), 2);
   expect(shows('to press Play'), isTrue);
   expect(shows('Play for everyone'), isFalse);
-  say('CARD ${card(t)}');
+  cardFits(t);
   await shot('$layout-2-guest-ready');
+  // A guest can't start it
+  await t.tapAt(const Offset(30, 200));
+  unawaited(player(t).playOrPause());
+  await wait(t, 0.5);
   while (!marked('pressing1')) {
     await staysPaused(t, 0.4, 0);
     if (marked('failed')) fail('host failed');
