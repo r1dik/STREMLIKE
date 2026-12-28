@@ -14,8 +14,9 @@ import 'player_screen.dart';
 Future<void> watchChannel(BuildContext context, TvChannel channel, List<TvChannel> all) =>
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => TuneScreen(channel: channel, all: all)));
 
-/// The player for what a channel has on.
-Route<void> channelPlayer(ChannelPlay play, {bool fullscreen = false}) {
+/// The player for what a channel has on. [auto]: the one before it ended and
+/// this follows by itself (for "Still watching?").
+Route<void> channelPlayer(ChannelPlay play, {bool fullscreen = false, bool auto = false}) {
   final slot = play.tuned.slot;
   return MaterialPageRoute(
     builder: (_) => PlayerScreen(
@@ -33,6 +34,7 @@ Route<void> channelPlayer(ChannelPlay play, {bool fullscreen = false}) {
         episode: slot.episode,
         fullscreen: fullscreen,
         channel: play,
+        autoPlayed: auto,
       ),
     ),
   );
@@ -98,7 +100,8 @@ class _TuneScreenState extends State<TuneScreen> {
         Navigator.of(context).pushReplacement(channelPlayer(
             ChannelPlay(
                 channel: channel, all: widget.all, tuned: t, failures: channel.id == widget.channel.id ? widget.failures : 0),
-            fullscreen: widget.fullscreen));
+            fullscreen: widget.fullscreen,
+            auto: _after != null || _failed != null));
         return;
       }
       problem = t.problem ?? 'Nothing ready to play was found';

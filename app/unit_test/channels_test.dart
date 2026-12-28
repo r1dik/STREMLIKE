@@ -90,6 +90,7 @@ void main() {
           '/channels/1' => one,
           _ => {},
         };
+        r.response.persistentConnection = false; // no idle timer left behind
         r.response.headers.contentType = ContentType.json;
         r.response.write(jsonEncode(body));
         await r.response.close();
