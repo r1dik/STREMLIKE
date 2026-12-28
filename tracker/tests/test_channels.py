@@ -51,7 +51,7 @@ def world(monkeypatch):
             meta = {"id": id_, "type": type_, "name": f"Show {id_}", "poster": f"https://p/{id_}.jpg", "runtime": f"{minutes} min"}
             if type_ == "series":
                 sep = ":1:" if id_.startswith("tt") else ":"
-                meta["videos"] = [{"id": f"{id_}{sep}{e}", "season": 1, "episode": e, "title": f"Part {e}",
+                meta["videos"] = [{"id": f"{id_}{sep}{e}", "season": 9 if id_ == "tt0168366" else 1, "episode": e, "title": f"Part {e}",
                                    "released": "2000-01-01T00:00:00Z"} for e in range(1, state["episodes"].get(id_, 26) + 1)]
             return httpx.Response(200, json={"meta": meta})
         state["asked"].append(id_)
@@ -64,7 +64,7 @@ def world(monkeypatch):
     monkeypatch.setattr(brain, "_client", httpx.AsyncClient(transport=httpx.MockTransport(handler)))
     monkeypatch.setattr(channels, "now_s", lambda: state["now"])
     monkeypatch.setattr(channels, "PAUSE", 0)
-    for cache in (brain._cache, brain._manifests, channels._found, channels._put_off, channels._screen):
+    for cache in (brain._cache, brain._manifests, channels._found, channels._put_off, channels._screen, channels._bad):
         cache.clear()
     return state
 
@@ -130,6 +130,8 @@ def test_lengths_and_episode_lists():
         {"id": "tt1:1:2", "season": 1, "episode": 2}, {"id": "tt1:1:1", "season": 1, "episode": 1, "runtime": "44 min"},
         {"id": "tt1:3:1", "season": 3, "episode": 1, "released": "2999-01-01T00:00:00Z"}]}
     eps = channels.episodes_of(meta)
+    assert channels.episodes_of({**meta, "runtime": "1 min"})[1][6] == 24  # not believable
+    assert channels.episodes_of({**meta, "runtime": "1 min"}, minutes=5)[1][6] == 5
     assert [(e[0], e[6]) for e in eps] == [("tt1:1:1", 44), ("tt1:1:2", 22), ("tt1:2:1", 22)]
     assert [e[0] for e in channels.episodes_of(meta, season=2)] == ["tt1:2:1"]
 
@@ -157,6 +159,7 @@ def test_the_toonami_lineup():
     keys = [s["key"] for s in channels.toonami_shows()]
     assert len(keys) == len(set(keys))
     by = {s["name"]: s for s in toonami.SHOWS}
+    assert next(s for s in channels.toonami_shows() if s["name"] == "Star Wars: Clone Wars")["sources"][0][0]["minutes"] == 5
     assert by["Zoids: Chaotic Century"]["mal"] != by["Zoids: New Century Zero"]["mal"]
     assert len({by[n]["mal"][0] for n in ("Tenchi Muyo!", "Tenchi Universe", "Tenchi in Tokyo")}) == 3
 
@@ -216,7 +219,7 @@ def tune(c, ch, **q):
 
 
 def test_tuning_in_gives_the_programme_and_its_streams(c, world):
-    _, ch = from_list(c, [item(f"tt{i}") for i in range(200, 210)])
+    _, ch = from_list(c, [item(f"tt{i}") for i in range(7700, 7710)])
     world["now"] += 300
     t = tune(c, ch, max_height=2160)
     assert t["slot"]["id"] == ch["slots"][0]["id"] and t["problem"] is None
@@ -231,7 +234,7 @@ def test_tuning_in_gives_the_programme_and_its_streams(c, world):
     assert back["starts"] <= world["now"] < back["ends"]
     # Nothing of it lands in progress, history or the library.
     for path in ("/continue-watching", "/history", "/library", "/next-up"):
-        assert not [x for x in c.get(path, headers=AUTH).json() if str(x["meta_id"]).startswith("tt2")]
+        assert not [x for x in c.get(path, headers=AUTH).json() if str(x["meta_id"]).startswith("tt77")]
 
 
 def test_a_programme_that_cannot_play_is_swapped_and_the_guide_says_so(c, world):
