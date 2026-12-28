@@ -20,6 +20,7 @@ class TvAction {
 /// Menu hidden: OK = play/pause (or the Skip / Next button on screen),
 /// left/right = 10 s back/forward, rewind/fast-forward = 30 s,
 /// up/down = open the menu. Back closes the menu, then leaves the player.
+/// On a TV channel: up/down = change channel, OK = open the menu.
 class TvPlayerControls extends StatefulWidget {
   final Player player;
   final String title;
@@ -32,6 +33,10 @@ class TvPlayerControls extends StatefulWidget {
   /// Up pressed with the menu hidden: true if a card on screen took it.
   final bool Function()? onUp;
 
+  /// Watching a TV channel: up / down (1 / -1) changes channel, and OK opens
+  /// the menu.
+  final void Function(int step)? onChannel;
+
   /// The remote is on a card over the video.
   final bool Function()? cardFocused;
 
@@ -42,6 +47,7 @@ class TvPlayerControls extends StatefulWidget {
     required this.actions,
     required this.onSelect,
     this.onUp,
+    this.onChannel,
     this.cardFocused,
   });
 
@@ -164,6 +170,19 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
     }
     if (e is KeyRepeatEvent && !(k == LogicalKeyboardKey.arrowLeft || k == LogicalKeyboardKey.arrowRight)) {
       return KeyEventResult.handled;
+    }
+    final channel = widget.onChannel;
+    if (channel != null) {
+      final up = k == LogicalKeyboardKey.channelUp || (!_visible && k == LogicalKeyboardKey.arrowUp);
+      final down = k == LogicalKeyboardKey.channelDown || (!_visible && k == LogicalKeyboardKey.arrowDown);
+      if (up || down) {
+        channel(up ? 1 : -1);
+        return KeyEventResult.handled;
+      }
+      if (_isOk(k)) {
+        _show(focusMenu: true);
+        return KeyEventResult.handled;
+      }
     }
     if (_isOk(k) || k == LogicalKeyboardKey.space) {
       if (!widget.onSelect()) {

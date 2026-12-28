@@ -941,6 +941,9 @@ class AppState extends ChangeNotifier {
   List<UserList> lists = const [];
   bool get hasLists => tracker != null && trackerFeatures.contains('lists');
 
+  /// TV channels (not on kids profiles: channels aren't filtered for them).
+  bool get hasChannels => tracker != null && trackerFeatures.contains('channels') && !kidsMode;
+
   Future<void> refreshLists() async {
     if (!hasLists) return;
     final who = profileId;
