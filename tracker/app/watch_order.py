@@ -376,10 +376,14 @@ def _story(g: _Graph, entries: dict[int, Entry], ids: set[int], parent: dict[int
     # Side stories go after the part of the story that was out when they
     # were made (from their own part on), so they don't give anything away.
     slots: dict[int | None, list[int]] = {}
+    early: dict[int, list[int]] = {}
     for x in sorted((x for x in parent if entries[x].role == "side"), key=lambda x: t[x].when):
         p = parent[x]
         if p not in after:  # hangs from a recap, or a side story's own side
             p = next((o for o in order if t[o].when <= t[x].when), order[0] if order else None)
+        if p is not None and t[x].when < t[p].when:
+            early.setdefault(p, []).append(x)  # a pilot
+            continue
         spot = p
         for i in order[order.index(p) + 1:] if p is not None else ():
             if i not in after[p] or not t[p].when <= t[i].when <= t[x].when:
@@ -388,8 +392,7 @@ def _story(g: _Graph, entries: dict[int, Entry], ids: set[int], parent: dict[int
         slots.setdefault(spot, []).append(x)
     out = list(slots.get(None, []))
     for i in order:
-        out.append(i)
-        out.extend(slots.get(i, []))
+        out += [*early.get(i, []), i, *slots.get(i, [])]
     return out, unsettled
 
 
@@ -431,6 +434,7 @@ class Place:
     whole: bool = False  # the show is only this
     first: tuple[int, int] | None = None
     last: tuple[int, int] | None = None  # None: until the end of what's out
+    count: int | None = None  # how many there are, where it's not AniList's count
 
 
 def shows_to_ask(titles: dict[int, Title], ids: dict[int, Ids]) -> list[str]:
@@ -447,8 +451,9 @@ def _sharing(imdb: str, titles: dict[int, Title], ids: dict[int, Ids]) -> list[i
 
 def by_dates(videos: list[dict], mine: list[Title]) -> dict[int, Place]:
     """Which episodes of a show are which AniList season, by when they aired.
-    Season numbers differ from site to site; dates don't. Only what fits
-    exactly: as many episodes as AniList counts, in one unbroken run."""
+    Season numbers differ from site to site; dates don't. Only what fits:
+    about as many episodes as AniList counts (a site may leave out a recap or
+    list a double episode once), in one unbroken run."""
     eps = []
     for v in videos:
         s, e = v.get("season"), v.get("episode", v.get("number"))
@@ -472,8 +477,9 @@ def by_dates(videos: list[dict], mine: list[Title]) -> dict[int, Place]:
         run = [at for at, (_, day) in enumerate(eps) if begin <= day < end]
         if not run or run != list(range(run[0], run[-1] + 1)):
             continue
-        if t.status == "FINISHED" and t.episodes == len(run):
-            out[t.id] = Place(first=eps[run[0]][0], last=eps[run[-1]][0])
+        off = abs((t.episodes or 0) - len(run))
+        if t.status == "FINISHED" and (off == 0 or (off <= 3 and len(run) >= 10)):
+            out[t.id] = Place(first=eps[run[0]][0], last=eps[run[-1]][0], count=len(run))
         elif t.status == "RELEASING" and n + 1 == len(starts):
             out[t.id] = Place(first=eps[run[0]][0])
     return out
@@ -521,7 +527,7 @@ def seen(me: Title, mine: Ids, spot: Place | None, rows: Iterable[tuple[str, str
     which entry they belong to.
     """
     eps: set[tuple[int, int]] = set()
-    whole_title = unclear = False
+    whole_title = unclear = on_show = False
     for meta_id, _, season, episode in rows:
         if meta_id in mine.own:
             if me.format == "MOVIE" or episode is None:
@@ -540,7 +546,8 @@ def seen(me: Title, mine: Ids, spot: Place | None, rows: Iterable[tuple[str, str
                 at = (1 if season is None else season, episode)
                 if spot.first and spot.first <= at and (spot.last is None or at <= spot.last):
                     eps.add(at)
-    total = 1 if me.format == "MOVIE" else me.episodes
+                    on_show = True
+    total = 1 if me.format == "MOVIE" else spot.count if on_show and spot and spot.count else me.episodes
     n = 1 if whole_title else len(eps)
     done = (whole_title and total in (None, 1)) or bool(total and n >= total and me.status == "FINISHED")
     return {"seen": min(n, total) if total else n, "total": total, "done": done, "known": not (unclear and n == 0)}
