@@ -1,0 +1,17 @@
+name: Live anime check
+on:
+  push:
+    branches: [claude/anime-watch-order-live]
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q -r tracker/requirements.txt
+      - run: python tmp_ci/live.py
+        env: {API_TOKEN: test-token-0123456789abcdef, DATABASE_URL: "sqlite:///live.db"}
