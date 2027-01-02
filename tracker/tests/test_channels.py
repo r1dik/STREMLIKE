@@ -100,12 +100,12 @@ def from_list(c, items, name="Mine", **more):
 # ---------------------------------------------------------------- the order
 
 def test_the_day_starts_at_four_where_you_watch():
-    four_pm_michigan = channels.day_start(20000, -300)
-    assert (four_pm_michigan - 300 * 60) % DAY == 16 * HOUR
-    assert channels.day_of(four_pm_michigan, -300) == 20000
-    assert channels.day_of(four_pm_michigan - 11 * 60, -300) == 20000  # a few minutes early is fine
-    assert channels.day_of(four_pm_michigan - 13 * 60, -300) == 19999
-    assert channels.day_of(four_pm_michigan + 23 * HOUR, -300) == 20000
+    four_pm_local = channels.day_start(20000, -300)
+    assert (four_pm_local - 300 * 60) % DAY == 16 * HOUR
+    assert channels.day_of(four_pm_local, -300) == 20000
+    assert channels.day_of(four_pm_local - 11 * 60, -300) == 20000  # a few minutes early is fine
+    assert channels.day_of(four_pm_local - 13 * 60, -300) == 19999
+    assert channels.day_of(four_pm_local + 23 * HOUR, -300) == 20000
 
 
 def test_shows_keep_their_place_and_the_last_ones_take_turns():

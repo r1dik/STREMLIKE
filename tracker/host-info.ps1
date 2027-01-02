@@ -23,7 +23,7 @@ try {
     $nic = Get-NetAdapter -InterfaceIndex $ip.InterfaceIndex
     $mac = $nic.MacAddress
 
-    # Broadcast address of the home network (e.g. 192.168.8.255).
+    # Broadcast address of the home network (e.g. 192.168.1.255).
     $bytes = [System.Net.IPAddress]::Parse($ip.IPAddress).GetAddressBytes()
     $maskBits = [uint32]0
     if ($ip.PrefixLength -gt 0) { $maskBits = [uint32]([math]::Pow(2, 32) - [math]::Pow(2, 32 - $ip.PrefixLength)) }

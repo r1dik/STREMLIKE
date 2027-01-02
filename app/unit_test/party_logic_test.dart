@@ -56,23 +56,23 @@ void main() {
 
   group('mayStart', () {
     Map m(String name, bool ready, {bool host = false}) => {'name': name, 'host': host, 'ready': ready};
-    final bryan = m('Bryan', true, host: true);
+    final leader = m('Jo', true, host: true);
     test('Play works once everyone has a check mark', () {
-      expect(PartyLogic.mayStart([bryan, m('Sam', false)]), isFalse);
-      expect(PartyLogic.mayStart([bryan, m('Sam', true), m('Alex', false)]), isFalse);
-      expect(PartyLogic.mayStart([bryan, m('Sam', true), m('Alex', true)]), isTrue);
+      expect(PartyLogic.mayStart([leader, m('Sam', false)]), isFalse);
+      expect(PartyLogic.mayStart([leader, m('Sam', true), m('Alex', false)]), isFalse);
+      expect(PartyLogic.mayStart([leader, m('Sam', true), m('Alex', true)]), isTrue);
     });
-    test('nobody joined: Play is up to the leader', () => expect(PartyLogic.mayStart([bryan]), isTrue));
+    test('nobody joined: Play is up to the leader', () => expect(PartyLogic.mayStart([leader]), isTrue));
     test('going without someone who never loads', () {
-      expect(PartyLogic.mayStart([bryan, m('Sam', false)], withoutWaiting: true), isTrue);
+      expect(PartyLogic.mayStart([leader, m('Sam', false)], withoutWaiting: true), isTrue);
     });
     test('the leader has to be loaded either way', () {
-      final l = m('Bryan', false, host: true);
+      final l = m('Jo', false, host: true);
       expect(PartyLogic.mayStart([l, m('Sam', true)]), isFalse);
       expect(PartyLogic.mayStart([l, m('Sam', false)], withoutWaiting: true), isFalse);
     });
     test('who everyone is waiting for', () {
-      expect(PartyLogic.names(PartyLogic.notReady([bryan, m('Sam', false)])), 'Sam');
+      expect(PartyLogic.names(PartyLogic.notReady([leader, m('Sam', false)])), 'Sam');
       expect(PartyLogic.names([m('Sam', false), m('Alex', false)]), 'Sam and Alex');
       expect(PartyLogic.names([m('Sam', false), m('Alex', false), m('Kim', false)]), 'Sam, Alex and Kim');
     });

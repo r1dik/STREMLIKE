@@ -9,7 +9,7 @@ import 'package:stream_player/stream_picker.dart';
 StreamItem st(String name, String description) =>
     StreamItem(addonName: 'SELection', name: name, description: description, url: 'https://x/$name');
 
-// Zoids: Chaotic Century S01E01 as Bryan's AIOStreams (SEL template) shows it,
+// Zoids: Chaotic Century S01E01 as an AIOStreams SEL template shows it,
 // languages in small capitals (Dec 20, build 165 showed no English chips).
 final zoids = [
   st('1080ᴘ ⚡\n(Bluray)', '☁ Zoids Chaotic Centur... S01·E01\n▣ AVC ♬ AAC ♯ 2.0\n'
