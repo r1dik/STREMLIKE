@@ -6,7 +6,7 @@ import 'package:stream_player/window_place.dart';
 // Run with: flutter test unit_test   (from app/)
 
 void main() {
-  // Three monitors like Bryan's: two 2560x1440 and a 3440x1440 ultrawide,
+  // Three monitors: two 2560x1440 and a 3440x1440 ultrawide,
   // work areas with a 48 px taskbar at the bottom.
   const left = Rect.fromLTWH(-2560, 0, 2560, 1392);
   const primary = Rect.fromLTWH(0, 0, 2560, 1392);

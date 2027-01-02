@@ -170,7 +170,7 @@ def test_problem_reports(tmp_path, monkeypatch):
         server_log.note("something odd happened on the server")
         server_log.note("slow addon https://aio.example.net/stremio/SECRETCONFIG/manifest.json")
         r = c.post("/reports", headers=H, json={
-            "device": "windows · bryan-pc", "app_version": "build 99", "note": "no sound",
+            "device": "windows · my-pc", "app_version": "build 99", "note": "no sound",
             "log": "12:00:00  Player error: Failed to initialize a decoder"})
         rid = r.json()["id"]
         listed = c.get("/reports", headers=H).json()

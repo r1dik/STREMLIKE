@@ -1865,7 +1865,7 @@ def set_public_url(body: PublicUrlIn, _: OwnerLogin, db: Session = Depends(get_d
     """Save (or clear, with "") the address friends reach this server on."""
     url = body.url.strip().rstrip("/")
     if url and not re.fullmatch(r"https://[A-Za-z0-9.-]+(:\d+)?", url):
-        raise HTTPException(400, "Use the https address Tailscale Funnel shows, like https://nucbox.tail1234.ts.net")
+        raise HTTPException(400, "Use the https address Tailscale Funnel shows, like https://server.tail1234.ts.net")
     row = find_settings(db, OWNER_ID, _PUBLIC_URL) or SyncedSettings(user_id=OWNER_ID, name=_PUBLIC_URL)
     row.data, row.updated_at = url, utcnow()
     db.add(row)

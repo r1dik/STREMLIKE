@@ -6,12 +6,12 @@ from app import server_log
 from app.server_log import hide_links
 
 AIO = "https://aio.example.net/stremio/9f1c2a/eyJTRUNSRVQiOnRydWV9/manifest.json"
-META = "http://100.109.171.60:3232/stremio/abc123SECRET/manifest.json"
+META = "http://100.101.102.103:3232/stremio/abc123SECRET/manifest.json"
 
 
 def test_links_keep_only_the_site():
     assert hide_links(f"fetching {AIO} took 9s") == "fetching https://aio.example.net/... took 9s"
-    assert hide_links(f"error at {META}") == "error at http://100.109.171.60:3232/..."
+    assert hide_links(f"error at {META}") == "error at http://100.101.102.103:3232/..."
     assert hide_links("stremio://aio.example.net/SECRET/manifest.json") == "stremio://aio.example.net/..."
     assert hide_links("https://user:pw@api.torbox.example/v1/SECRET") == "https://api.torbox.example/..."
     assert hide_links("no links here: /brain/streams 200") == "no links here: /brain/streams 200"
@@ -39,4 +39,4 @@ def test_server_log_hides_links_as_lines_come_in():
         logging.getLogger("app").exception("addon failed")
     text = server_log.text()
     assert "eyJTRUNSRVQiOnRydWV9" not in text and "abc123SECRET" not in text
-    assert "https://aio.example.net/..." in text and "http://100.109.171.60:3232/..." in text
+    assert "https://aio.example.net/..." in text and "http://100.101.102.103:3232/..." in text

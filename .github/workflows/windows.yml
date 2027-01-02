@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   build:
-    # Runs on the home server (nucbox), so it uses no GitHub Actions minutes.
+    # Runs on the home server, so it uses no GitHub Actions minutes.
     runs-on: [self-hosted, Windows, X64]
     defaults:
       run:
@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The home server (nucbox) lacks a few things GitHub's machines have:
+      # The home server lacks a few things GitHub's machines have:
       # "bash" there is the WSL launcher in System32 (no Linux installed), and
       # flutter-action needs jq. Put Git's bash first and keep a copy of jq in
       # the runner's tool cache.

@@ -9,7 +9,7 @@ StreamItem st(String name, String description) =>
     StreamItem(addonName: 'AIOStreams', name: name, description: description, url: 'https://x/$name');
 
 void main() {
-  // Like the Dune: Part Two list Bryan sent: 7 versions.
+  // Like a real list for Dune: Part Two: 7 versions.
   final remux4k = st('[TB⚡] 4K', '🎥 BluRay REMUX 🎞️ HEVC DV HDR10 🎧 TrueHD Atmos 7.1 📦 76.5 GB 🇬🇧');
   final web4k = st('[TB⚡] 4K', '🎥 WEB-DL 🎞️ HEVC DV 🎧 DDP Atmos 5.1 📦 28.2 GB 🇬🇧');
   final remux1080 = st('[TB⚡] 1080p', '🎥 BluRay REMUX 🎞️ AVC 🎧 TrueHD Atmos 📦 37.5 GB 🇬🇧');

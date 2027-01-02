@@ -94,11 +94,11 @@ def test_next_up_ignores_entries_without_an_episode_number():
 # ---------- stats ----------
 
 def test_stats_use_your_time_zone():
-    """9 PM on Wednesday in Detroit is Thursday in UTC: it counts as Wednesday."""
+    """9 PM on Wednesday in New York is Thursday in UTC: it counts as Wednesday."""
     with TestClient(app) as c:
         pid, h = profile(c, "Stats")
         c.put("/progress", headers=h, json={"video_id": "tt54", "type": "movie", "position": 7100, "duration": 7200})
-        # Wednesday 31 December 2025, 9 PM in Detroit
+        # Wednesday 31 December 2025, 9 PM in New York
         watched_at(pid, "tt54", datetime(2026, 1, 1, 2, 0, tzinfo=timezone.utc))
         tz = "0:-300,1741503600:-240,1762063200:-300"
         s = c.get("/stats", headers=h, params={"tz": tz}).json()

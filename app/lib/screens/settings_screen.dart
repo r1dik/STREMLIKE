@@ -1025,7 +1025,7 @@ class _PublicUrlTileState extends State<PublicUrlTile> {
               controller: _c,
               decoration: const InputDecoration(
                 labelText: 'Address for friends (Tailscale Funnel)',
-                hintText: 'https://nucbox.tail1234.ts.net',
+                hintText: 'https://server.tail1234.ts.net',
                 helperText: 'With this set, friends only need Stream Player and their invite link',
                 border: OutlineInputBorder(),
               ),

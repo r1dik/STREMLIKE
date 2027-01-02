@@ -77,17 +77,17 @@ def test_invite_gives_a_key_for_one_profile():
 def test_public_url_for_friends():
     with TestClient(app) as c:
         assert c.put("/server/public-url", headers=OWNER, json={"url": "http://x"}).status_code == 400
-        assert c.put("/server/public-url", headers=OWNER, json={"url": "https://nucbox.tail1.ts.net/"}).json() == {
-            "public_url": "https://nucbox.tail1.ts.net"}
+        assert c.put("/server/public-url", headers=OWNER, json={"url": "https://server.tail1.ts.net/"}).json() == {
+            "public_url": "https://server.tail1.ts.net"}
         pal = c.post("/users", headers=OWNER, json={"name": "Pal2"}).json()
         code = c.post(f"/users/{pal['id']}/invite", headers=OWNER).json()["code"]
-        assert "https://nucbox.tail1.ts.net/join/" in c.get(f"/join/{code}").text
+        assert "https://server.tail1.ts.net/join/" in c.get(f"/join/{code}").text
         joined = c.post("/join", json={"code": code}).json()
-        assert joined["public_url"] == "https://nucbox.tail1.ts.net"
+        assert joined["public_url"] == "https://server.tail1.ts.net"
         friend = {"Authorization": f"Bearer {joined['token']}"}
-        assert c.get("/users", headers=friend).json()[0]["public_url"] == "https://nucbox.tail1.ts.net"
+        assert c.get("/users", headers=friend).json()[0]["public_url"] == "https://server.tail1.ts.net"
         assert c.put("/server/public-url", headers=friend, json={"url": ""}).status_code == 403
-        assert c.get("/server-info", headers=OWNER).json()["public_url"] == "https://nucbox.tail1.ts.net"
+        assert c.get("/server-info", headers=OWNER).json()["public_url"] == "https://server.tail1.ts.net"
         c.put("/server/public-url", headers=OWNER, json={"url": ""})
         c.delete(f"/users/{pal['id']}", headers=OWNER)
 
